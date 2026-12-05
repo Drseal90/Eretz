@@ -5,6 +5,7 @@ extends Node2D
 
 const Terrain = preload("res://sim/terrain.gd")
 const Iso = preload("res://view/iso.gd")
+const Balance = preload("res://data/balance.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
 const CLIFF_LEFT := Color(0.50, 0.44, 0.36)
@@ -12,6 +13,8 @@ const CLIFF_RIGHT := Color(0.40, 0.35, 0.29)
 const GRID_COLOR := Color(0, 0, 0, 0.16)
 
 var world: RefCounted
+## Подписи построек, собранные за одну перерисовку: [точка, текст].
+var _labels := []
 var show_grid := false:
 	set(value):
 		show_grid = value
@@ -35,6 +38,14 @@ func _draw() -> void:
 	for s in range(w + h - 1):
 		for x in range(maxi(0, s - (h - 1)), mini(w - 1, s) + 1):
 			_draw_cell(Vector2i(x, s - x))
+	# Подписи построек — поверх всего, чтобы их не закрывали ближние клетки.
+	var font := ThemeDB.fallback_font
+	for entry in _labels:
+		var size: Vector2 = font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		var at: Vector2 = entry[0] - Vector2(size.x * 0.5, 0)
+		draw_string_outline(font, at, entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, at, entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1))
+	_labels.clear()
 
 
 func _draw_cell(c: Vector2i) -> void:
@@ -63,10 +74,19 @@ func _draw_cell(c: Vector2i) -> void:
 	if road:
 		return
 	if world.has_house(c):
-		if world.house_has_road(c):
-			_draw_tent(center)
-		else:
+		var hs: Dictionary = world.houses[world.index_of(c)]
+		if hs["people"] == 0:
 			_draw_plot(top, right, bottom, left)
+		elif hs["level"] >= 2:
+			_draw_hut(center)
+		else:
+			_draw_tent(center)
+		if hs["people"] > 0 and (hs["thirst"] > 0 or hs["hunger"] > 0):
+			_draw_alarm(center + Vector2(0, -34), hs["thirst"] > 0, hs["hunger"] > 0)
+		return
+	var id: int = world.building_at(c)
+	if id != 0:
+		_draw_building_cell(id, c, diamond)
 		return
 	match t:
 		Terrain.FOREST:
@@ -120,6 +140,103 @@ func _draw_tent(center: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([
 		center + Vector2(-9, 6), center + Vector2(-5, -6), center + Vector2(-2, 9)
 	]), Color(0.25, 0.20, 0.16))
+
+
+## Хижина из сырцового кирпича — жильё второго уровня.
+func _draw_hut(center: Vector2) -> void:
+	_draw_box(center + Vector2(0, -Iso.HALF_H), 0.62, 18.0, Color(0.80, 0.66, 0.48))
+	draw_rect(Rect2(center + Vector2(-9, -8), Vector2(5, 11)), Color(0.25, 0.20, 0.16))
+
+
+## Знак беды над домом: синяя капля — нет воды, бурый кружок — нет хлеба.
+func _draw_alarm(at: Vector2, thirst: bool, hunger: bool) -> void:
+	if thirst:
+		draw_circle(at + Vector2(-6 if hunger else 0, 0), 5.0, Color(0.20, 0.45, 0.95))
+	if hunger:
+		draw_circle(at + Vector2(6 if thirst else 0, 0), 5.0, Color(0.85, 0.35, 0.15))
+
+
+## Клетка постройки: земля под ней, а на ближней к зрителю клетке — сама постройка.
+func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> void:
+	var b: Dictionary = world.buildings[id]
+	var type: String = b["type"]
+	var size: int = Balance.BUILDINGS[type]["size"]
+	var origin := Vector2i(b["x"], b["y"])
+	var lv: int = world.level_at(origin)
+	var top := Iso.cell_top(origin, lv)
+	var mid := top + Vector2(0, Iso.HALF_H * size)
+	match type:
+		"field":
+			var color := Color(0.55, 0.42, 0.28)
+			if b["stock"] > 0:
+				color = Color(0.86, 0.74, 0.36)
+			elif b["sown"] > 0.0:
+				color = Color(0.42, 0.66, 0.28) if world.month != Balance.HARVEST_MONTH else Color(0.90, 0.78, 0.30)
+			draw_colored_polygon(_inset(diamond, 0.92), color)
+			for k in 3:
+				var a := diamond[3].lerp(diamond[0], (k + 0.5) / 3.0)
+				draw_line(a, a + (diamond[2] - diamond[3]), color.darkened(0.18), 1.0)
+		"pool":
+			draw_colored_polygon(diamond, Color(0.62, 0.60, 0.56))
+		_:
+			draw_colored_polygon(diamond, Color(0.66, 0.60, 0.48))
+	if c != origin + Vector2i(size - 1, size - 1):
+		return
+	match type:
+		"well":
+			draw_circle(mid, 10.0, Color(0.50, 0.48, 0.44))
+			draw_circle(mid, 6.5, Color(0.16, 0.30, 0.46))
+			draw_line(mid + Vector2(-11, 0), mid + Vector2(-11, -18), Color(0.36, 0.26, 0.18), 2.0)
+			draw_line(mid + Vector2(11, 0), mid + Vector2(11, -18), Color(0.36, 0.26, 0.18), 2.0)
+			draw_line(mid + Vector2(-11, -18), mid + Vector2(11, -18), Color(0.36, 0.26, 0.18), 2.0)
+		"pool":
+			var full: float = float(b["stock"]) / Balance.POOL_CAPACITY
+			var basin := _inset(_footprint_diamond(top, size), 0.82)
+			draw_colored_polygon(basin, Color(0.34, 0.30, 0.26))
+			if full > 0.0:
+				draw_colored_polygon(_inset(basin, 0.25 + 0.75 * full), Color(0.30, 0.56, 0.78))
+		"granary":
+			_draw_box(top, size * 0.80, 30.0, Color(0.78, 0.70, 0.52))
+			draw_circle(mid + Vector2(0, 14), 9.0, Color(0.88, 0.78, 0.44))
+		"quern":
+			_draw_box(top, 0.70, 14.0, Color(0.60, 0.58, 0.55))
+			draw_circle(mid + Vector2(0, -14), 5.0, Color(0.40, 0.38, 0.36))
+		"bakery":
+			_draw_box(top, 0.70, 20.0, Color(0.74, 0.46, 0.32))
+			draw_circle(mid + Vector2(6, -30), 4.0, Color(0.9, 0.9, 0.9, 0.7))
+			draw_circle(mid + Vector2(10, -38), 3.0, Color(0.9, 0.9, 0.9, 0.5))
+	if type != "field" and type != "pool":
+		var need: int = Balance.BUILDINGS[type]["workers"]
+		if need > 0 and b["workers"] == 0:
+			draw_circle(mid + Vector2(0, -44), 5.0, Color(0.95, 0.80, 0.20))
+	_labels.append([mid + Vector2(0, Iso.HALF_H * size + 4), tr("TOOL_" + type.to_upper())])
+
+
+## Ромб квадрата size×size клеток, top — его дальний угол.
+func _footprint_diamond(top: Vector2, size: float) -> PackedVector2Array:
+	return PackedVector2Array([
+		top, top + Vector2(Iso.HALF_W, Iso.HALF_H) * size,
+		top + Vector2(0, Iso.HALF_H * 2) * size, top + Vector2(-Iso.HALF_W, Iso.HALF_H) * size,
+	])
+
+
+func _inset(pts: PackedVector2Array, factor: float) -> PackedVector2Array:
+	var mid := (pts[0] + pts[2]) * 0.5
+	var result := PackedVector2Array()
+	for p in pts:
+		result.append(mid + (p - mid) * factor)
+	return result
+
+
+## Простой объём-заглушка: коробка на ромбе со стороной size клеток (может быть дробной),
+## выровненная по центру квадрата, дальний угол которого — top.
+func _draw_box(top: Vector2, size: float, box_height: float, color: Color) -> void:
+	var cells := ceilf(size)
+	var base := _inset(_footprint_diamond(top, cells), size / cells)
+	var up := Vector2(0, -box_height)
+	draw_colored_polygon(PackedVector2Array([base[3], base[2], base[2] + up, base[3] + up]), color.darkened(0.15))
+	draw_colored_polygon(PackedVector2Array([base[2], base[1], base[1] + up, base[2] + up]), color.darkened(0.32))
+	draw_colored_polygon(PackedVector2Array([base[0] + up, base[1] + up, base[2] + up, base[3] + up]), color)
 
 
 ## Размеченный участок, на котором пока никто не поселился.

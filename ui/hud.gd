@@ -1,75 +1,104 @@
 extends CanvasLayer
-## Панель этапа 0: инструменты, сохранение, сведения о клетке, сообщения.
+## Панель этапа 1: календарь, население, запасы, беды города, инструменты,
+## скорость игры, сведения о клетке, сообщения.
 
 signal tool_selected(tool: String)
 signal action_requested(action: String)
 
-const TOOLS := [["road", "TOOL_ROAD"], ["house", "TOOL_HOUSE"], ["demolish", "TOOL_DEMOLISH"]]
+## Порядок совпадает с клавишами 1–9.
+const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"]]
+const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 
 var _tool_buttons := {}
+var _speed_buttons := []
+var _calendar: Label
+var _population: Label
+var _stocks: Label
+var _troubles: Label
 var _info: Label
-var _counts: Label
 var _message: Label
 var _message_left := 0.0
 
 
 func _ready() -> void:
-	# Верхняя плашка: название, подсказка, сообщения.
+	# Верхняя плашка: календарь, население, запасы, беды, сообщения.
 	var top := PanelContainer.new()
 	add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	top.position = Vector2(12, 12)
 	var top_box := VBoxContainer.new()
 	top.add_child(_with_margin(top_box))
-	var title := Label.new()
-	title.text = "TITLE"
-	title.add_theme_font_size_override("font_size", 20)
-	top_box.add_child(title)
-	var help := Label.new()
-	help.text = "HELP"
-	help.add_theme_color_override("font_color", Color(0.80, 0.80, 0.80))
-	top_box.add_child(help)
-	_counts = Label.new()
-	top_box.add_child(_counts)
+	_calendar = Label.new()
+	_calendar.add_theme_font_size_override("font_size", 20)
+	top_box.add_child(_calendar)
+	_population = Label.new()
+	top_box.add_child(_population)
+	_stocks = Label.new()
+	top_box.add_child(_stocks)
+	_troubles = Label.new()
+	_troubles.add_theme_color_override("font_color", Color(1.0, 0.62, 0.45))
+	top_box.add_child(_troubles)
 	_message = Label.new()
 	_message.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
 	top_box.add_child(_message)
+	var help := Label.new()
+	help.text = "HELP"
+	help.add_theme_color_override("font_color", Color(0.70, 0.70, 0.70))
+	help.add_theme_font_size_override("font_size", 13)
+	top_box.add_child(help)
 
-	# Нижняя панель: инструменты и действия.
+	# Нижняя панель: строка инструментов и строка действий.
 	var bar := PanelContainer.new()
 	add_child(bar)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	bar.add_child(_with_margin(row))
+	var rows := VBoxContainer.new()
+	bar.add_child(_with_margin(rows))
+	var tool_row := HBoxContainer.new()
+	tool_row.add_theme_constant_override("separation", 6)
+	rows.add_child(tool_row)
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 6)
+	rows.add_child(action_row)
 
 	var group := ButtonGroup.new()
 	group.allow_unpress = true
-	for entry in TOOLS:
-		var button := Button.new()
-		button.text = entry[1]
+	for i in TOOLS.size():
+		var button := _button("%s (%d)" % [tr("TOOL_" + TOOLS[i].to_upper()), i + 1])
 		button.toggle_mode = true
 		button.button_group = group
-		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(130, 40)
-		button.toggled.connect(_on_tool_toggled.bind(entry[0]))
-		row.add_child(button)
-		_tool_buttons[entry[0]] = button
-	row.add_child(VSeparator.new())
+		button.toggled.connect(_on_tool_toggled.bind(TOOLS[i]))
+		tool_row.add_child(button)
+		_tool_buttons[TOOLS[i]] = button
+
+	var speed_group := ButtonGroup.new()
+	for i in SPEEDS.size():
+		var button := _button(SPEEDS[i])
+		button.toggle_mode = true
+		button.button_group = speed_group
+		button.pressed.connect(action_requested.emit.bind("speed%d" % i))
+		action_row.add_child(button)
+		_speed_buttons.append(button)
+	action_row.add_child(VSeparator.new())
 	for entry in ACTIONS:
-		var button := Button.new()
-		button.text = entry[1]
-		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(130, 40)
+		var button := _button(entry[1])
 		button.pressed.connect(action_requested.emit.bind(entry[0]))
-		row.add_child(button)
+		action_row.add_child(button)
 	_info = Label.new()
 	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(_info)
+	_info.clip_text = true
+	action_row.add_child(_info)
+
+
+func _button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(120, 36)
+	return button
 
 
 func _process(delta: float) -> void:
@@ -86,12 +115,32 @@ func select_tool(tool: String) -> void:
 	tool_selected.emit(tool)
 
 
+## Показать, какая скорость выбрана: 0 — пауза.
+func set_speed(index: int) -> void:
+	for i in _speed_buttons.size():
+		_speed_buttons[i].set_pressed_no_signal(i == index)
+
+
+func set_calendar(text: String) -> void:
+	_calendar.text = text
+
+
+func set_population(text: String) -> void:
+	_population.text = text
+
+
+func set_stocks(text: String) -> void:
+	_stocks.text = text
+
+
+## Беды города, по одной в строке. Пустой текст прячет строку.
+func set_troubles(text: String) -> void:
+	_troubles.text = text
+	_troubles.visible = text != ""
+
+
 func set_info(text: String) -> void:
 	_info.text = text
-
-
-func set_counts(text: String) -> void:
-	_counts.text = text
 
 
 func show_message(text: String) -> void:

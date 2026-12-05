@@ -9,7 +9,13 @@ const Terrain = preload("res://sim/terrain.gd")
 const Iso = preload("res://view/iso.gd")
 const MapView = preload("res://view/map_view.gd")
 const CursorView = preload("res://view/cursor_view.gd")
+const WalkersView = preload("res://view/walkers_view.gd")
 const Hud = preload("res://ui/hud.gd")
+const Balance = preload("res://data/balance.gd")
+const Calendar = preload("res://sim/calendar.gd")
+const Roads = preload("res://sim/roads.gd")
+const Clock = preload("res://sim/clock.gd")
+const Month = preload("res://sim/month.gd")
 
 const MAP_SIZE := 80
 const FIRST_SEED := 1020
@@ -20,6 +26,8 @@ const ZOOM_MAX := 2.5
 const ZOOM_STEP := 1.15
 
 var world: RefCounted
+var clock := Clock.new()
+var walkers: Node2D
 var map_view: Node2D
 var cursor: Node2D
 var camera: Camera2D
@@ -36,6 +44,8 @@ func _ready() -> void:
 	TranslationServer.set_locale("ru")
 	map_view = MapView.new()
 	add_child(map_view)
+	walkers = WalkersView.new()
+	add_child(walkers)
 	cursor = CursorView.new()
 	add_child(cursor)
 	camera = Camera2D.new()
@@ -46,6 +56,7 @@ func _ready() -> void:
 	hud.action_requested.connect(_on_action)
 	_mouse = get_viewport().get_mouse_position()
 	_use_world(_new_world(FIRST_SEED))
+	hud.set_speed(clock.speed)
 	_run_debug_args()
 
 
@@ -59,6 +70,8 @@ func _use_world(w: RefCounted) -> void:
 	world = w
 	world.changed.connect(_update_counts)
 	map_view.set_world(world)
+	walkers.set_world(world)
+	clock.progress = 0.0
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	camera.position = Iso.cell_center(mid, world.level_at(mid))
 	_hover = Iso.NO_CELL
@@ -66,6 +79,10 @@ func _use_world(w: RefCounted) -> void:
 
 
 func _process(delta: float) -> void:
+	for i in clock.tick(delta):
+		Month.advance(world)
+	walkers.speed = clock.multiplier()
+
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		move.x -= 1
@@ -111,11 +128,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		var number: int = event.keycode - KEY_1
+		if number >= 0 and number < Hud.TOOLS.size():
+			hud.select_tool(Hud.TOOLS[number])
+			return
 		match event.keycode:
-			KEY_1: hud.select_tool("road")
-			KEY_2: hud.select_tool("house")
-			KEY_3: hud.select_tool("demolish")
 			KEY_ESCAPE: hud.select_tool("")
+			KEY_SPACE: _on_action("speed0" if clock.speed != 0 else "speed1")
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
 			KEY_G: _on_action("grid")
@@ -138,6 +157,7 @@ func _apply_tool(cell: Vector2i, report: bool) -> void:
 		"road": refusal = world.place_road(cell)
 		"house": refusal = world.place_house(cell)
 		"demolish": refusal = world.demolish(cell)
+		_: refusal = world.place_building(_tool, cell)
 	if refusal != "" and report:
 		hud.show_message(tr(refusal))
 
@@ -147,7 +167,8 @@ func _check_tool(cell: Vector2i) -> String:
 		"road": return world.check_road(cell)
 		"house": return world.check_house(cell)
 		"demolish": return world.check_demolish(cell)
-	return ""
+		"": return ""
+	return world.check_building(_tool, cell)
 
 
 func _update_cursor() -> void:
@@ -159,21 +180,72 @@ func _update_cursor() -> void:
 	if _tool != "":
 		color = CursorView.ALLOWED if _check_tool(_hover) == "" else CursorView.REFUSED
 	var lv: int = world.level_at(_hover)
-	cursor.show_cell(_hover, lv, color)
+	var size: int = Balance.BUILDINGS[_tool]["size"] if Balance.BUILDINGS.has(_tool) else 1
+	cursor.show_cell(_hover, lv, color, size)
+	hud.set_info(" · ".join(_cell_info(_hover)))
+
+
+## Что известно о клетке под указателем.
+func _cell_info(c: Vector2i) -> PackedStringArray:
 	var parts := PackedStringArray([
-		"%s %d, %d" % [tr("INFO_CELL"), _hover.x, _hover.y],
-		tr(Terrain.name_key(world.terrain_at(_hover))),
-		"%s %d" % [tr("INFO_LEVEL"), lv],
+		tr(Terrain.name_key(world.terrain_at(c))),
+		"%s %d" % [tr("INFO_LEVEL"), world.level_at(c)],
 	])
-	if world.has_road(_hover):
+	var id: int = world.building_at(c)
+	if world.terrain_at(c) == Terrain.SPRING:
+		parts.append(tr("INFO_SERVES") % Balance.SPRING_JUGS)
+	elif world.has_road(c):
 		parts.append(tr("INFO_ROAD"))
-	elif world.has_house(_hover):
-		parts.append(tr("INFO_TENT") if world.house_has_road(_hover) else tr("INFO_PLOT"))
-	hud.set_info(" · ".join(parts))
+	elif world.has_house(c):
+		var hs: Dictionary = world.houses[world.index_of(c)]
+		if not world.house_has_road(c):
+			parts.append(tr("INFO_PLOT"))
+		elif hs["people"] == 0:
+			parts.append(tr("INFO_PLOT_EMPTY"))
+		else:
+			parts.append(tr("INFO_HUT") if hs["level"] >= 2 else tr("INFO_TENT"))
+			parts.append(tr("INFO_PEOPLE") % [hs["people"], world.house_capacity(hs["level"])])
+			parts.append(tr(["INFO_WATER_NONE", "INFO_WATER_LOW", "INFO_WATER_FULL"][hs["water"]]))
+			parts.append(tr("INFO_BREAD") % hs["bread"])
+	elif id != 0:
+		var b: Dictionary = world.buildings[id]
+		var type: String = b["type"]
+		parts.append(tr("BUILD_" + type.to_upper()))
+		var need: int = Balance.BUILDINGS[type]["workers"]
+		if need > 0:
+			parts.append(tr("INFO_WORKERS") % [b["workers"], need])
+		match type:
+			"well": parts.append(tr("INFO_SERVES") % Balance.WELL_JUGS)
+			"pool": parts.append(tr("INFO_POOL") % [b["stock"], Balance.POOL_CAPACITY])
+			"field":
+				parts.append(tr("INFO_FIELD") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100), b["stock"]])
+			"granary": parts.append(tr("INFO_GRANARY") % [b["stock"], Balance.GRANARY_CAPACITY])
+			"quern": parts.append(tr("INFO_FLOUR") % b["stock"])
+			"bakery": parts.append(tr("INFO_BREAD") % b["stock"])
+	return parts
 
 
+## Обновляет панель: календарь, население, запасы, беды.
 func _update_counts() -> void:
-	hud.set_counts(tr("INFO_COUNTS") % [world.road_count(), world.houses.size(), world.settled_count()])
+	var m: int = world.month
+	var month_name := tr("MONTH_NUMBER") % m
+	if Calendar.name_key(m) != "":
+		month_name = "%s (%s)" % [tr(Calendar.name_key(m)), month_name]
+	hud.set_calendar("%s, %s · %s · %s" % [
+		month_name, tr("INFO_YEAR") % world.year,
+		tr("SEASON_RAINY") if Calendar.is_rainy(m) else tr("SEASON_DRY"),
+		tr(Calendar.farm_key(m)),
+	])
+	var people: int = world.population()
+	hud.set_population(tr("INFO_POPULATION") % [
+		people, world.free_housing(), world.report.get("employed", 0), world.report.get("jobs", 0),
+	])
+	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")])
+	var lines := PackedStringArray()
+	for trouble in Month.troubles(world):
+		var text := tr(trouble[0])
+		lines.append(text % trouble[1] if text.contains("%d") else text)
+	hud.set_troubles("\n".join(lines))
 
 
 func _on_tool_selected(tool: String) -> void:
@@ -200,12 +272,16 @@ func _on_action(action: String) -> void:
 			hud.show_message(tr("MSG_NEW_MAP"))
 		"grid":
 			map_view.show_grid = not map_view.show_grid
+		"speed0", "speed1", "speed2", "speed3":
+			clock.set_speed(int(action.trim_prefix("speed")))
+			hud.set_speed(clock.speed)
 
 
 # --- Отладка: запуск с параметрами после "--" ---
 # --demo         построить пробную улицу с участками
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
+# --months=<N>   сразу прожить N месяцев
 # --shot=<файл>  сохранить снимок экрана и выйти
 
 func _run_debug_args() -> void:
@@ -221,6 +297,12 @@ func _run_debug_args() -> void:
 			await _paint_test()
 		elif arg == "--grid":
 			map_view.show_grid = true
+		elif arg.begins_with("--months="):
+			for i in int(arg.trim_prefix("--months=")):
+				var rep := Month.advance(world)
+				print("MONTH %d/%d people=%d %s" % [world.month, world.year, world.population(), rep])
+			for i in 30:
+				walkers.spawn()
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
 		elif arg.begins_with("--shot="):
@@ -247,7 +329,11 @@ func _paint_test() -> void:
 	await _fake_mouse(Vector2(700, 520), 1)
 	await _fake_mouse(Vector2(700, 520), 0)
 	var after_demolish: int = world.road_count() - before
-	print("PAINT-TEST painted=%d after_release=%d after_demolish_one=%d" % [painted, idle, after_demolish])
+	hud.select_tool("field")
+	await _fake_mouse(Vector2(900, 420), -1)
+	await _fake_mouse(Vector2(900, 420), 1)
+	await _fake_mouse(Vector2(900, 420), 0)
+	print("PAINT-TEST painted=%d after_release=%d after_demolish_one=%d buildings=%d" % [painted, idle, after_demolish, world.buildings.size()])
 	hud.select_tool("")
 
 
@@ -278,4 +364,22 @@ func _build_demo() -> void:
 		world.place_house(mid + Vector2i(d, -2))
 	for d in range(-3, 4):
 		world.place_house(mid + Vector2i(10 + d, 8))
-	hud.select_tool("house")
+	# Постройки этапа 1: каждая ставится на первое годное место у дороги.
+	for type in ["well", "well", "pool", "field", "field", "field", "granary", "quern", "bakery"]:
+		_demo_building(type, mid)
+
+
+## Ставит постройку на ближайшее к mid место, с которого есть выход на дорогу.
+func _demo_building(type: String, mid: Vector2i) -> void:
+	var best := Iso.NO_CELL
+	for y in range(mid.y - 16, mid.y + 17):
+		for x in range(mid.x - 16, mid.x + 17):
+			var c := Vector2i(x, y)
+			if world.check_building(type, c) != "":
+				continue
+			if Roads.access(world, World.footprint(c, Balance.BUILDINGS[type]["size"])).is_empty():
+				continue
+			if best == Iso.NO_CELL or (c - mid).length_squared() < (best - mid).length_squared():
+				best = c
+	if best != Iso.NO_CELL:
+		world.place_building(type, best)

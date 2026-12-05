@@ -1,13 +1,29 @@
 keys,ru
-TITLE,ERETZ — этап 0 «Каркас»
-HELP,"Камера: WASD или стрелки, колесо — масштаб, средняя кнопка — тащить карту. Правая кнопка — убрать инструмент."
-TOOL_ROAD,Дорога (1)
-TOOL_HOUSE,Жильё (2)
-TOOL_DEMOLISH,Снос (3)
+TITLE,ERETZ — этап 1 «Жизнь»
+HELP,"Камера: WASD или стрелки, колесо — масштаб, средняя кнопка — тащить карту. Правая кнопка — убрать инструмент. Пробел — пауза."
+TOOL_ROAD,Дорога
+TOOL_HOUSE,Жильё
+TOOL_WELL,Колодец
+TOOL_POOL,Водоём
+TOOL_FIELD,Поле
+TOOL_GRANARY,Гумно
+TOOL_QUERN,Зернотёрка
+TOOL_BAKERY,Пекарня
+TOOL_DEMOLISH,Снос
+BUILD_WELL,Колодец
+BUILD_POOL,Водоём
+BUILD_FIELD,Поле пшеницы
+BUILD_GRANARY,Гумно и зернохранилище
+BUILD_QUERN,Зернотёрка
+BUILD_BAKERY,Пекарня
 BTN_SAVE,Сохранить (F5)
 BTN_LOAD,Загрузить (F9)
 BTN_NEW,Новая карта
 BTN_GRID,Сетка (G)
+BTN_PAUSE,Пауза (пробел)
+BTN_SPEED_1,Скорость ×1
+BTN_SPEED_2,Скорость ×2
+BTN_SPEED_3,Скорость ×4
 TERRAIN_PLAIN,Равнина
 TERRAIN_FERTILE,Пашня
 TERRAIN_PASTURE,Пастбище
@@ -19,16 +35,58 @@ TERRAIN_WATER,Пресная вода
 TERRAIN_WADI,Вади
 TERRAIN_SPRING,Родник
 TERRAIN_SEA,Море
-INFO_CELL,Клетка
+MONTH_AVIV,Авив
+MONTH_ZIV,Зив
+MONTH_ETANIM,Этаним
+MONTH_BUL,Бул
+MONTH_NUMBER,%d-й месяц
+INFO_YEAR,год %d
+SEASON_RAINY,дождливая пора
+SEASON_DRY,сухая пора
+FARM_OLIVES,сбор оливок
+FARM_SOWING,сев
+FARM_LATE_SOWING,поздний сев
+FARM_FLAX,уборка льна
+FARM_BARLEY,жатва ячменя
+FARM_WHEAT,жатва пшеницы
+FARM_PRUNING,обрезка лоз
+FARM_SUMMER_FRUIT,летние плоды
 INFO_LEVEL,высота
 INFO_ROAD,дорога
 INFO_TENT,шатёр
-INFO_PLOT,участок без дороги
-INFO_COUNTS,Дорог: %d · Участков: %d · Заселено: %d
+INFO_HUT,хижина
+INFO_PLOT,участок без дороги — никто не поселится
+INFO_PLOT_EMPTY,участок ждёт переселенцев
+INFO_PEOPLE,жильцов %d из %d
+INFO_WATER_NONE,воды нет
+INFO_WATER_LOW,"воды мало: далеко ходить или источник вычерпан"
+INFO_WATER_FULL,воды хватает
+INFO_BREAD,хлеба %d
+INFO_FLOUR,муки %d
+INFO_WORKERS,работников %d из %d
+INFO_SERVES,поит %d человек в месяц
+INFO_POOL,воды %d из %d кувшинов
+INFO_FIELD,"плодородие %d%%, засеяно %d%%, зерна на поле %d"
+INFO_GRANARY,зерна %d из %d
+INFO_POPULATION,"Жителей: %d · свободных мест: %d · работают: %d из %d нужных"
+INFO_STOCKS,Зерно: %d · Мука: %d · Хлеб: %d · Вода в водоёмах: %d
+TROUBLE_NO_ROAD,"Участков без дороги: %d — на них никто не поселится"
+TROUBLE_THIRST,"Домов без воды: %d — через месяц семьи уйдут. Нужен колодец или водоём ближе, либо дорога к роднику"
+TROUBLE_LOW_WATER,"Домов, где воды мало: %d — до источника далеко или он вычерпан; хижины станут шатрами"
+TROUBLE_HUNGER,"Домов без хлеба: %d — через месяц семьи уйдут. Нужны поле, гумно, зернотёрка и пекарня у дороги"
+TROUBLE_LEFT_THIRST,Ушло из-за жажды: %d чел.
+TROUBLE_LEFT_HUNGER,Ушло из-за голода: %d чел.
+TROUBLE_NO_WORKERS,"Построек без работников: %d — рядом по дороге нет свободных жильцов"
+TROUBLE_FIELD_WAITING,"Полей с неубранным зерном: %d — рядом по дороге нет гумна с работниками или оно полно"
+TROUBLE_LOST_HARVEST,Пропало несобранного зерна: %d
+TROUBLE_BREAD_LOW,"Хлеба мало: осталось %d, меньше чем на два месяца"
+TROUBLE_NO_HOUSING,Свободного жилья нет — разметьте новые участки
 REFUSE_OUT,За краем карты
 REFUSE_TERRAIN,На этой местности строить нельзя
 REFUSE_OCCUPIED,Клетка занята
 REFUSE_NOTHING,Здесь нечего сносить
+REFUSE_UNEVEN,Нужна ровная площадка: клетки на разной высоте
+REFUSE_WELL_HIGH,"Колодец можно выкопать только в низине (высота 0)"
 MSG_SAVED,Игра сохранена
 MSG_SAVE_FAILED,Не удалось сохранить игру
 MSG_LOADED,Игра загружена

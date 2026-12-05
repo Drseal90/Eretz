@@ -1,6 +1,6 @@
 extends Node2D
-## Рамка вокруг клетки под указателем. Отдельный узел, чтобы движение мыши
-## не заставляло перерисовывать всю карту.
+## Рамка вокруг клетки (или квадрата клеток будущей постройки) под указателем.
+## Отдельный узел, чтобы движение мыши не заставляло перерисовывать всю карту.
 
 const Iso = preload("res://view/iso.gd")
 
@@ -11,14 +11,17 @@ const REFUSED := Color(1.0, 0.35, 0.30, 0.95)
 var _cell := Iso.NO_CELL
 var _level := 0
 var _color := NEUTRAL
+var _size := 1
 
 
-func show_cell(c: Vector2i, level: int, color: Color) -> void:
-	if c == _cell and level == _level and color == _color:
+## size — сторона квадрата в клетках; c — его дальний от зрителя угол.
+func show_cell(c: Vector2i, level: int, color: Color, size: int = 1) -> void:
+	if c == _cell and level == _level and color == _color and size == _size:
 		return
 	_cell = c
 	_level = level
 	_color = color
+	_size = size
 	queue_redraw()
 
 
@@ -28,9 +31,9 @@ func _draw() -> void:
 	var top := Iso.cell_top(_cell, _level)
 	var pts := PackedVector2Array([
 		top,
-		top + Vector2(Iso.HALF_W, Iso.HALF_H),
-		top + Vector2(0, Iso.HALF_H * 2),
-		top + Vector2(-Iso.HALF_W, Iso.HALF_H),
+		top + Vector2(Iso.HALF_W, Iso.HALF_H) * _size,
+		top + Vector2(0, Iso.HALF_H * 2) * _size,
+		top + Vector2(-Iso.HALF_W, Iso.HALF_H) * _size,
 	])
 	draw_colored_polygon(pts, Color(_color, 0.22))
 	pts.append(top)
