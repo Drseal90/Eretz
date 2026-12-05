@@ -1,0 +1,37 @@
+keys,ru
+TITLE,ERETZ — этап 0 «Каркас»
+HELP,"Камера: WASD или стрелки, колесо — масштаб, средняя кнопка — тащить карту. Правая кнопка — убрать инструмент."
+TOOL_ROAD,Дорога (1)
+TOOL_HOUSE,Жильё (2)
+TOOL_DEMOLISH,Снос (3)
+BTN_SAVE,Сохранить (F5)
+BTN_LOAD,Загрузить (F9)
+BTN_NEW,Новая карта
+BTN_GRID,Сетка (G)
+TERRAIN_PLAIN,Равнина
+TERRAIN_FERTILE,Пашня
+TERRAIN_PASTURE,Пастбище
+TERRAIN_ROCK,Скала
+TERRAIN_FOREST,Лес
+TERRAIN_SCRUB,Кустарник
+TERRAIN_SAND,Песок
+TERRAIN_WATER,Пресная вода
+TERRAIN_WADI,Вади
+TERRAIN_SPRING,Родник
+TERRAIN_SEA,Море
+INFO_CELL,Клетка
+INFO_LEVEL,высота
+INFO_ROAD,дорога
+INFO_TENT,шатёр
+INFO_PLOT,участок без дороги
+INFO_COUNTS,Дорог: %d · Участков: %d · Заселено: %d
+REFUSE_OUT,За краем карты
+REFUSE_TERRAIN,На этой местности строить нельзя
+REFUSE_OCCUPIED,Клетка занята
+REFUSE_NOTHING,Здесь нечего сносить
+MSG_SAVED,Игра сохранена
+MSG_SAVE_FAILED,Не удалось сохранить игру
+MSG_LOADED,Игра загружена
+MSG_NO_SAVE,Сохранения пока нет
+MSG_LOAD_FAILED,Файл сохранения повреждён
+MSG_NEW_MAP,Создана новая карта
