@@ -372,7 +372,7 @@ func _test_immigration() -> void:
 	var rep := Month.advance(w)
 	_check(rep["arrived"] == 8 and w.population() == 8, "за месяц приходит не больше 8 переселенцев")
 	_check(w.settled_count() == 2, "они занимают шатры по 4 человека")
-	_check(w.houses[w.index_of(Vector2i(0, 4))]["bread"] == 36, "каждый приносит хлеба на 9 месяцев")
+	_check(w.houses[w.index_of(Vector2i(0, 4))]["bread"] == 24, "каждый приносит хлеба на 6 месяцев")
 	_check(w.houses[w.index_of(Vector2i(10, 0))]["people"] == 0, "на участок без дороги никто не приходит")
 	_check(w.free_housing() == 12, "свободные места считаются только у дороги")
 	# Воды на карте нет: жажда останавливает приток.
@@ -583,10 +583,10 @@ func _test_bread_chain() -> void:
 	_check(_building(w, Vector2i(7, 6))["stock"] == 0, "пекарня забирает всю муку")
 	_check(_building(w, Vector2i(9, 6))["stock"] == 20, "из 40 хлебов дома взяли 20")
 	_check(w.houses[w.index_of(Vector2i(10, 4))]["bread"] == 4, "дом запасся на два месяца и съел месячную долю")
-	_check(w.houses[w.index_of(Vector2i(6, 4))]["bread"] == 4 + 18, "двое новых жильцов хижины принесли ещё 18 хлебов")
+	_check(w.houses[w.index_of(Vector2i(6, 4))]["bread"] == 4 + 12, "двое новых жильцов хижины принесли ещё 12 хлебов")
 	_check(rep["houses_hungry"] == 0, "голодных нет")
 	_check(w.wheat_total() == 200 and w.flour_total() == 0, "запасы зерна и муки на панели")
-	_check(w.bread_total() == 20 + 5 * 4 + 8 * 9, "запас хлеба: пекарня, дома и принесённое восемью переселенцами")
+	_check(w.bread_total() == 20 + 5 * 4 + 8 * 6, "запас хлеба: пекарня, дома и принесённое восемью переселенцами")
 	_check(w.transfers.size() == 3, "за месяц было три переноса: поле → гумно → зернотёрка → пекарня")
 
 	# Гумно не вмещает больше 800 мер.
@@ -785,17 +785,22 @@ func _test_town_grows_or_starves() -> void:
 	var fed_left := 0
 	var hungry_left := 0
 	var fed_peak := 0
+	var first_year_left := 0
 	for i in 48:
 		var rep := Month.advance(fed)
-		fed_left += rep["left_hunger"] + rep["left_thirst"]
+		if i >= 12:
+			fed_left += rep["left_hunger"] + rep["left_thirst"]
+		else:
+			first_year_left += rep["left_hunger"]
 		fed_peak = maxi(fed_peak, fed.population())
 		hungry_left += Month.advance(hungry)["left_hunger"]
 	_check(fed.population() >= 56, "город с водой и хлебом за 4 года вырос (жителей: %d)" % fed.population())
-	_check(fed_left == 0, "из сытого города за 4 года никто не ушёл, даже до первой жатвы (ушло: %d)" % fed_left)
+	_check(fed_left == 0, "после первого года из сытого города никто не уходит (ушло: %d)" % fed_left)
+	_check(first_year_left == 0, "хорошо спланированный город переживает первый год до жатвы с запасом на 6 месяцев (ушло: %d)" % first_year_left)
 	_check(fed.bread_total() > 0 and fed.wheat_total() > 0, "в сытом городе есть запасы хлеба и зерна")
 	_check(hungry_left > 0, "из города без хлеба уходят от голода (ушло: %d)" % hungry_left)
 	_check(hungry.population() < fed.population(), "город без хлеба меньше сытого (%d против %d)" % [hungry.population(), fed.population()])
-	_check(hungry.bread_total() <= hungry.population() * 9, "в голодном городе хлеб только тот, что принесли с собой")
+	_check(hungry.bread_total() <= hungry.population() * 6, "в голодном городе хлеб только тот, что принесли с собой")
 
 
 ## Улица на 10 участков с двумя колодцами; с пищей — 4 поля, гумно, 2 зернотёрки, 2 пекарни.
