@@ -79,6 +79,7 @@ func _init() -> void:
 	_test_map_edit()
 	_test_giva_map()
 	_test_art()
+	_test_relief()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2759,4 +2760,117 @@ func _test_art() -> void:
 	var kinds_ok := true
 	for t in Terrain.COUNT:
 		kinds_ok = kinds_ok and MapView.GROUND_FILES.has(t) and MapView.BLEND_RANK.has(t)
-	_check(kinds_ok and MapView.BLEND_RANK.has(MapView.ROAD_KIND), "графика местности: у каждого покрова и у дороги есть текстура и порядок наложения")
+	for t in Terrain.COUNT:
+		kinds_ok = kinds_ok and (MapView.BLEND_RANK[t] == 0 or t in MapView.BLEND_ORDER)
+	_check(kinds_ok and MapView.GROUND_FILES.has(MapView.ROAD_KIND), "графика местности: у каждого покрова и у дороги есть текстура и порядок наложения")
+
+
+# ================= Плавный рельеф и сетка земли (только картинка) =================
+
+func _test_relief() -> void:
+	var Relief = load("res://view/relief.gd")
+	var MapView = load("res://view/map_view.gd")
+	# Ровная карта: земля на нуле, указатель попадает точно в клетку.
+	var flat := World.new()
+	flat.setup(40, 30)
+	var plain = Relief.new()
+	_check(plain.update(flat), "рельеф: первый расчёт высот выполняется")
+	_check(not plain.update(flat), "рельеф: без изменений высоты заново не считаются")
+	var flat_ok := true
+	for c in [Vector2i(0, 0), Vector2i(7, 3), Vector2i(39, 29), Vector2i(0, 29), Vector2i(20, 15)]:
+		if plain.cell_height(c) != 0.0 or plain.pick(flat, plain.center(c)) != c:
+			flat_ok = false
+	_check(flat_ok, "рельеф: на ровной карте высота ноль и указатель попадает в свою клетку")
+	_check(plain.pick(flat, Vector2(-100000, 0)) == Iso.NO_CELL, "рельеф: указатель вне карты — нет клетки")
+
+	# Холмистая карта: высоты в пределах, ровные места остаются ровными, склоны покатые.
+	var w := World.new()
+	MapGen.generate(w, 80, 80, 1020)
+	var relief = Relief.new()
+	relief.update(w)
+	var top: float = World.MAX_LEVEL * Relief.RISE
+	var in_range := true
+	var flats_ok := true
+	var flats := 0
+	var steepest := 0.0
+	var reach: int = Relief.SMOOTH_PASSES + 1
+	for y in 80:
+		for x in 80:
+			var c := Vector2i(x, y)
+			var hh: float = relief.cell_height(c)
+			if hh < -0.001 or hh > top + 0.001:
+				in_range = false
+			steepest = maxf(steepest, relief.cell_steep(c))
+			if x < reach or y < reach or x >= 80 - reach or y >= 80 - reach:
+				continue
+			var same := true
+			for dy in range(-reach, reach + 1):
+				for dx in range(-reach, reach + 1):
+					if w.level_at(c + Vector2i(dx, dy)) != w.level_at(c):
+						same = false
+			if same:
+				flats += 1
+				if absf(hh - w.level_at(c) * Relief.RISE) > 0.001 or relief.cell_steep(c) > 0.001:
+					flats_ok = false
+	_check(in_range, "рельеф: высоты земли не выходят за пределы уровней карты")
+	_check(flats > 500 and flats_ok, "рельеф: ровное место остаётся ровным и на своей высоте (таких клеток: %d)" % flats)
+	_check(steepest > 0.1 and steepest < Relief.RISE, "рельеф: склоны есть, но ступенек в целый уровень на одной клетке нет (самый крутой перепад: %.2f)" % steepest)
+
+	var misses := 0
+	var visible := 0
+	for y in 80:
+		for x in 80:
+			var c := Vector2i(x, y)
+			var hit: Vector2i = relief.pick(w, relief.center(c))
+			# Середину клетки может заслонять только склон, стоящий ближе к зрителю.
+			if hit != c and not (hit != Iso.NO_CELL and hit.x + hit.y > x + y):
+				misses += 1
+			if hit == c:
+				visible += 1
+	_check(misses == 0, "рельеф: указатель в середине клетки попадает в неё или в заслоняющий её склон (промахов: %d)" % misses)
+	_check(visible > 6200, "рельеф: почти все клетки видны и выбираются (%d из 6400)" % visible)
+
+	var spot := Vector2i(40, 40)
+	var before: float = relief.cell_height(spot)
+	w.levels[w.index_of(spot)] = (w.level_at(spot) + 2) % (World.MAX_LEVEL + 1)
+	_check(relief.update(w) and relief.cell_height(spot) != before, "рельеф: изменили уровень клетки — высоты пересчитаны")
+
+	# Сетка земли: после правки пересобирается только часть рядов, а итог тот же,
+	# что при сборке с нуля.
+	var view = MapView.new()
+	view._ready()
+	view.world = w
+	view.relief.update(w)
+	view._sync_ground()
+	var all_rows: int = view.rebuilt_rows
+	w.roads[w.index_of(Vector2i(10, 12))] = 1
+	w.roads[w.index_of(Vector2i(11, 12))] = 1
+	w.terrain[w.index_of(Vector2i(60, 20))] = Terrain.ROCK
+	view.relief.update(w)
+	view._sync_ground()
+	var part_rows: int = view.rebuilt_rows
+	w.levels[w.index_of(Vector2i(30, 50))] = (w.level_at(Vector2i(30, 50)) + 1) % (World.MAX_LEVEL + 1)
+	view.relief.update(w)
+	view._sync_ground()
+	var fresh = MapView.new()
+	fresh._ready()
+	fresh.world = w
+	fresh.relief.update(w)
+	fresh._sync_ground()
+	var same_mesh: bool = view._rows.size() == fresh._rows.size()
+	if same_mesh:
+		for s in view._rows.size():
+			var a: Array = view._rows[s]
+			var b: Array = fresh._rows[s]
+			if a.size() != b.size():
+				same_mesh = false
+				break
+			for k in a.size():
+				if a[k][1] != b[k][1] or a[k][2] != b[k][2] or a[k][3] != b[k][3] or a[k][4] != b[k][4]:
+					same_mesh = false
+	_check(all_rows == 159 and part_rows > 0 and part_rows < 20, "сетка земли: новая дорога и покров пересобирают только соседние ряды (%d из %d)" % [part_rows, all_rows])
+	_check(same_mesh, "сетка земли: частичная пересборка даёт то же, что сборка с нуля")
+	view._sync_ground()
+	_check(view.rebuilt_rows == 0, "сетка земли: без изменений ничего не пересобирается")
+	view.free()
+	fresh.free()

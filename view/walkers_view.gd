@@ -16,6 +16,8 @@ const Balance = preload("res://data/balance.gd")
 const Overlay = preload("res://view/overlay_view.gd")
 
 var world: RefCounted
+## Плавные высоты карты — общие с отрисовкой земли (их даёт main).
+var relief: RefCounted
 ## Множитель скорости игры; 0 — пауза.
 var speed := 1.0
 
@@ -100,14 +102,17 @@ func spawn() -> void:
 
 
 func _draw() -> void:
+	if world == null or relief == null:
+		return
+	relief.update(world)
 	for walker in _walkers:
 		var path: Array = walker["path"]
 		var k := int(walker["at"])
 		if k >= path.size() - 1:
 			continue
-		var a := Iso.cell_center(path[k], world.level_at(path[k]))
-		var b := Iso.cell_center(path[k + 1], world.level_at(path[k + 1]))
-		var p := a.lerp(b, walker["at"] - k)
+		var a: Vector2 = relief.center(path[k])
+		var b: Vector2 = relief.center(path[k + 1])
+		var p: Vector2 = a.lerp(b, walker["at"] - k)
 		if walker["kind"] == WATER:
 			draw_line(p, p + Vector2(0, -9), Color(0.72, 0.30, 0.26), 4.0)
 			draw_circle(p + Vector2(0, -11), 2.6, Color(0.78, 0.60, 0.46))

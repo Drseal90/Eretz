@@ -24,6 +24,8 @@ const WARN := Color(1.0, 0.85, 0.25)
 const BAD := Color(1.0, 0.30, 0.25)
 
 var world: RefCounted
+## Плавные высоты карты — общие с отрисовкой земли (их даёт main).
+var relief: RefCounted
 var layer := ""
 var _preview_type := ""
 var _preview_cell := Iso.NO_CELL
@@ -67,8 +69,9 @@ static func reach_of(type: String) -> int:
 
 
 func _draw() -> void:
-	if world == null:
+	if world == null or relief == null:
 		return
+	relief.update(world)
 	match layer:
 		"water": _draw_water()
 		"bread": _draw_bread()
@@ -121,7 +124,7 @@ func _draw_services() -> void:
 		if hs["people"] == 0:
 			continue
 		var c: Vector2i = world.cell_of(i)
-		var at := Iso.cell_center(c, world.level_at(c)) + Vector2(-17.5, -44)
+		var at: Vector2 = relief.center(c) + Vector2(-17.5, -44)
 		draw_rect(Rect2(at + Vector2(-4, -5), Vector2(43, 10)), Color(0, 0, 0, 0.55))
 		for k in SERVICES.size():
 			var has: bool = hs["status"].get(SERVICES[k], false)
@@ -185,10 +188,11 @@ func _access_of(types: Array, staffed: bool) -> PackedInt32Array:
 
 
 func _diamond(c: Vector2i, factor: float) -> PackedVector2Array:
-	var top := Iso.cell_top(c, world.level_at(c))
-	var mid := top + Vector2(0, Iso.HALF_H)
+	# Ромб клетки лежит на земле: его углы — на высотах рельефа.
+	var mid: Vector2 = relief.center(c)
 	var pts := PackedVector2Array()
-	for p in [top, top + Vector2(Iso.HALF_W, Iso.HALF_H), top + Vector2(0, Iso.HALF_H * 2), top + Vector2(-Iso.HALF_W, Iso.HALF_H)]:
+	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+		var p: Vector2 = relief.ground(Vector2(c) + corner)
 		pts.append(mid + (p - mid) * factor)
 	return pts
 

@@ -1,33 +1,49 @@
 extends Node2D
-## Рисует карту: рельеф, покров, дороги и жильё. Местность — настоящими текстурами
-## и картинками из assets (готовит tools/prepare_art.gd); постройки пока заглушки из простых фигур (ТЗ F2).
-## Перерисовывается только когда мир изменился.
+## Рисует карту: рельеф, покров, дороги и жильё.
+## Земля плавная: правила знают целые уровни клеток, а на экране холмы покатые
+## (view/relief.gd); покровы переходят друг в друга неровной живой кромкой, а не по
+## границам клеток; на крутых склонах сама проступает скала.
+## Текстуры и картинки — из assets (готовит tools/prepare_art.gd); постройки без
+## своей картинки пока заглушки из простых фигур (ТЗ F2).
+## Перерисовывается только когда мир изменился; сетка земли пересобирается только
+## когда изменились покров, высоты или дороги.
 
 const Terrain = preload("res://sim/terrain.gd")
 const Iso = preload("res://view/iso.gd")
+const Relief = preload("res://view/relief.gd")
 const Balance = preload("res://data/balance.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
-const CLIFF_LEFT := Color(0.50, 0.44, 0.36)
-const CLIFF_RIGHT := Color(0.40, 0.35, 0.29)
 const GRID_COLOR := Color(0, 0, 0, 0.16)
 
-## Графика местности. «Вид» клетки — её покров, а для дороги — отдельный номер.
+## Графика местности. «Вид» клетки — её покров; у текстуры дороги свой номер.
 const ART_GROUND := "res://assets/terrain/"
 const ART_OBJECTS := "res://assets/objects/"
 const ROAD_KIND := Terrain.COUNT
+## Плодородная земля — сочная трава (та же текстура, что у пастбища, но зеленее);
+## пашня появляется только там, где игрок разбил поле. Под лесом — тёмная трава.
 const GROUND_FILES := {
-	Terrain.PLAIN: "plain", Terrain.FERTILE: "fertile", Terrain.PASTURE: "pasture",
-	Terrain.ROCK: "rock", Terrain.FOREST: "forest", Terrain.SCRUB: "scrub",
+	Terrain.PLAIN: "plain", Terrain.FERTILE: "pasture", Terrain.PASTURE: "pasture",
+	Terrain.ROCK: "rock", Terrain.FOREST: "pasture", Terrain.SCRUB: "scrub",
 	Terrain.SAND: "sand", Terrain.WATER: "water", Terrain.WADI: "wadi",
 	Terrain.SPRING: "plain", Terrain.SEA: "water", ROAD_KIND: "road",
 }
-## Кто на кого «наползает» на границе покровов: больший номер ложится поверх меньшего.
-const BLEND_RANK := {
-	Terrain.WATER: 0, Terrain.SEA: 0, Terrain.WADI: 1, Terrain.SAND: 2, Terrain.ROCK: 3,
-	Terrain.FERTILE: 4, Terrain.PLAIN: 5, Terrain.SPRING: 5, Terrain.PASTURE: 6,
-	Terrain.SCRUB: 7, Terrain.FOREST: 8, ROAD_KIND: 9,
+const SEA_TINT := Color(0.62, 0.72, 1.0)
+const KIND_TINT := {
+	Terrain.FERTILE: Color(0.72, 0.88, 0.60), Terrain.FOREST: Color(0.50, 0.60, 0.40), Terrain.SEA: SEA_TINT,
 }
+## Кто на кого «наползает» на границе покровов: больший номер ложится поверх меньшего.
+## Узкое (русло, вода) — наверху, иначе соседи его закроют.
+const BLEND_RANK := {
+	Terrain.PLAIN: 0, Terrain.SPRING: 0, Terrain.FERTILE: 1, Terrain.PASTURE: 2,
+	Terrain.SCRUB: 3, Terrain.FOREST: 4, Terrain.SAND: 5, Terrain.ROCK: 6,
+	Terrain.WADI: 7, Terrain.WATER: 8, Terrain.SEA: 8,
+}
+## Порядок, в котором кромки кладутся на землю: от нижних к верхним.
+const BLEND_ORDER := [
+	Terrain.FERTILE, Terrain.PASTURE, Terrain.SCRUB, Terrain.FOREST, Terrain.SAND,
+	Terrain.ROCK, Terrain.WADI, Terrain.WATER, Terrain.SEA,
+]
 const OBJECT_FILES := ["oak", "olive", "bush", "boulder", "spring"]
 const OBJECT_VARIANTS := 4
 ## Породы деревьев для леса: берутся те, чьи картинки есть. Число — ширина кроны
@@ -35,20 +51,68 @@ const OBJECT_VARIANTS := 4
 const TREE_KINDS := {"oak": 1.0, "pine": 0.8, "cypress": 0.45, "terebinth": 0.9}
 ## Картинки построек, снятые с моделей Blender (tools/blender): имя файла — вид постройки.
 const ART_BUILDINGS := "res://assets/buildings/"
-const RIM_DEPTH := 0.36
-const RIM_ALPHA := 0.9
 ## Одна текстура земли ложится на квадрат TEX_CELLS×TEX_CELLS клеток.
 const TEX_CELLS := 8.0
-const BLEND_DEPTH := 0.42
-const BLEND_ALPHA := 0.85
+## Своя земля всегда видна в середине клетки: чужой покров там не сильнее этого.
+const BLEND_MID := 0.30
+## Скала на склоне: с какой крутизны (уровней на клетку) начинает проступать и на
+## каком отрезке набирает полную силу.
+const STEEP_FROM := 0.30
+const STEEP_SPAN := 0.35
+## Свет слева-сверху: склон к свету светлее, от света — темнее.
+const LIGHT_DIR := Vector2(1.0, -0.35)
+const LIGHT_POWER := 0.75
 const CLIFF_TEX_W := 192.0
 const CLIFF_TEX_H := 64.0
-const SEA_TINT := Color(0.62, 0.72, 1.0)
-const SIDES := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
-const NO_UVS: PackedVector2Array = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+## Метки для шейдера, прибавляются к первой координате текстуры: «это земля» и
+## «это кромка покрова поверх земли».
+const GROUND_FLAG := 1000.0
+const EDGE_FLAG := 2000.0
 const CORNERS := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+const SIDES := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+## Середины сторон клетки — в том же порядке, что SIDES.
+const EDGE_MID := [Vector2(0.5, 0), Vector2(1, 0.5), Vector2(0.5, 1), Vector2(0, 0.5)]
+## Дорога: полуширина сплошной середины и полуширина вместе с рваным краем (в клетках).
+const ROAD_CORE := 0.22
+const ROAD_HALF := 0.50
+const DISC_STEPS := 10
+const RIBBON := [0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3]
+const FAN := [4, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0]
+const QUAD := [0, 1, 2, 0, 2, 3]
+
+## Шейдер карты: обычные картинки рисует как есть, а у кромок покрова делает край
+## рваным по шуму — так граница травы и камня выглядит живой, а не линейкой.
+const GROUND_SHADER := "
+shader_type canvas_item;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+varying float v_edge;
+varying vec4 v_color;
+
+void vertex() {
+	v_edge = floor(UV.x / 1000.0 + 0.5);
+	UV.x -= 1000.0 * v_edge;
+	v_color = COLOR;
+}
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	vec4 c = tex * v_color;
+	if (v_edge > 0.5) {
+		// Земля: крупные пятна посветлее и потемнее, чтобы не было «обоев».
+		float m = texture(noise_tex, UV * 0.31 + vec2(0.5, 0.2)).r;
+		c.rgb *= mix(vec3(0.84, 0.86, 0.80), vec3(1.12, 1.08, 1.0), m);
+	}
+	if (v_edge > 1.5) {
+		float n = texture(noise_tex, UV * 2.0).r * 0.75 + texture(noise_tex, UV * 7.0 + vec2(0.37, 0.11)).r * 0.25;
+		c.a = tex.a * smoothstep(0.0, 0.14, v_color.a * 2.0 - n - 0.42);
+	}
+	COLOR = c;
+}
+"
 
 var world: RefCounted
+## Плавные высоты для картинки; ими же пользуются указатель, слои и ходоки.
+var relief := Relief.new()
 ## Подписи построек, собранные за одну перерисовку: [точка, текст].
 var _labels := []
 ## Текстуры земли по виду клетки, текстура обрыва и картинки объектов по имени.
@@ -57,10 +121,20 @@ var _cliff: Texture2D
 var _objects := {}
 var _trees := []
 var _building_art := {}
-## Четырёхугольники земли одного ряда, собранные по текстурам: рисуются одной пачкой
-## на текстуру — иначе большая карта тормозит. _overlay ложится поверх _base.
-var _base := {}
-var _overlay := {}
+## Готовая сетка земли по рядам (от дальнего к ближнему): в ряду — команды
+## [текстура, номера вершин, точки, цвета, координаты текстуры]. Одна команда на
+## текстуру — иначе большая карта тормозит.
+var _rows := []
+var _rows_key := 0
+## Какими были покров, высоты и дороги при прошлой сборке: по разнице видно,
+## какие ряды пересобрать (строить дорогу или красить карту — без рывков).
+var _old_terrain := PackedByteArray()
+var _old_levels := PackedByteArray()
+var _old_roads := PackedByteArray()
+var _old_width := 0
+## Сколько рядов пересобрано при последней сверке (для проверок).
+var rebuilt_rows := 0
+var _disc_order := []
 var show_grid := false:
 	set(value):
 		show_grid = value
@@ -70,6 +144,22 @@ var show_grid := false:
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	for i in DISC_STEPS:
+		var j := (i + 1) % DISC_STEPS
+		_disc_order.append_array([0, 1 + i, 1 + j, 1 + i, 1 + DISC_STEPS + i, 1 + DISC_STEPS + j, 1 + i, 1 + DISC_STEPS + j, 1 + j])
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = 1020
+	noise.frequency = 0.022
+	noise.fractal_octaves = 3
+	var shader := Shader.new()
+	shader.code = GROUND_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	var noise_img := noise.get_seamless_image(256, 256)
+	noise_img.generate_mipmaps()
+	mat.set_shader_parameter("noise_tex", ImageTexture.create_from_image(noise_img))
+	material = mat
 	var loaded := {}
 	for kind in GROUND_FILES:
 		var file: String = GROUND_FILES[kind]
@@ -129,23 +219,22 @@ func _draw() -> void:
 		return
 	var w: int = world.width
 	var h: int = world.height
+	relief.update(world)
+	_sync_ground()
 	# От дальних клеток к ближним, чтобы ближние перекрывали дальние.
 	# В каждом ряду сначала земля, потом то, что на ней стоит.
+	var item := get_canvas_item()
 	for s in range(w + h - 1):
-		var from := maxi(0, s - (h - 1))
-		var to := mini(w - 1, s) + 1
-		for x in range(from, to):
-			_draw_ground(Vector2i(x, s - x))
-		_flush(_base)
-		_flush(_overlay)
-		for x in range(from, to):
+		for cmd in _rows[s]:
+			RenderingServer.canvas_item_add_triangle_array(item, cmd[1], cmd[2], cmd[3], cmd[4], PackedInt32Array(), PackedFloat32Array(), cmd[0])
+		for x in range(maxi(0, s - (h - 1)), mini(w - 1, s) + 1):
 			_draw_things(Vector2i(x, s - x))
 	# Вход и выход переселенцев: флажки с подписью.
 	for pair in [[world.entry, "MARK_ENTRY", Color(0.35, 0.90, 0.40)], [world.exit_point, "MARK_EXIT", Color(0.95, 0.45, 0.30)]]:
 		var gate: Vector2i = pair[0]
 		if not world.in_bounds(gate):
 			continue
-		var foot := Iso.cell_center(gate, world.level_at(gate))
+		var foot := relief.center(gate)
 		draw_line(foot, foot + Vector2(0, -40), Color(0.15, 0.12, 0.10), 3.0)
 		draw_colored_polygon(PackedVector2Array([foot + Vector2(0, -40), foot + Vector2(22, -33), foot + Vector2(0, -26)]), pair[2])
 		_labels.append([foot + Vector2(0, -46), tr(pair[1])])
@@ -159,154 +248,298 @@ func _draw() -> void:
 	_labels.clear()
 
 
-## Кладёт четырёхугольник в пачку своей текстуры (null — просто цвет).
-func _emit(batch: Dictionary, tex: Texture2D, pts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array) -> void:
-	if not batch.has(tex):
-		batch[tex] = [PackedVector2Array(), PackedColorArray(), PackedVector2Array()]
-	var buf: Array = batch[tex]
+## Приводит сетку земли в соответствие с миром: пересобирает только те ряды, рядом
+## с которыми что-то изменилось (или все — если карта другая).
+func _sync_ground() -> void:
+	var w: int = world.width
+	var h: int = world.height
+	var key := hash([w, h, world.terrain, world.levels, world.roads])
+	var rows := w + h - 1
+	rebuilt_rows = 0
+	if key == _rows_key and _rows.size() == rows:
+		return
+	_rows_key = key
+	var todo := {}
+	if _rows.size() != rows or _old_width != w or _old_terrain.size() != w * h:
+		_rows.resize(rows)
+		for s in rows:
+			todo[s] = true
+	else:
+		# Высота клетки сказывается на склонах и свете дальше, чем покров или дорога.
+		var far: int = 2 * (Relief.SMOOTH_PASSES + 2)
+		for i in w * h:
+			var reach := 0
+			if world.levels[i] != _old_levels[i]:
+				reach = far
+			elif world.terrain[i] != _old_terrain[i] or world.roads[i] != _old_roads[i]:
+				reach = 2
+			if reach > 0:
+				var s := i % w + i / w
+				for near in range(maxi(0, s - reach), mini(rows - 1, s + reach) + 1):
+					todo[near] = true
+	_old_terrain = world.terrain.duplicate()
+	_old_levels = world.levels.duplicate()
+	_old_roads = world.roads.duplicate()
+	_old_width = w
+	rebuilt_rows = todo.size()
+	for s in todo:
+		var base := {}
+		var edges := {}
+		var roads := {}
+		for x in range(maxi(0, s - (h - 1)), mini(w - 1, s) + 1):
+			_build_cell(Vector2i(x, s - x), base, edges, roads)
+		var cmds := []
+		for tex in base:
+			cmds.append(_command(tex, base[tex]))
+		for kind in BLEND_ORDER:
+			if edges.has(kind):
+				cmds.append(_command(_ground[kind], edges[kind]))
+		for tex in roads:
+			cmds.append(_command(tex, roads[tex]))
+		_rows[s] = cmds
+
+
+func _command(tex: Texture2D, buf: Array) -> Array:
+	return [tex.get_rid() if tex != null else RID(), buf[3], buf[0], buf[1], buf[2]]
+
+
+## Кладёт фигуру в пачку своей текстуры (ключ null — просто цвет).
+func _put(batch: Dictionary, key: Variant, pts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array, order: Array) -> void:
+	if not batch.has(key):
+		batch[key] = [PackedVector2Array(), PackedColorArray(), PackedVector2Array(), PackedInt32Array()]
+	var buf: Array = batch[key]
+	var first: int = buf[0].size()
 	buf[0].append_array(pts)
 	buf[1].append_array(colors)
 	buf[2].append_array(uvs)
+	for k in order:
+		buf[3].append(first + k)
 
 
-## Рисует собранные пачки: одна команда на текстуру.
-func _flush(batch: Dictionary) -> void:
-	for tex in batch:
-		var buf: Array = batch[tex]
-		var quads: int = buf[0].size() / 4
-		var indices := PackedInt32Array()
-		indices.resize(quads * 6)
-		for q in quads:
-			indices[q * 6] = q * 4
-			indices[q * 6 + 1] = q * 4 + 1
-			indices[q * 6 + 2] = q * 4 + 2
-			indices[q * 6 + 3] = q * 4
-			indices[q * 6 + 4] = q * 4 + 2
-			indices[q * 6 + 5] = q * 4 + 3
-		var rid: RID = tex.get_rid() if tex != null else RID()
-		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, buf[0], buf[1], buf[2], PackedInt32Array(), PackedFloat32Array(), rid)
-	batch.clear()
-
-
-## Вид клетки для выбора текстуры: дорога или покров.
-func _kind(c: Vector2i) -> int:
-	return ROAD_KIND if world.has_road(c) else world.terrain_at(c)
-
-
-## Точка экрана для точки карты (в долях клетки) на уровне lv.
-func _screen(g: Vector2, lv: int) -> Vector2:
+## Точка экрана для точки карты (в клетках) на высоте lv.
+func _screen(g: Vector2, lv: float) -> Vector2:
 	return Vector2((g.x - g.y) * Iso.HALF_W, (g.x + g.y) * Iso.HALF_H - lv * Iso.LEVEL_H)
 
 
-## Освещённость угла клетки: выше — светлее, плюс плавные пятна, чтобы повтор
-## текстуры не бросался в глаза. Общая для соседних клеток — швов не даёт.
-func _shade(corner: Vector2i, lv: int, kind: int) -> Color:
-	var fx := corner.x / 6.0
-	var fy := corner.y / 6.0
+## Освещённость угла сетки: склон к свету светлее, от света темнее, плюс плавные
+## пятна, чтобы повтор текстуры не бросался в глаза. Общая для соседних клеток.
+func _light(x: int, y: int) -> float:
+	var fx := x / 6.0
+	var fy := y / 6.0
 	var ix := floori(fx)
 	var iy := floori(fy)
 	var tx := fx - ix
 	var ty := fy - iy
 	var spot: float = lerp(lerp(_lattice(ix, iy), _lattice(ix + 1, iy), tx), lerp(_lattice(ix, iy + 1), _lattice(ix + 1, iy + 1), tx), ty)
-	var v := 0.80 + lv * 0.05 + (spot - 0.5) * 0.16
-	if kind == Terrain.WATER or kind == Terrain.SEA:
-		v = 0.92 + (spot - 0.5) * 0.10
-	var color := Color(v, v, v)
-	return color * SEA_TINT if kind == Terrain.SEA else color
+	var lit := relief.slope(x, y).dot(LIGHT_DIR) * LIGHT_POWER
+	return clampf(0.84 + (spot - 0.5) * 0.14 + lit, 0.42, 1.0)
 
 
 func _lattice(ix: int, iy: int) -> float:
 	return float(((ix * 73856093) ^ (iy * 19349663)) & 0xff) / 255.0
 
 
-## Земля клетки: обрывы к ближним соседям, верх с текстурой и мягкие края.
-func _draw_ground(c: Vector2i) -> void:
-	var lv: int = world.level_at(c)
-	var kind := _kind(c)
-	var road := kind == ROAD_KIND
-	var top := Iso.cell_top(c, lv)
-	var right := top + Vector2(Iso.HALF_W, Iso.HALF_H)
-	var bottom := top + Vector2(0, Iso.HALF_H * 2)
-	var left := top + Vector2(-Iso.HALF_W, Iso.HALF_H)
-	var diamond := PackedVector2Array([top, right, bottom, left])
-
-	_draw_cliff(c, lv, road, Vector2i(0, 1), left, bottom, CLIFF_LEFT)
-	_draw_cliff(c, lv, road, Vector2i(1, 0), bottom, right, CLIFF_RIGHT)
-
-	if _ground.has(kind):
-		var colors := PackedColorArray()
-		var uvs := PackedVector2Array()
-		for corner in CORNERS:
-			colors.append(_shade(c + Vector2i(corner), lv, kind))
-			uvs.append((Vector2(c) + corner) / TEX_CELLS)
-		_emit(_base, _ground[kind], diamond, colors, uvs)
-		# Соседний покров того же уровня мягко заходит на эту клетку; у края, за
-		# которым земля ниже, проступает голая скала.
-		for side in 4:
-			var n: Vector2i = c + SIDES[side]
-			var n_level: int = world.level_at(n) if world.in_bounds(n) else -1
-			if n_level < lv:
-				if not road and kind != Terrain.ROCK and kind != Terrain.WATER and kind != Terrain.SEA and _ground.has(Terrain.ROCK):
-					_emit_strip(c, lv, side, Terrain.ROCK, RIM_DEPTH, RIM_ALPHA)
-				continue
-			if n_level != lv:
-				continue
-			var n_kind := _kind(n)
-			if BLEND_RANK[n_kind] > BLEND_RANK[kind] and _ground.has(n_kind):
-				_emit_strip(c, lv, side, n_kind, BLEND_DEPTH, BLEND_ALPHA)
-	else:
-		var color := ROAD_COLOR if road else Terrain.color(world.terrain_at(c))
-		color = color.lightened(lv * 0.05).darkened(_cell_noise(c) * 0.06)
-		_emit(_base, null, diamond, PackedColorArray([color, color, color, color]), NO_UVS)
-
-
-## Полоса чужой текстуры вдоль стороны клетки, сходящая на нет к середине.
-func _emit_strip(c: Vector2i, lv: int, side: int, tex_kind: int, depth: float, alpha: float) -> void:
-	var a: Vector2 = Vector2(c) + CORNERS[side]
-	var b: Vector2 = Vector2(c) + CORNERS[(side + 1) % 4]
-	var inward := -Vector2(SIDES[side]) * depth
+## Земля одной клетки: четыре угла на своих высотах и середина. Покровы лежат
+## слоями от «нижнего» к «верхнему». Сила слоя в углу — доля клеток вокруг этого
+## угла, занятых этим покровом или тем, что выше; угол общий для четырёх клеток,
+## поэтому кромка идёт плавно через границы клеток, а «лесенка» скругляется.
+func _build_cell(c: Vector2i, base: Dictionary, edges: Dictionary, roads: Dictionary) -> void:
+	var w: int = world.width
+	var h: int = world.height
+	var kind: int = world.terrain[c.y * w + c.x]
+	var rank: int = BLEND_RANK[kind]
 	var pts := PackedVector2Array()
 	var uvs := PackedVector2Array()
-	for g in [a, b, b + inward, a + inward]:
-		pts.append(_screen(g, lv))
-		uvs.append(g / TEX_CELLS)
-	var ca := _shade(c + Vector2i(CORNERS[side]), lv, tex_kind)
-	var cb := _shade(c + Vector2i(CORNERS[(side + 1) % 4]), lv, tex_kind)
-	ca.a = alpha
-	cb.a = alpha
-	_emit(_overlay, _ground[tex_kind], pts, PackedColorArray([ca, cb, Color(cb, 0.0), Color(ca, 0.0)]), uvs)
+	var edge_uvs := PackedVector2Array()
+	var lights := []
+	var steep := []
+	var heights := []
+	var mid_h := 0.0
+	var mid_light := 0.0
+	# Порядковые номера покровов вокруг каждого из четырёх углов (по четыре на угол)
+	# и какой покров стоит за каждым номером.
+	var around := PackedInt32Array()
+	var present := {rank: kind}
+	for k in 4:
+		var gx: int = c.x + int(CORNERS[k].x)
+		var gy: int = c.y + int(CORNERS[k].y)
+		var hh := relief.corner(gx, gy)
+		var light := _light(gx, gy)
+		heights.append(hh)
+		mid_h += hh * 0.25
+		mid_light += light * 0.25
+		lights.append(light)
+		steep.append(relief.slope(gx, gy).length())
+		pts.append(_screen(Vector2(gx, gy), hh))
+		uvs.append(Vector2(gx, gy) / TEX_CELLS + Vector2(GROUND_FLAG, 0))
+		edge_uvs.append(Vector2(gx, gy) / TEX_CELLS + Vector2(EDGE_FLAG, 0))
+		for dy in 2:
+			for dx in 2:
+				var nk: int = world.terrain[clampi(gy - 1 + dy, 0, h - 1) * w + clampi(gx - 1 + dx, 0, w - 1)]
+				var n_rank: int = BLEND_RANK[nk]
+				around.append(n_rank)
+				if not present.has(n_rank):
+					present[n_rank] = nk
+	var mid := Vector2(c) + Vector2(0.5, 0.5)
+	pts.append(_screen(mid, mid_h))
+	uvs.append(mid / TEX_CELLS + Vector2(GROUND_FLAG, 0))
+	edge_uvs.append(mid / TEX_CELLS + Vector2(EDGE_FLAG, 0))
+	lights.append(mid_light)
+
+	var ranks := present.keys()
+	ranks.sort()
+	var base_kind: int = present[ranks[0]]
+	var tex: Texture2D = _ground.get(base_kind)
+	var tint: Color = KIND_TINT.get(base_kind, Color.WHITE)
+	if tex == null:
+		tint = Terrain.color(base_kind)
+	var colors := PackedColorArray()
+	for k in 5:
+		colors.append(Color(tint.r * lights[k], tint.g * lights[k], tint.b * lights[k]))
+	_put(base, tex, pts, colors, uvs, FAN)
+
+	# Слои поверх основы: вид -> сила в четырёх углах и в середине.
+	var layers := {}
+	for j in range(1, ranks.size()):
+		var layer_rank: int = ranks[j]
+		var weights := [0.0, 0.0, 0.0, 0.0, 0.0]
+		var sum := 0.0
+		for k in 4:
+			for m in 4:
+				if around[k * 4 + m] >= layer_rank:
+					weights[k] += 0.25
+			sum += weights[k]
+		# В середине клетки всегда её собственный покров.
+		weights[4] = 1.0 if layer_rank <= rank else minf(sum * 0.25, BLEND_MID)
+		layers[present[layer_rank]] = weights
+	# Скала на крутом склоне.
+	if base_kind != Terrain.ROCK:
+		var rock := [0.0, 0.0, 0.0, 0.0, 0.0]
+		var total := 0.0
+		for k in 4:
+			rock[k] = clampf((steep[k] - STEEP_FROM) / STEEP_SPAN, 0.0, 1.0)
+			total += rock[k]
+		if total > 0.02:
+			rock[4] = total * 0.25
+			if layers.has(Terrain.ROCK):
+				for k in 5:
+					rock[k] = maxf(rock[k], layers[Terrain.ROCK][k])
+			layers[Terrain.ROCK] = rock
+	for layer_kind in layers:
+		if not _ground.has(layer_kind):
+			continue
+		var n_tint: Color = KIND_TINT.get(layer_kind, Color.WHITE)
+		var n_colors := PackedColorArray()
+		for k in 5:
+			n_colors.append(Color(n_tint.r * lights[k], n_tint.g * lights[k], n_tint.b * lights[k], layers[layer_kind][k]))
+		_put(edges, layer_kind, pts, n_colors, edge_uvs, FAN)
+
+	if world.roads[c.y * w + c.x] != 0:
+		_build_road(c, roads, lights)
+
+	# Край карты: тёмная каменная кромка вниз, чтобы земля не «висела».
+	if _cliff != null:
+		if c.y == h - 1:
+			_build_skirt(base, pts[3], pts[2], heights[3], heights[2], Color(0.74, 0.70, 0.62))
+		if c.x == w - 1:
+			_build_skirt(base, pts[2], pts[1], heights[2], heights[1], Color(0.50, 0.47, 0.45))
 
 
-## Всё, что стоит на клетке, от дальнего к ближнему: осыпь под обрывом, сама
-## клетка, глыбы на кромке обрыва.
+## Дорога клетки — лента поверх земли: от середины стороны, где сосед-дорога, к
+## середине другой такой стороны (поворот срезается наискось, поэтому дорога по
+## диагонали идёт ровно, а не лесенкой). Перекрёстки и тупики сходятся в середине.
+func _build_road(c: Vector2i, batch: Dictionary, lights: Array) -> void:
+	var w: int = world.width
+	var h: int = world.height
+	var mid := Vector2(c) + Vector2(0.5, 0.5)
+	var links := []
+	for side in 4:
+		var n: Vector2i = c + SIDES[side]
+		if n.x >= 0 and n.y >= 0 and n.x < w and n.y < h and world.roads[n.y * w + n.x] != 0:
+			links.append(Vector2(c) + EDGE_MID[side])
+	var spots := links.duplicate()
+	if links.size() == 2:
+		_put_ribbon(batch, c, links[0], links[1], lights)
+	else:
+		spots.append(mid)
+		for link in links:
+			_put_ribbon(batch, c, link, mid, lights)
+	# Широкая дорога (площадь): угол, вокруг которого все четыре клетки — дорога.
+	for corner in CORNERS:
+		var gx: int = c.x + int(corner.x)
+		var gy: int = c.y + int(corner.y)
+		if gx < 1 or gy < 1 or gx >= w or gy >= h:
+			continue
+		if world.roads[(gy - 1) * w + gx - 1] != 0 and world.roads[(gy - 1) * w + gx] != 0 and world.roads[gy * w + gx - 1] != 0 and world.roads[gy * w + gx] != 0:
+			spots.append(Vector2(gx, gy))
+	# Круглые «заплатки» в стыках, чтобы ленты соседних клеток сходились без щелей.
+	for spot in spots:
+		var pts := PackedVector2Array()
+		var colors := PackedColorArray()
+		var uvs := PackedVector2Array()
+		_road_point(c, spot, 1.0, lights, pts, colors, uvs)
+		for ring in [ROAD_CORE, ROAD_HALF]:
+			for i in DISC_STEPS:
+				var turn := TAU * i / DISC_STEPS
+				_road_point(c, spot + Vector2(cos(turn), sin(turn)) * ring, 1.0 if ring == ROAD_CORE else 0.0, lights, pts, colors, uvs)
+		_put(batch, _ground.get(ROAD_KIND), pts, colors, uvs, _disc_order)
+
+
+func _put_ribbon(batch: Dictionary, c: Vector2i, a: Vector2, b: Vector2, lights: Array) -> void:
+	var side := (b - a).normalized().orthogonal()
+	var pts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for end in [a, b]:
+		_road_point(c, end - side * ROAD_HALF, 0.0, lights, pts, colors, uvs)
+		_road_point(c, end - side * ROAD_CORE, 1.0, lights, pts, colors, uvs)
+		_road_point(c, end + side * ROAD_CORE, 1.0, lights, pts, colors, uvs)
+		_road_point(c, end + side * ROAD_HALF, 0.0, lights, pts, colors, uvs)
+	_put(batch, _ground.get(ROAD_KIND), pts, colors, uvs, RIBBON)
+
+
+## Одна вершина дороги: лежит на земле, свет — как у земли клетки в этом месте.
+func _road_point(c: Vector2i, g: Vector2, alpha: float, lights: Array, pts: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array) -> void:
+	var tx := clampf(g.x - c.x, 0.0, 1.0)
+	var ty := clampf(g.y - c.y, 0.0, 1.0)
+	var light: float = lerp(lerp(lights[0], lights[1], tx), lerp(lights[3], lights[2], tx), ty)
+	var tint := Color.WHITE if _ground.has(ROAD_KIND) else ROAD_COLOR
+	pts.append(relief.ground(g))
+	colors.append(Color(tint.r * light, tint.g * light, tint.b * light, alpha))
+	uvs.append(g / TEX_CELLS + Vector2(EDGE_FLAG, 0))
+
+
+func _build_skirt(base: Dictionary, a: Vector2, b: Vector2, ha: float, hb: float, tint: Color) -> void:
+	var drop_a := Vector2(0, (ha + 1.0) * Iso.LEVEL_H)
+	var drop_b := Vector2(0, (hb + 1.0) * Iso.LEVEL_H)
+	var dark := tint * 0.55
+	_put(base, _cliff, PackedVector2Array([a, b, b + drop_b, a + drop_a]), PackedColorArray([tint, tint, dark, dark]), PackedVector2Array([
+		Vector2(a.x / CLIFF_TEX_W, 0.0), Vector2(b.x / CLIFF_TEX_W, 0.0),
+		Vector2(b.x / CLIFF_TEX_W, drop_b.y / CLIFF_TEX_H), Vector2(a.x / CLIFF_TEX_W, drop_a.y / CLIFF_TEX_H),
+	]), QUAD)
+
+
+## Четыре угла клетки на экране (дальний, правый, ближний, левый) — по рельефу.
+func _cell_quad(c: Vector2i) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for corner in CORNERS:
+		var gx: int = c.x + int(corner.x)
+		var gy: int = c.y + int(corner.y)
+		pts.append(_screen(Vector2(gx, gy), relief.corner(gx, gy)))
+	return pts
+
+
+## Всё, что стоит на клетке: камни на крутом склоне и сама клетка.
 func _draw_things(c: Vector2i) -> void:
-	var lv: int = world.level_at(c)
-	var top := Iso.cell_top(c, lv)
 	var t: int = world.terrain_at(c)
-	var free: bool = not world.has_road(c) and not world.has_house(c) and world.building_at(c) == 0 and t != Terrain.WATER and t != Terrain.SEA and t != Terrain.SPRING
-	var pick := _cell_hash(c)
+	var free: bool = not world.has_road(c) and not world.has_house(c) and world.building_at(c) == 0 and t != Terrain.WATER and t != Terrain.SEA and t != Terrain.SPRING and t != Terrain.FOREST
 	if free:
-		# Осыпь под обрывом: сосед сзади выше.
-		for k in 2:
-			var n: Vector2i = c + (Vector2i(0, -1) if k == 0 else Vector2i(-1, 0))
-			if not world.in_bounds(n):
-				continue
-			var rise: int = world.level_at(n) - lv
-			var roll := pick >> (k * 7 + 3)
-			if rise > 0 and roll % 10 < 6:
-				var far := top + (Vector2(Iso.HALF_W, Iso.HALF_H) if k == 0 else Vector2(-Iso.HALF_W, Iso.HALF_H))
-				_draw_object("boulder", roll, top.lerp(far, 0.25 + ((roll >> 4) % 50) / 100.0) + Vector2(0, 6), 22.0 + 7.0 * mini(rise, 3) + (roll >> 9) % 8, 0.80)
+		var pick := _cell_hash(c)
+		var steep := relief.cell_steep(c)
+		if steep > STEEP_FROM + 0.25 and (pick >> 3) % 10 < 3:
+			var at := relief.ground(Vector2(c) + Vector2(0.2 + ((pick >> 7) % 60) / 100.0, 0.2 + ((pick >> 13) % 60) / 100.0))
+			_draw_object("boulder", pick >> 5, at, 20.0 + 18.0 * minf(steep, 1.0) + (pick >> 19) % 8, 0.80)
 	_draw_cell_things(c)
-	if free:
-		# Глыбы на кромке: сосед спереди ниже.
-		var bottom := top + Vector2(0, Iso.HALF_H * 2)
-		for k in 2:
-			var n: Vector2i = c + (Vector2i(0, 1) if k == 0 else Vector2i(1, 0))
-			var drop: int = lv - (world.level_at(n) if world.in_bounds(n) else -1)
-			var roll := pick >> (k * 5 + 11)
-			if drop > 0 and roll % 10 < 5:
-				var side_point := top + (Vector2(-Iso.HALF_W, Iso.HALF_H) if k == 0 else Vector2(Iso.HALF_W, Iso.HALF_H))
-				_draw_object("boulder", roll, bottom.lerp(side_point, 0.2 + ((roll >> 4) % 60) / 100.0) + Vector2(0, 3), 20.0 + (roll >> 9) % 12, 0.80)
 
 
 ## Лес: порода зависит от места (растут рощами), размер и оттенок — от клетки;
@@ -317,7 +550,7 @@ func _draw_forest(c: Vector2i, center: Vector2, pick: int) -> void:
 		_draw_tree(center + Vector2(9, -2), 0.85)
 		return
 	var edge := false
-	for side in SIDES:
+	for side in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 		var n: Vector2i = c + side
 		if world.in_bounds(n) and world.terrain_at(n) != Terrain.FOREST:
 			edge = true
@@ -357,13 +590,13 @@ func _soft(c: Vector2i, cell: float, salt: int) -> float:
 
 ## То, что стоит на самой клетке: застава, жильё, постройка, деревья и камни.
 func _draw_cell_things(c: Vector2i) -> void:
-	var lv: int = world.level_at(c)
 	var t: int = world.terrain_at(c)
-	var top := Iso.cell_top(c, lv)
-	var right := top + Vector2(Iso.HALF_W, Iso.HALF_H)
-	var bottom := top + Vector2(0, Iso.HALF_H * 2)
-	var left := top + Vector2(-Iso.HALF_W, Iso.HALF_H)
-	var center := top + Vector2(0, Iso.HALF_H)
+	var quad := _cell_quad(c)
+	var top := quad[0]
+	var right := quad[1]
+	var bottom := quad[2]
+	var left := quad[3]
+	var center := relief.center(c)
 	if show_grid:
 		draw_polyline(PackedVector2Array([top, right, bottom, left, top]), GRID_COLOR, 1.0)
 	if world.has_road(c):
@@ -381,7 +614,7 @@ func _draw_cell_things(c: Vector2i) -> void:
 		return
 	var id: int = world.building_at(c)
 	if id != 0:
-		_draw_building_cell(id, c, PackedVector2Array([top, right, bottom, left]))
+		_draw_building_cell(id, c, quad)
 		return
 	var seed_value := _cell_hash(c)
 	var jitter := Vector2((seed_value >> 8) % 13 - 6, (seed_value >> 12) % 7 - 3)
@@ -389,13 +622,19 @@ func _draw_cell_things(c: Vector2i) -> void:
 		Terrain.FOREST:
 			_draw_forest(c, center, seed_value)
 		Terrain.SCRUB:
-			if not _draw_object("bush", seed_value, center + jitter + Vector2(-8, -3), 26.0, 0.85):
-				draw_circle(center + Vector2(-8, 1), 4.0, Color(0.42, 0.50, 0.28))
-				draw_circle(center + Vector2(7, -2), 3.0, Color(0.46, 0.53, 0.30))
-			elif seed_value % 3 != 0:
-				_draw_object("bush", seed_value >> 3, center - jitter + Vector2(10, 4), 22.0, 0.85)
+			# Кусты стоят вразброс: от нуля до трёх на клетку, дальние рисуются первыми.
+			var spots := []
+			for k in (seed_value >> 4) % 4:
+				var roll := _cell_hash(c * 7 + Vector2i(k * 31 + 5, k * 17 + 3))
+				spots.append(Vector3(0.08 + (roll % 85) / 100.0, 0.08 + ((roll >> 8) % 85) / 100.0, (roll >> 16) & 0xffff))
+			spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x + a.y < b.x + b.y)
+			for spot in spots:
+				var foot := relief.ground(Vector2(c) + Vector2(spot.x, spot.y))
+				if not _draw_object("bush", int(spot.z), foot, 19.0 + int(spot.z) % 10, 0.85):
+					draw_circle(foot, 4.0, Color(0.42, 0.50, 0.28))
 		Terrain.ROCK:
-			if seed_value % 3 == 0:
+			# Камни лежат россыпями, а не через клетку.
+			if _soft(c, 3.0, 7) > 0.55 and seed_value % 5 < 2:
 				_draw_object("boulder", seed_value >> 2, center + jitter, 30.0 + (seed_value >> 16) % 10, 0.85)
 		Terrain.SPRING:
 			if not _draw_object("spring", seed_value, center + Vector2(0, 6), 58.0, 0.92):
@@ -416,39 +655,6 @@ func _draw_object(file: String, pick: int, foot: Vector2, width: float, foot_sha
 		rect = Rect2(rect.position.x + width, rect.position.y, -width, height)
 	draw_texture_rect(tex, rect, false, tint)
 	return true
-
-
-func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b: Vector2, base_color: Color) -> void:
-	var n := c + dir
-	var n_level := -1
-	if world.in_bounds(n):
-		n_level = world.level_at(n)
-	if n_level >= lv:
-		return
-	var drop := Vector2(0, (lv - n_level) * Iso.LEVEL_H)
-	var pts := PackedVector2Array([a, b, b + drop, a + drop])
-	# Дорога, идущая с уровня на уровень, показана как ступени.
-	var steps: bool = road and lv - n_level == 1 and world.has_road(n)
-	if _cliff == null or (steps and not _ground.has(ROAD_KIND)):
-		var flat := ROAD_COLOR.darkened(0.25) if steps else base_color
-		_emit(_base, null, pts, PackedColorArray([flat, flat, flat, flat]), NO_UVS)
-		return
-	# Левая грань на солнце, правая в тени; к подножию стена темнеет.
-	var tint := Color(1.0, 0.95, 0.86) if dir.x == 0 else Color(0.66, 0.62, 0.60)
-	if steps:
-		var step_uvs := PackedVector2Array()
-		for p in pts:
-			step_uvs.append(p / (TEX_CELLS * Iso.HALF_W * 2.0))
-		_emit(_base, _ground[ROAD_KIND], pts, PackedColorArray([tint * 0.8, tint * 0.8, tint * 0.6, tint * 0.6]), step_uvs)
-		return
-	# Слои камня идут ровно: по высоте текстура привязана к уровню, а не к клетке.
-	var v_top: float = (world.MAX_LEVEL - lv) * Iso.LEVEL_H / CLIFF_TEX_H
-	var v_bottom: float = (world.MAX_LEVEL - n_level) * Iso.LEVEL_H / CLIFF_TEX_H
-	var uvs := PackedVector2Array([
-		Vector2(a.x / CLIFF_TEX_W, v_top), Vector2(b.x / CLIFF_TEX_W, v_top),
-		Vector2(b.x / CLIFF_TEX_W, v_bottom), Vector2(a.x / CLIFF_TEX_W, v_bottom),
-	])
-	_emit(_base, _cliff, pts, PackedColorArray([tint, tint, tint * 0.62, tint * 0.62]), uvs)
 
 
 func _draw_tree(base: Vector2, scale_factor: float) -> void:
@@ -527,8 +733,8 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 	var type: String = b["type"]
 	var size: int = Balance.BUILDINGS[type]["size"]
 	var origin := Vector2i(b["x"], b["y"])
-	var lv: int = world.level_at(origin)
-	var top := Iso.cell_top(origin, lv)
+	# Постройка стоит на высоте середины своего участка.
+	var top := Iso.cell_top(origin, relief.height_at(Vector2(origin) + Vector2(size, size) * 0.5))
 	var mid := top + Vector2(0, Iso.HALF_H * size)
 	var art: Texture2D = _building_art.get(type)
 	# У постройки с картинкой земля остаётся как есть, заглушки не рисуются.

@@ -9,13 +9,14 @@ const ALLOWED := Color(0.45, 0.95, 0.45, 0.95)
 const REFUSED := Color(1.0, 0.35, 0.30, 0.95)
 
 var _cell := Iso.NO_CELL
-var _level := 0
+var _level := 0.0
 var _color := NEUTRAL
 var _size := 1
 
 
-## size — сторона квадрата в клетках; c — его дальний от зрителя угол.
-func show_cell(c: Vector2i, level: int, color: Color, size: int = 1) -> void:
+## size — сторона квадрата в клетках; c — его дальний от зрителя угол;
+## level — высота земли под серединой квадрата (может быть дробной).
+func show_cell(c: Vector2i, level: float, color: Color, size: int = 1) -> void:
 	if c == _cell and level == _level and color == _color and size == _size:
 		return
 	_cell = c

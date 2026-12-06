@@ -1,6 +1,7 @@
 extends RefCounted
 ## Изометрия: перевод клеток карты в точки экрана и обратно.
 ## Клетка — ромб 64×32; один уровень высоты поднимает её на 16 точек.
+## Уровень может быть дробным: на экране рельеф плавный (view/relief.gd).
 
 const HALF_W := 32.0
 const HALF_H := 16.0
@@ -9,11 +10,11 @@ const NO_CELL := Vector2i(-1, -1)
 
 
 ## Верхний угол ромба клетки.
-static func cell_top(c: Vector2i, level: int) -> Vector2:
+static func cell_top(c: Vector2i, level: float) -> Vector2:
 	return Vector2((c.x - c.y) * HALF_W, (c.x + c.y) * HALF_H - level * LEVEL_H)
 
 
-static func cell_center(c: Vector2i, level: int) -> Vector2:
+static func cell_center(c: Vector2i, level: float) -> Vector2:
 	return cell_top(c, level) + Vector2(0, HALF_H)
 
 

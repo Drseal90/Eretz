@@ -60,6 +60,8 @@ func _ready() -> void:
 	add_child(overlay)
 	walkers = WalkersView.new()
 	add_child(walkers)
+	overlay.relief = map_view.relief
+	walkers.relief = map_view.relief
 	cursor = CursorView.new()
 	add_child(cursor)
 	camera = Camera2D.new()
@@ -90,7 +92,8 @@ func _use_world(w: RefCounted) -> void:
 	overlay.set_world(world)
 	clock.progress = 0.0
 	var mid := Vector2i(world.width / 2, world.height / 2)
-	camera.position = Iso.cell_center(mid, world.level_at(mid))
+	map_view.relief.update(world)
+	camera.position = map_view.relief.center(mid)
 	_hover = Iso.NO_CELL
 	if _editor:
 		hud.set_editor(true, world.map_name)
@@ -116,7 +119,7 @@ func _process(delta: float) -> void:
 	if move != Vector2.ZERO and not hud.is_typing():
 		_move_camera(move.normalized() * PAN_SPEED * delta / camera.zoom.x)
 
-	var cell := Iso.pick(world, get_canvas_transform().affine_inverse() * _mouse)
+	var cell: Vector2i = map_view.relief.pick(world, get_canvas_transform().affine_inverse() * _mouse)
 	if cell != _hover:
 		_hover = cell
 		if _painting:
@@ -227,11 +230,12 @@ func _update_cursor() -> void:
 	var color: Color = CursorView.NEUTRAL
 	if _tool != "":
 		color = CursorView.ALLOWED if _check_tool(_hover) == "" else CursorView.REFUSED
-	var lv: int = world.level_at(_hover)
 	var size := _tool_size()
 	# Кисть редактора — квадрат вокруг клетки под указателем.
 	var brush_shift := Vector2i(size / 2, size / 2) if _tool.begins_with(EDIT) and not _tool.begins_with(EDIT + "old_") else Vector2i.ZERO
-	cursor.show_cell(_hover - brush_shift, lv, color, size)
+	var corner := _hover - brush_shift
+	map_view.relief.update(world)
+	cursor.show_cell(corner, map_view.relief.height_at(Vector2(corner) + Vector2(size, size) * 0.5), color, size)
 	var info := " · ".join(_cell_info(_hover))
 	if World.cost_of(_tool) > 0:
 		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), World.cost_of(_tool)] + " · " + info
@@ -590,7 +594,7 @@ func _run_debug_args() -> void:
 			var at := arg.trim_prefix("--cam=").split(",")
 			var cam_cell := Vector2i(int(at[0]), int(at[1]))
 			if world.in_bounds(cam_cell):
-				camera.position = Iso.cell_center(cam_cell, world.level_at(cam_cell))
+				camera.position = map_view.relief.center(cam_cell)
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
 		elif arg.begins_with("--shot="):
