@@ -525,6 +525,32 @@ func _test_water_sources() -> void:
 	Month.advance(p)
 	_check(by_pool["water"] == World.WATER_NONE, "пустой водоём воды не даёт")
 
+	# Цистерна: набирает дождь, летом не испаряется, поит дома.
+	var cw := _road_world(40, 10, 5)
+	_check(cw.place_building("cistern", Vector2i(0, 4)) == "", "цистерна ставится на одну клетку")
+	var cistern := _building(cw, Vector2i(0, 4))
+	cw.month = 7
+	Month.advance(cw)
+	_check(cistern["stock"] == 0, "в сухой месяц пустая цистерна остаётся пустой")
+	Month.advance(cw)
+	_check(cistern["stock"] == Balance.CISTERN_RAIN_GAIN, "в дождливый месяц цистерна набирает %d кувшинов" % Balance.CISTERN_RAIN_GAIN)
+	cw.month = 2
+	Month.advance(cw)
+	_check(cistern["stock"] == Balance.CISTERN_RAIN_GAIN, "закрытая цистерна в сухой месяц воду не теряет")
+	cistern["stock"] = Balance.CISTERN_CAPACITY - 5
+	cw.month = 9
+	Month.advance(cw)
+	_check(cistern["stock"] == Balance.CISTERN_CAPACITY, "цистерна не вмещает больше %d кувшинов" % Balance.CISTERN_CAPACITY)
+	var by_cistern := _settle(cw, Vector2i(5, 4))
+	cw.month = 4
+	Month.advance(cw)
+	_check(by_cistern["water"] == World.WATER_FULL and cistern["stock"] == Balance.CISTERN_CAPACITY - 4, "дом берёт воду из цистерны: выпито 4 кувшина")
+	_check(cw.water_stored() == cistern["stock"], "вода цистерны видна в запасах города")
+	cistern["stock"] = 0
+	Month.advance(cw)
+	Month.advance(cw)
+	_check(by_cistern["water"] == World.WATER_NONE, "пустая цистерна воды не даёт")
+
 
 func _test_workers() -> void:
 	_check(World.house_workers(4) == 2 and World.house_workers(6) == 3 and World.house_workers(0) == 0, "работает половина жильцов")
@@ -1896,8 +1922,10 @@ func _test_taxes_and_wages() -> void:
 		due += 6 * Balance.TAX_MULTIPLIER[homes[level]["level"]]
 		if homes[level]["tax"] != 6 * Balance.TAX_MULTIPLIER[homes[level]["level"]]:
 			paid_right = false
-	_check(due == 36 and paid_right, "вклад дома в налог — жильцы × множитель уровня")
-	_check(rep["tax"] == 1 and is_equal_approx(w.carry["tax"], 0.26), "налог города за месяц: 36 / 2 × 7% = 1,26 — шекель в казну, остаток копится")
+	_check(due > 0 and paid_right, "вклад дома в налог — жильцы × множитель уровня")
+	var month_tax: float = due / 2.0 * Balance.TAX_RATE / 100.0
+	_check(rep["tax"] == int(month_tax) and is_equal_approx(w.carry["tax"], month_tax - int(month_tax)), "налог города за месяц: %d / 2 × %d%% = %.2f — целые шекели в казну, остаток копится" % [due, Balance.TAX_RATE, month_tax])
+	_check(Balance.TAX_MULTIPLIER == {1: 1, 2: 1, 3: 2, 4: 3, 5: 4, 6: 9}, "множители налога — как в таблице домов Caesar III")
 	_check(far["level"] == 3 and far["tax"] == -1 and rep["houses_untaxed"] == 1, "дом дальше 25 клеток от сборщика не платит")
 	_check(hut["level"] == 1 and hut["tax"] == -1, "шалаш без сборщика не платит, но в беды не попадает")
 	var untaxed := false
@@ -2685,6 +2713,11 @@ func _test_giva_map() -> void:
 	if giva == null:
 		return
 	_check(giva.width == 140 and giva.height == 140 and giva.map_name == "giva", "Гива: 140×140 клеток")
+	var wet := 0
+	for i in giva.terrain.size():
+		if giva.terrain[i] == Terrain.SPRING or giva.terrain[i] == Terrain.WATER:
+			wet += 1
+	_check(wet == 0, "Гива: на карте нет ни родника, ни пруда (решение руководителя) — осталось %d клеток" % wet)
 	var problems := MapCheck.check(giva)
 	_check(problems.is_empty(), "Гива проходит проверку карты: %s" % [problems])
 	_check(giva.entry != World.NO_CELL and giva.exit_point != World.NO_CELL and giva.road_count() > 100, "Гива: есть вход, выход и древняя дорога")

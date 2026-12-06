@@ -3,5 +3,6 @@
 	"height": "height.webp",
 	"size": 140,
 	"flip_plan": true,
-	"flip_height": false
+	"flip_height": false,
+	"no_water": true
 }

@@ -496,6 +496,15 @@ func stock_of(type: String) -> int:
 	return n
 
 
+## Сколько воды во всех водоёмах и цистернах города.
+func water_stored() -> int:
+	var n := 0
+	for id in buildings:
+		if Balance.RAIN_STORES.has(buildings[id]["type"]):
+			n += buildings[id]["stock"]
+	return n
+
+
 func wheat_total() -> int:
 	return stock_of("field") + stock_of("granary")
 

@@ -15,6 +15,8 @@ const GROUND_SIZE := 1024
 const CLIFF_SIZE := Vector2i(768, 256)
 ## Лист объектов -> наибольшая сторона готовой картинки в точках.
 const SHEETS := {"oak": 160, "olive": 128, "bush": 80, "boulder": 96, "spring": 128}
+## Листы, которых может не быть: появятся — будут взяты (породы деревьев для леса).
+const OPTIONAL_SHEETS := {"pine": 160, "cypress": 160, "terebinth": 160}
 const BLEND_MARGIN := 0.18
 const GAP := 12
 
@@ -55,6 +57,17 @@ func _run(sheet_path: String) -> int:
 		if img == null:
 			return 1
 		var parts := _cut(img, SHEETS[sheet_name])
+		for i in parts.size():
+			parts[i].save_png("%s%s_%d.png" % [OUT_OBJECTS, sheet_name, i])
+			objects.append(parts[i])
+		print("объект %s: %d шт." % [sheet_name, parts.size()])
+	for sheet_name in OPTIONAL_SHEETS:
+		if not FileAccess.file_exists(SRC + sheet_name + ".png"):
+			continue
+		var img := _load(sheet_name)
+		if img == null:
+			return 1
+		var parts := _cut(img, OPTIONAL_SHEETS[sheet_name])
 		for i in parts.size():
 			parts[i].save_png("%s%s_%d.png" % [OUT_OBJECTS, sheet_name, i])
 			objects.append(parts[i])

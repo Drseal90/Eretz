@@ -7,3 +7,6 @@ assets/from_chatgpt/
 
 # Сводки для руководителя (собираются заново, в git не храним)
 ERETZ_svodka_*
+
+# Служебные файлы Python
+__pycache__/

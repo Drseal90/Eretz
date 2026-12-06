@@ -143,16 +143,18 @@ static func _houses_by_distance(from: PackedInt32Array, house_ids: Array, house_
 	return result
 
 
-## Водоёмы наполняются в дождливые месяцы и испаряются в сухие.
+## Водоёмы и цистерны наполняются в дождливые месяцы; открытый водоём в сухие
+## месяцы испаряется, закрытая цистерна — нет.
 static func _rain_and_pools(world: RefCounted, m: int, ids: Array) -> void:
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
-		if b["type"] != "pool":
+		if not Balance.RAIN_STORES.has(b["type"]):
 			continue
+		var store: Dictionary = Balance.RAIN_STORES[b["type"]]
 		if Calendar.is_rainy(m):
-			b["stock"] = mini(Balance.POOL_CAPACITY, b["stock"] + Balance.POOL_RAIN_GAIN)
+			b["stock"] = mini(store["cap"], b["stock"] + store["gain"])
 		else:
-			b["stock"] = maxi(0, b["stock"] - Balance.POOL_EVAPORATION)
+			b["stock"] = maxi(0, b["stock"] - store["loss"])
 
 
 ## Поле сеют в месяцы сева, жнут раз в год. Урожай зависит от того, какую долю поля
@@ -516,7 +518,7 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 		var b: Dictionary = world.buildings[id]
 		if b["type"] == "well":
 			sources.append([dist[id], Balance.WELL_JUGS, Roads.access(world, world.building_cells(id)), 0])
-		elif b["type"] == "pool":
+		elif Balance.RAIN_STORES.has(b["type"]):
 			sources.append([dist[id], b["stock"], Roads.access(world, world.building_cells(id)), id])
 
 	# Очередь: дома от ближних к воде к дальним.

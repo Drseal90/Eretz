@@ -33,7 +33,8 @@ static func classify(r: int, g: int, b: int) -> int:
 	return MapFile.nearest_terrain_rgb(r, g, b, Terrain.SPRING)
 
 
-## options: flip_plan, flip_height — отразить рисунок слева направо.
+## options: flip_plan, flip_height — отразить рисунок слева направо;
+## no_water — убрать с карты родники и пресную воду (на их месте равнина).
 ## Возвращает мир size×size с дорогами, родниками, входом и выходом; null — рисунки не годятся.
 static func convert(plan: Image, heights: Image, size: int, options: Dictionary = {}) -> RefCounted:
 	if plan == null or heights == null or size < 1 or size > World.MAX_SIZE:
@@ -119,6 +120,10 @@ static func convert(plan: Image, heights: Image, size: int, options: Dictionary 
 	if south != World.NO_CELL and south != north:
 		world.entry = south
 		world.exit_point = north
+	if options.get("no_water", false):
+		for i in size * size:
+			if world.terrain[i] == Terrain.SPRING or world.terrain[i] == Terrain.WATER:
+				world.terrain[i] = Terrain.PLAIN
 	return world
 
 

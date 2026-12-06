@@ -308,7 +308,7 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		match type:
 			"garden": parts.append(tr("INFO_GARDEN"))
 			"well": parts.append(tr("INFO_SERVES") % Balance.WELL_JUGS)
-			"pool": parts.append(tr("INFO_POOL") % [b["stock"], Balance.POOL_CAPACITY])
+			"pool", "cistern": parts.append(tr("INFO_POOL") % [b["stock"], Balance.RAIN_STORES[type]["cap"]])
 			"field":
 				parts.append(tr("INFO_FIELD") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100), b["stock"]])
 			"granary": parts.append(tr("INFO_GRANARY") % [b["stock"], Balance.GRANARY_CAPACITY])
@@ -387,7 +387,7 @@ func _update_counts() -> void:
 		materials.append(world.goods_total(good))
 	for good in Balance.STORED:
 		stored[good] = world.goods_total(good)
-	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")] + "\n" + tr("INFO_GOODS") % goods + "\n" + tr("INFO_MATERIALS") % materials)
+	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.water_stored()] + "\n" + tr("INFO_GOODS") % goods + "\n" + tr("INFO_MATERIALS") % materials)
 	hud.update_trade(stored, world.trade, _caravan_text())
 	var lines := PackedStringArray()
 	for trouble in Month.troubles(world):
@@ -547,6 +547,11 @@ func _run_debug_args() -> void:
 			map_view.show_grid = true
 		elif arg == "--no-hud":
 			hud.visible = false
+		elif arg.begins_with("--put="):
+			# Поставить постройку для снимка: --put=<вид>,<x>,<y>
+			var put := arg.trim_prefix("--put=").split(",")
+			if put.size() == 3:
+				world.place_building(put[0], Vector2i(int(put[1]), int(put[2])))
 		elif arg.begins_with("--months="):
 			for i in int(arg.trim_prefix("--months=")):
 				var rep := Month.advance(world)

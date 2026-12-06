@@ -55,7 +55,7 @@ func set_preview(type: String, c: Vector2i) -> void:
 
 ## Дальность постройки по дороге; 0 — у постройки нет зоны.
 static func reach_of(type: String) -> int:
-	if type == "well" or type == "pool":
+	if type == "well" or Balance.RAIN_STORES.has(type):
 		return Balance.WATER_FAR
 	if type == "bakery":
 		return Balance.BREAD_REACH
@@ -83,7 +83,7 @@ func _draw_water() -> void:
 	for i in world.terrain.size():
 		if world.terrain[i] == Terrain.SPRING:
 			from.append_array(Roads.access(world, [world.cell_of(i)]))
-	from.append_array(_access_of(["well", "pool"], false))
+	from.append_array(_access_of(["well", "pool", "cistern"], false))
 	var dist := Roads.distances(world, from)
 	_tint_roads(dist, Balance.WATER_FAR, Color(0.55, 0.80, 1.0, 0.45))
 	_tint_roads(dist, Balance.WATER_NEAR, Color(0.15, 0.45, 1.0, 0.60))
@@ -155,7 +155,7 @@ func _draw_preview() -> void:
 	var dist := Roads.distances(world, access, Balance.BUILDINGS[_preview_type].has("service"))
 	var reach := reach_of(_preview_type)
 	_tint_roads(dist, reach, Color(0.30, 1.0, 0.45, 0.40))
-	if _preview_type == "well" or _preview_type == "pool":
+	if _preview_type == "well" or Balance.RAIN_STORES.has(_preview_type):
 		_tint_roads(dist, Balance.WATER_NEAR, Color(0.30, 1.0, 0.45, 0.45))
 	# Склад обслуживает не дома, а постройки с товаром и рынки.
 	if _preview_type == "warehouse":

@@ -75,6 +75,16 @@ const POOL_CAPACITY := 300
 const POOL_RAIN_GAIN := 60
 ## Сколько испаряется за сухой месяц.
 const POOL_EVAPORATION := 10
+## Цистерна (решение руководителя 2026-12-06): вырублена в скале и закрыта плитой,
+## поэтому вода из неё не испаряется. Числа стартовые.
+const CISTERN_CAPACITY := 120
+const CISTERN_RAIN_GAIN := 30
+## Хранилища дождевой воды: cap — сколько вмещает, gain — сколько набирает за
+## дождливый месяц, loss — сколько теряет за сухой.
+const RAIN_STORES := {
+	"pool": {"cap": POOL_CAPACITY, "gain": POOL_RAIN_GAIN, "loss": POOL_EVAPORATION},
+	"cistern": {"cap": CISTERN_CAPACITY, "gain": CISTERN_RAIN_GAIN, "loss": 0},
+}
 
 ## С какого уровня у дома своя цистерна и сколько кувшинов на жильца она вмещает.
 ## Наполняется в дождливые месяцы, поит дом, когда воды из источников не хватает.
@@ -176,7 +186,9 @@ const START_TREASURY := 8000
 ## Налог, как в Caesar III: за месяц город платит
 ## (сумма по домам: жильцы × множитель уровня) / 2 × TAX_RATE / 100.
 ## Платит дом, до которого дошёл сборщик.
-const TAX_MULTIPLIER := {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 9}
+## Множители сверены с таблицей домов Caesar III 2026-12-06: шатры и хижины — 1,
+## дома попроще — 2, инсулы — 3, большая инсула — 4, малая вилла — 9.
+const TAX_MULTIPLIER := {1: 1, 2: 1, 3: 2, 4: 3, 5: 4, 6: 9}
 ## Ставка налога в процентах.
 const TAX_RATE := 7
 ## С какого уровня дом без сборщика попадает в беды города (шалаши платят гроши).
@@ -192,7 +204,7 @@ const DEBT_INTEREST := 10
 const DEBT_IMMIGRANT_SHARE := 0.5
 ## Цена постройки в шекелях. Снос бесплатный, деньги за снесённое не возвращаются.
 const COSTS := {
-	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80,
+	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80, "cistern": 30,
 	"field": 40, "granary": 100, "quern": 40, "bakery": 40,
 	"market": 40, "altar": 50, "court": 75, "scribe_house": 50, "healer_house": 30,
 	"guard_post": 30, "tax_house": 75,
@@ -271,6 +283,7 @@ const BUILDINGS := {
 	"garden": {"size": 1, "workers": 0},
 	"well": {"size": 1, "workers": 0},
 	"pool": {"size": 2, "workers": 0},
+	"cistern": {"size": 1, "workers": 0},
 	"field": {"size": 3, "workers": 2},
 	"granary": {"size": 2, "workers": 2},
 	"quern": {"size": 1, "workers": 2},

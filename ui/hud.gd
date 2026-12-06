@@ -8,7 +8,7 @@ signal action_requested(action: String)
 ## Порядок совпадает с клавишами 1–9.
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
 ## Застава и сад — в первой строке после сноса, без клавиш.
-const TOOLS_1B := ["roadblock", "garden"]
+const TOOLS_1B := ["roadblock", "garden", "cistern"]
 ## Службы и сборщик налогов — вторая строка, без клавиш.
 const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house"]
 ## Хозяйство части 3а — третья строка, без клавиш.

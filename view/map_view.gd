@@ -30,6 +30,13 @@ const BLEND_RANK := {
 }
 const OBJECT_FILES := ["oak", "olive", "bush", "boulder", "spring"]
 const OBJECT_VARIANTS := 4
+## Породы деревьев для леса: берутся те, чьи картинки есть. Число — ширина кроны
+## относительно дуба.
+const TREE_KINDS := {"oak": 1.0, "pine": 0.8, "cypress": 0.45, "terebinth": 0.9}
+## Картинки построек, снятые с моделей Blender (tools/blender): имя файла — вид постройки.
+const ART_BUILDINGS := "res://assets/buildings/"
+const RIM_DEPTH := 0.36
+const RIM_ALPHA := 0.9
 ## Одна текстура земли ложится на квадрат TEX_CELLS×TEX_CELLS клеток.
 const TEX_CELLS := 8.0
 const BLEND_DEPTH := 0.42
@@ -48,6 +55,8 @@ var _labels := []
 var _ground := {}
 var _cliff: Texture2D
 var _objects := {}
+var _trees := []
+var _building_art := {}
 ## Четырёхугольники земли одного ряда, собранные по текстурам: рисуются одной пачкой
 ## на текстуру — иначе большая карта тормозит. _overlay ложится поверх _base.
 var _base := {}
@@ -76,6 +85,20 @@ func _ready() -> void:
 			if tex != null:
 				list.append(tex)
 		_objects[file] = list
+	for kind in TREE_KINDS:
+		if not _objects.has(kind):
+			var list := []
+			for i in OBJECT_VARIANTS:
+				var tex := _load_art("%s%s_%d.png" % [ART_OBJECTS, kind, i])
+				if tex != null:
+					list.append(tex)
+			_objects[kind] = list
+		if not _objects[kind].is_empty():
+			_trees.append(kind)
+	for type in Balance.BUILDINGS:
+		var tex := _load_art(ART_BUILDINGS + type + ".png")
+		if tex != null:
+			_building_art[type] = tex
 
 
 ## Картинка из проекта с уменьшенными копиями — чтобы не рябила при отдалении.
@@ -217,36 +240,123 @@ func _draw_ground(c: Vector2i) -> void:
 			colors.append(_shade(c + Vector2i(corner), lv, kind))
 			uvs.append((Vector2(c) + corner) / TEX_CELLS)
 		_emit(_base, _ground[kind], diamond, colors, uvs)
-		# Соседний покров того же уровня мягко заходит на эту клетку.
+		# Соседний покров того же уровня мягко заходит на эту клетку; у края, за
+		# которым земля ниже, проступает голая скала.
 		for side in 4:
 			var n: Vector2i = c + SIDES[side]
-			if not world.in_bounds(n) or world.level_at(n) != lv:
+			var n_level: int = world.level_at(n) if world.in_bounds(n) else -1
+			if n_level < lv:
+				if not road and kind != Terrain.ROCK and kind != Terrain.WATER and kind != Terrain.SEA and _ground.has(Terrain.ROCK):
+					_emit_strip(c, lv, side, Terrain.ROCK, RIM_DEPTH, RIM_ALPHA)
+				continue
+			if n_level != lv:
 				continue
 			var n_kind := _kind(n)
-			if BLEND_RANK[n_kind] <= BLEND_RANK[kind] or not _ground.has(n_kind):
-				continue
-			var a: Vector2 = Vector2(c) + CORNERS[side]
-			var b: Vector2 = Vector2(c) + CORNERS[(side + 1) % 4]
-			var inward := -Vector2(SIDES[side]) * BLEND_DEPTH
-			var strip := [a, b, b + inward, a + inward]
-			var pts := PackedVector2Array()
-			var strip_uvs := PackedVector2Array()
-			for g in strip:
-				pts.append(_screen(g, lv))
-				strip_uvs.append(g / TEX_CELLS)
-			var ca := _shade(c + Vector2i(CORNERS[side]), lv, n_kind)
-			var cb := _shade(c + Vector2i(CORNERS[(side + 1) % 4]), lv, n_kind)
-			ca.a = BLEND_ALPHA
-			cb.a = BLEND_ALPHA
-			_emit(_overlay, _ground[n_kind], pts, PackedColorArray([ca, cb, Color(cb, 0.0), Color(ca, 0.0)]), strip_uvs)
+			if BLEND_RANK[n_kind] > BLEND_RANK[kind] and _ground.has(n_kind):
+				_emit_strip(c, lv, side, n_kind, BLEND_DEPTH, BLEND_ALPHA)
 	else:
 		var color := ROAD_COLOR if road else Terrain.color(world.terrain_at(c))
 		color = color.lightened(lv * 0.05).darkened(_cell_noise(c) * 0.06)
 		_emit(_base, null, diamond, PackedColorArray([color, color, color, color]), NO_UVS)
 
 
-## То, что стоит на клетке: застава, жильё, постройка, деревья и камни.
+## Полоса чужой текстуры вдоль стороны клетки, сходящая на нет к середине.
+func _emit_strip(c: Vector2i, lv: int, side: int, tex_kind: int, depth: float, alpha: float) -> void:
+	var a: Vector2 = Vector2(c) + CORNERS[side]
+	var b: Vector2 = Vector2(c) + CORNERS[(side + 1) % 4]
+	var inward := -Vector2(SIDES[side]) * depth
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for g in [a, b, b + inward, a + inward]:
+		pts.append(_screen(g, lv))
+		uvs.append(g / TEX_CELLS)
+	var ca := _shade(c + Vector2i(CORNERS[side]), lv, tex_kind)
+	var cb := _shade(c + Vector2i(CORNERS[(side + 1) % 4]), lv, tex_kind)
+	ca.a = alpha
+	cb.a = alpha
+	_emit(_overlay, _ground[tex_kind], pts, PackedColorArray([ca, cb, Color(cb, 0.0), Color(ca, 0.0)]), uvs)
+
+
+## Всё, что стоит на клетке, от дальнего к ближнему: осыпь под обрывом, сама
+## клетка, глыбы на кромке обрыва.
 func _draw_things(c: Vector2i) -> void:
+	var lv: int = world.level_at(c)
+	var top := Iso.cell_top(c, lv)
+	var t: int = world.terrain_at(c)
+	var free: bool = not world.has_road(c) and not world.has_house(c) and world.building_at(c) == 0 and t != Terrain.WATER and t != Terrain.SEA and t != Terrain.SPRING
+	var pick := _cell_hash(c)
+	if free:
+		# Осыпь под обрывом: сосед сзади выше.
+		for k in 2:
+			var n: Vector2i = c + (Vector2i(0, -1) if k == 0 else Vector2i(-1, 0))
+			if not world.in_bounds(n):
+				continue
+			var rise: int = world.level_at(n) - lv
+			var roll := pick >> (k * 7 + 3)
+			if rise > 0 and roll % 10 < 6:
+				var far := top + (Vector2(Iso.HALF_W, Iso.HALF_H) if k == 0 else Vector2(-Iso.HALF_W, Iso.HALF_H))
+				_draw_object("boulder", roll, top.lerp(far, 0.25 + ((roll >> 4) % 50) / 100.0) + Vector2(0, 6), 22.0 + 7.0 * mini(rise, 3) + (roll >> 9) % 8, 0.80)
+	_draw_cell_things(c)
+	if free:
+		# Глыбы на кромке: сосед спереди ниже.
+		var bottom := top + Vector2(0, Iso.HALF_H * 2)
+		for k in 2:
+			var n: Vector2i = c + (Vector2i(0, 1) if k == 0 else Vector2i(1, 0))
+			var drop: int = lv - (world.level_at(n) if world.in_bounds(n) else -1)
+			var roll := pick >> (k * 5 + 11)
+			if drop > 0 and roll % 10 < 5:
+				var side_point := top + (Vector2(-Iso.HALF_W, Iso.HALF_H) if k == 0 else Vector2(Iso.HALF_W, Iso.HALF_H))
+				_draw_object("boulder", roll, bottom.lerp(side_point, 0.2 + ((roll >> 4) % 60) / 100.0) + Vector2(0, 3), 20.0 + (roll >> 9) % 12, 0.80)
+
+
+## Лес: порода зависит от места (растут рощами), размер и оттенок — от клетки;
+## на опушке деревья ниже и чаще прогалины с кустами.
+func _draw_forest(c: Vector2i, center: Vector2, pick: int) -> void:
+	if _trees.is_empty():
+		_draw_tree(center + Vector2(-9, 2), 1.0)
+		_draw_tree(center + Vector2(9, -2), 0.85)
+		return
+	var edge := false
+	for side in SIDES:
+		var n: Vector2i = c + side
+		if world.in_bounds(n) and world.terrain_at(n) != Terrain.FOREST:
+			edge = true
+	var jitter := Vector2((pick >> 8) % 13 - 6, (pick >> 12) % 7 - 3)
+	if pick % 100 < (24 if edge else 6):
+		_draw_object("bush", pick >> 2, center + jitter, 26.0, 0.85)
+		return
+	var grove := _soft(c, 9.0, 5)
+	var age := _soft(c, 6.0, 11)
+	var kind: String = _trees[int(grove * _trees.size() * 0.999)]
+	if (pick >> 3) % 10 < 2:
+		kind = _trees[(pick >> 6) % _trees.size()]
+	var width := (56.0 + age * 30.0 + (pick >> 16) % 10) * (0.78 if edge else 1.0)
+	var v := 0.80 + ((pick >> 20) % 21) / 100.0
+	var tint := Color(v * (0.94 + ((pick >> 24) % 13) / 100.0), v, v * (0.82 + ((pick >> 27) % 19) / 100.0))
+	# Подлесок: молодое деревце позади.
+	if (pick >> 5) % 10 < 3:
+		var young := center + Vector2(-15 if (pick >> 9) % 2 == 0 else 15, -7)
+		_draw_object(kind, pick >> 7, young, width * 0.55 * TREE_KINDS[kind], 0.90, tint.darkened(0.08))
+	# Дикая маслина среди дубов — изредка.
+	if (pick >> 13) % 100 < 9 and _objects.has("olive") and not _objects["olive"].is_empty():
+		_draw_object("olive", pick, center + jitter, width * 0.72, 0.90, tint)
+		return
+	_draw_object(kind, pick, center + jitter, width * TREE_KINDS[kind], 0.90, tint)
+
+
+## Плавные пятна по карте: число 0…1, общее для соседних клеток.
+func _soft(c: Vector2i, cell: float, salt: int) -> float:
+	var fx := c.x / cell
+	var fy := c.y / cell
+	var ix := floori(fx)
+	var iy := floori(fy)
+	var tx := fx - ix
+	var ty := fy - iy
+	return lerp(lerp(_lattice(ix + salt, iy - salt), _lattice(ix + 1 + salt, iy - salt), tx), lerp(_lattice(ix + salt, iy + 1 - salt), _lattice(ix + 1 + salt, iy + 1 - salt), tx), ty)
+
+
+## То, что стоит на самой клетке: застава, жильё, постройка, деревья и камни.
+func _draw_cell_things(c: Vector2i) -> void:
 	var lv: int = world.level_at(c)
 	var t: int = world.terrain_at(c)
 	var top := Iso.cell_top(c, lv)
@@ -277,9 +387,7 @@ func _draw_things(c: Vector2i) -> void:
 	var jitter := Vector2((seed_value >> 8) % 13 - 6, (seed_value >> 12) % 7 - 3)
 	match t:
 		Terrain.FOREST:
-			if not _draw_object("oak", seed_value, center + jitter, 68.0 + (seed_value >> 16) % 12, 0.90):
-				_draw_tree(center + Vector2(-9, 2), 1.0)
-				_draw_tree(center + Vector2(9, -2), 0.85)
+			_draw_forest(c, center, seed_value)
 		Terrain.SCRUB:
 			if not _draw_object("bush", seed_value, center + jitter + Vector2(-8, -3), 26.0, 0.85):
 				draw_circle(center + Vector2(-8, 1), 4.0, Color(0.42, 0.50, 0.28))
@@ -297,7 +405,7 @@ func _draw_things(c: Vector2i) -> void:
 
 ## Картинка объекта шириной width, «стоящая» в точке foot. Вариант и зеркальность
 ## выбираются по числу pick. Возвращает false, если картинок нет.
-func _draw_object(file: String, pick: int, foot: Vector2, width: float, foot_share: float) -> bool:
+func _draw_object(file: String, pick: int, foot: Vector2, width: float, foot_share: float, tint: Color = Color.WHITE) -> bool:
 	var list: Array = _objects.get(file, [])
 	if list.is_empty():
 		return false
@@ -306,7 +414,7 @@ func _draw_object(file: String, pick: int, foot: Vector2, width: float, foot_sha
 	var rect := Rect2(foot.x - width * 0.5, foot.y - height * foot_share, width, height)
 	if (pick >> 5) % 2 == 1:
 		rect = Rect2(rect.position.x + width, rect.position.y, -width, height)
-	draw_texture_rect(tex, rect, false)
+	draw_texture_rect(tex, rect, false, tint)
 	return true
 
 
@@ -325,8 +433,8 @@ func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b:
 		var flat := ROAD_COLOR.darkened(0.25) if steps else base_color
 		_emit(_base, null, pts, PackedColorArray([flat, flat, flat, flat]), NO_UVS)
 		return
-	var light := 1.0 if dir.x == 0 else 0.72
-	var tint := Color(light, light, light)
+	# Левая грань на солнце, правая в тени; к подножию стена темнеет.
+	var tint := Color(1.0, 0.95, 0.86) if dir.x == 0 else Color(0.66, 0.62, 0.60)
 	if steps:
 		var step_uvs := PackedVector2Array()
 		for p in pts:
@@ -340,7 +448,7 @@ func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b:
 		Vector2(a.x / CLIFF_TEX_W, v_top), Vector2(b.x / CLIFF_TEX_W, v_top),
 		Vector2(b.x / CLIFF_TEX_W, v_bottom), Vector2(a.x / CLIFF_TEX_W, v_bottom),
 	])
-	_emit(_base, _cliff, pts, PackedColorArray([tint, tint, tint * 0.8, tint * 0.8]), uvs)
+	_emit(_base, _cliff, pts, PackedColorArray([tint, tint, tint * 0.62, tint * 0.62]), uvs)
 
 
 func _draw_tree(base: Vector2, scale_factor: float) -> void:
@@ -422,7 +530,9 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 	var lv: int = world.level_at(origin)
 	var top := Iso.cell_top(origin, lv)
 	var mid := top + Vector2(0, Iso.HALF_H * size)
-	match type:
+	var art: Texture2D = _building_art.get(type)
+	# У постройки с картинкой земля остаётся как есть, заглушки не рисуются.
+	match type if art == null else "":
 		"field":
 			var color := Color(0.55, 0.42, 0.28)
 			if b["stock"] > 0:
@@ -484,7 +594,13 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			draw_colored_polygon(diamond, Color(0.66, 0.60, 0.48))
 	if c != origin + Vector2i(size - 1, size - 1):
 		return
-	match type:
+	if art != null:
+		var side := (size + 1) * Iso.HALF_W * 2.0
+		draw_texture_rect(art, Rect2(mid.x - side * 0.5, mid.y - side * 0.5, side, side), false)
+	match type if art == null else "":
+		"cistern":
+			draw_circle(mid, 9.0, Color(0.62, 0.58, 0.50))
+			draw_circle(mid, 5.0, Color(0.10, 0.14, 0.18))
 		"well":
 			draw_circle(mid, 10.0, Color(0.50, 0.48, 0.44))
 			draw_circle(mid, 6.5, Color(0.16, 0.30, 0.46))
