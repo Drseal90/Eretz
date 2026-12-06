@@ -6,6 +6,7 @@ extends Node2D
 const Terrain = preload("res://sim/terrain.gd")
 const Iso = preload("res://view/iso.gd")
 const Balance = preload("res://data/balance.gd")
+const TerrainArt = preload("res://view/terrain_art.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
 const CLIFF_LEFT := Color(0.50, 0.44, 0.36)
@@ -19,6 +20,12 @@ var show_grid := false:
 	set(value):
 		show_grid = value
 		queue_redraw()
+
+
+func _ready() -> void:
+	# Картинки земли повторяются по карте без швов.
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 
 func set_world(new_world: RefCounted) -> void:
@@ -70,12 +77,26 @@ func _draw_cell(c: Vector2i) -> void:
 	_draw_cliff(c, lv, road, Vector2i(0, 1), left, bottom, CLIFF_LEFT)
 	_draw_cliff(c, lv, road, Vector2i(1, 0), bottom, right, CLIFF_RIGHT)
 
-	# Верх клетки: цвет покрова, чуть светлее на высоте, с лёгкой пестротой.
+	# Верх клетки: картинка земли из Blender, а если её нет — цвет покрова.
+	# Чем выше клетка, тем чуть светлее.
 	var noise := _cell_noise(c)
-	var color := ROAD_COLOR if road else Terrain.color(t)
-	color = color.lightened(lv * 0.05).darkened(noise * 0.06)
 	var diamond := PackedVector2Array([top, right, bottom, left])
-	draw_colored_polygon(diamond, color)
+	var tex: Texture2D = TerrainArt.ground(t)
+	if tex != null:
+		var k := 1.0 / TerrainArt.TILE_CELLS
+		var uv := PackedVector2Array([
+			Vector2(c.x, c.y) * k, Vector2(c.x + 1, c.y) * k, Vector2(c.x + 1, c.y + 1) * k, Vector2(c.x, c.y + 1) * k
+		])
+		var tint := Color(1, 1, 1).lightened(lv * 0.03)
+		draw_colored_polygon(diamond, tint, uv, tex)
+		_blend_edges(c, t, lv, diamond, uv, tint)
+		if road:
+			_draw_road_path(c, lv, diamond, uv, tint)
+		_draw_road_bends(c, lv, tint)
+	else:
+		var color := ROAD_COLOR if road else Terrain.color(t)
+		color = color.lightened(lv * 0.05).darkened(noise * 0.06)
+		draw_colored_polygon(diamond, color)
 	if show_grid:
 		draw_polyline(PackedVector2Array([top, right, bottom, left, top]), GRID_COLOR, 1.0)
 
@@ -97,6 +118,8 @@ func _draw_cell(c: Vector2i) -> void:
 	if id != 0:
 		_draw_building_cell(id, c, diamond)
 		return
+	if _draw_props(c, t, center):
+		return
 	match t:
 		Terrain.FOREST:
 			_draw_tree(center + Vector2(-9, 2), 1.0)
@@ -116,6 +139,125 @@ func _draw_cell(c: Vector2i) -> void:
 			draw_circle(center, 6.5, Color(0.32, 0.58, 0.78))
 
 
+## Мягкий переход к соседней земле другого вида: у общей стороны клетки
+## проступает картинка соседа и тает к середине клетки.
+const BLEND_SIDES := [[Vector2i(0, -1), 0, 1], [Vector2i(1, 0), 1, 2], [Vector2i(0, 1), 2, 3], [Vector2i(-1, 0), 3, 0]]
+
+
+func _blend_edges(c: Vector2i, t: int, lv: int, diamond: PackedVector2Array, uv: PackedVector2Array, tint: Color) -> void:
+	var mid := (diamond[0] + diamond[2]) * 0.5
+	var uv_mid := (uv[0] + uv[2]) * 0.5
+	for side in BLEND_SIDES:
+		var n: Vector2i = c + side[0]
+		if not world.in_bounds(n) or world.level_at(n) != lv:
+			continue
+		var nt: int = world.terrain_at(n)
+		if nt == t:
+			continue
+		var tex := TerrainArt.ground(nt)
+		if tex == null or tex == TerrainArt.ground(t):
+			continue
+		var a: int = side[1]
+		var b: int = side[2]
+		var edge := Color(tint, 0.6)
+		var inner := Color(tint, 0.0)
+		draw_polygon(
+			PackedVector2Array([diamond[a], diamond[b], diamond[b].lerp(mid, 0.85), diamond[a].lerp(mid, 0.85)]),
+			PackedColorArray([edge, edge, inner, inner]),
+			PackedVector2Array([uv[a], uv[b], uv[b].lerp(uv_mid, 0.85), uv[a].lerp(uv_mid, 0.85)]),
+			tex)
+
+
+## Дорога — утоптанная тропа поверх земли: пятно в середине клетки и полосы
+## к соседним клеткам дороги, поэтому путь идёт сплошной лентой.
+const ROAD_HALF := 0.36
+
+
+func _draw_road_path(c: Vector2i, lv: int, diamond: PackedVector2Array, uv: PackedVector2Array, tint: Color) -> void:
+	var tex := TerrainArt.road()
+	var mid := (diamond[0] + diamond[2]) * 0.5
+	var uv_mid := (uv[0] + uv[2]) * 0.5
+	var core := PackedVector2Array()
+	var core_uv := PackedVector2Array()
+	for i in 4:
+		core.append(mid.lerp(diamond[i], ROAD_HALF * 2.0))
+		core_uv.append(uv_mid.lerp(uv[i], ROAD_HALF * 2.0))
+	draw_colored_polygon(core, tint, core_uv, tex)
+	for side in BLEND_SIDES:
+		var n: Vector2i = c + side[0]
+		if not world.in_bounds(n) or not world.has_road(n) or absi(world.level_at(n) - lv) > 1:
+			continue
+		var a: int = side[1]
+		var b: int = side[2]
+		var edge_mid: Vector2 = (diamond[a] + diamond[b]) * 0.5
+		var edge_uv: Vector2 = (uv[a] + uv[b]) * 0.5
+		var half_v: Vector2 = (diamond[b] - diamond[a]) * ROAD_HALF
+		var half_uv: Vector2 = (uv[b] - uv[a]) * ROAD_HALF
+		draw_colored_polygon(
+			PackedVector2Array([edge_mid - half_v, edge_mid + half_v, core[b].lerp(core[a], 0.0), core[a]]),
+			tint,
+			PackedVector2Array([edge_uv - half_uv, edge_uv + half_uv, core_uv[b], core_uv[a]]),
+			tex)
+
+
+## Повороты дороги лесенкой срезаются наискось: полоса между центрами двух
+## клеток, стоящих углом друг к другу. Рисуется вместе с клеткой c — последней
+## из четырёх клеток вокруг её дальнего угла, чтобы полосу ничто не закрыло.
+func _draw_road_bends(c: Vector2i, lv: int, tint: Color) -> void:
+	var quad := [c + Vector2i(-1, -1), c + Vector2i(0, -1), c + Vector2i(-1, 0), c]
+	for q: Vector2i in quad:
+		if not world.in_bounds(q) or world.level_at(q) != lv:
+			return
+	var tex := TerrainArt.road()
+	for pair in [[quad[0], quad[3], quad[1], quad[2]], [quad[1], quad[2], quad[0], quad[3]]]:
+		var a: Vector2i = pair[0]
+		var b: Vector2i = pair[1]
+		if not (world.has_road(a) and world.has_road(b)):
+			continue
+		if not (world.has_road(pair[2]) or world.has_road(pair[3])):
+			continue
+		var pa := Vector2(a) + Vector2(0.5, 0.5)
+		var pb := Vector2(b) + Vector2(0.5, 0.5)
+		var side := (pb - pa).normalized().orthogonal() * ROAD_HALF
+		var pts := [pa - side, pa + side, pb + side, pb - side]
+		var screen := PackedVector2Array()
+		var uv := PackedVector2Array()
+		for g: Vector2 in pts:
+			screen.append(Vector2((g.x - g.y) * Iso.HALF_W, (g.x + g.y) * Iso.HALF_H - lv * Iso.LEVEL_H))
+			uv.append(g / TerrainArt.TILE_CELLS)
+		draw_colored_polygon(screen, tint, uv, tex)
+
+
+## Деревья, кусты и камни из картинок. false — картинок нет, рисуем заглушки.
+func _draw_props(c: Vector2i, t: int, center: Vector2) -> bool:
+	var h := ((c.x * 73856093) ^ (c.y * 19349663)) & 0x7fffffff
+	var spots: Array = []
+	match t:
+		Terrain.FOREST:
+			spots = [["oak", Vector2(-12, -3)], ["oak", Vector2(12, 1)], ["oak", Vector2(0, 7)]]
+		Terrain.SCRUB:
+			spots = [["bush", Vector2(-10, 0)], ["bush", Vector2(9, 3)]]
+		Terrain.ROCK:
+			spots = [["stone", Vector2(-4, 1)]] if h % 3 == 0 else []
+		Terrain.PASTURE:
+			spots = [["bush", Vector2(0, 0)]] if h % 9 == 0 else []
+		Terrain.SPRING:
+			return false
+		_:
+			return TerrainArt.ground(t) != null
+	for i in spots.size():
+		var kind: String = spots[i][0]
+		var tex := TerrainArt.prop(kind, (h >> (i * 3)) % 7)
+		if tex == null:
+			return false
+		# Небольшой сдвиг, чтобы лес не стоял ровными рядами.
+		var jitter := Vector2(((h >> (i * 5)) % 7) - 3, ((h >> (i * 5 + 3)) % 5) - 2)
+		var foot: Vector2 = center + spots[i][1] + jitter
+		var size := tex.get_size()
+		draw_texture(tex, foot - Vector2(size.x * 0.5, size.y - TerrainArt.PROP_FOOT[kind]))
+	return true
+
+
 func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b: Vector2, base_color: Color) -> void:
 	var n := c + dir
 	var n_level := -1
@@ -128,7 +270,17 @@ func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b:
 	# Дорога, идущая с уровня на уровень, показана как ступени.
 	if road and lv - n_level == 1 and world.has_road(n):
 		color = ROAD_COLOR.darkened(0.25)
-	draw_colored_polygon(PackedVector2Array([a, b, b + drop, a + drop]), color)
+	var quad := PackedVector2Array([a, b, b + drop, a + drop])
+	var tex := TerrainArt.cliff()
+	if tex != null and color == base_color:
+		# Камень обрыва: та же картинка, затенённая по стороне.
+		var u0 := float(c.x + c.y) / TerrainArt.TILE_CELLS
+		var v1 := (lv - n_level) * 0.25
+		var uv := PackedVector2Array([Vector2(u0, 0), Vector2(u0 + 0.25, 0), Vector2(u0 + 0.25, v1), Vector2(u0, v1)])
+		var shade := Color(0.78, 0.74, 0.70) if dir == Vector2i(0, 1) else Color(0.62, 0.58, 0.55)
+		draw_colored_polygon(quad, shade, uv, tex)
+	else:
+		draw_colored_polygon(quad, color)
 
 
 func _draw_tree(base: Vector2, scale_factor: float) -> void:
