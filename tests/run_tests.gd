@@ -61,6 +61,12 @@ func _init() -> void:
 	_test_taxes_and_wages()
 	_test_debt()
 	_test_save_treasury()
+	_test_materials_place()
+	_test_materials_make()
+	_test_tools()
+	_test_trade_settings()
+	_test_caravans()
+	_test_save_trade()
 	_test_big_town()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -1962,7 +1968,7 @@ func _test_save_treasury() -> void:
 	w.buy("road", Vector2i(0, 0))
 	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
 	var copy: RefCounted = World.from_dict(d)
-	_check(copy != null and d["version"] == 5, "сохранение части 3б читается (версия 5)")
+	_check(copy != null and d["version"] == World.SAVE_VERSION, "сохранение с казной читается")
 	_check(copy.treasury == w.treasury and copy.spent == 2, "казна и расход на стройку сохранились")
 	_check(copy.books == w.books and copy.books_last == w.books_last and w.books_last["tax"] > 0, "счета этого и прошлого года сохранились")
 	_check(copy.buildings.size() == w.buildings.size(), "дом сборщика сохранился")
@@ -1984,6 +1990,247 @@ func _test_save_treasury() -> void:
 	bad = d.duplicate(true)
 	bad.erase("books_last")
 	_check(World.from_dict(bad) == null, "без счетов прошлого года — сохранение не читается")
+
+
+func _test_materials_place() -> void:
+	var w := World.new()
+	w.setup(20, 12)
+	w.terrain[w.index_of(Vector2i(5, 5))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(15, 5))] = Terrain.FOREST
+	_check(w.check_building("quarry", Vector2i(2, 5)) == "", "каменоломня в двух клетках от скалы — можно")
+	_check(w.check_building("quarry", Vector2i(1, 5)) == World.REFUSE_NEED_ROCK, "каменоломня в трёх клетках от скалы — отказ")
+	_check(w.check_building("quarry", Vector2i(13, 5)) == World.REFUSE_NEED_ROCK, "лес каменоломне не подходит")
+	_check(w.check_building("woodcutter", Vector2i(13, 5)) == "" and w.check_building("woodcutter", Vector2i(12, 5)) == World.REFUSE_NEED_FOREST, "лесоруб — не дальше двух клеток от леса")
+	_check(w.check_building("woodcutter", Vector2i(4, 5)) == World.REFUSE_NEED_FOREST, "скала лесорубу не подходит")
+	_check(w.check_buy("quarry", Vector2i(10, 0)) == World.REFUSE_NEED_ROCK and w.buy("quarry", Vector2i(10, 0)) != "" and w.treasury == Balance.START_TREASURY, "отказ по месту денег не берёт")
+	_check(w.buy("quarry", Vector2i(6, 5)) == "" and w.treasury == Balance.START_TREASURY - 80, "каменоломня стоит 80")
+	_check(w.check_building("brickyard", Vector2i(0, 0)) == "" and w.check_building("smithy", Vector2i(0, 0)) == "" and w.check_building("caravan_yard", Vector2i(0, 0)) == "", "кирпичный двор, кузница и караванный двор ставятся где угодно")
+	var all_stored := true
+	for good in Balance.GOODS + Balance.MATERIALS:
+		if not good in Balance.STORED:
+			all_stored = false
+	_check(all_stored and Balance.STORED.size() == Balance.GOODS.size() + Balance.MATERIALS.size(), "склад хранит товары для домов и материалы")
+	var priced := true
+	for caravan in Balance.CARAVANS:
+		for good in caravan["buys"]:
+			if not Balance.SELL_PRICES.has(good) or not good in Balance.STORED:
+				priced = false
+		for good in caravan["sells"]:
+			if not Balance.BUY_PRICES.has(good) or not good in Balance.STORED:
+				priced = false
+	_check(priced, "у каждого товара каравана есть цена, и склад его хранит")
+	var dearer := true
+	for good in Balance.BUY_PRICES:
+		if Balance.SELL_PRICES.has(good) and Balance.BUY_PRICES[good] <= Balance.SELL_PRICES[good]:
+			dearer = false
+	_check(dearer, "покупать у каравана дороже, чем продавать ему")
+
+
+## Дорога по строке 5, колодец, шесть домов с работниками у клеток x = 2..7.
+func _craft_world() -> RefCounted:
+	var w := _road_world(40, 12, 5)
+	w.place_building("well", Vector2i(0, 4))
+	for x in range(2, 8):
+		_settle(w, Vector2i(x, 6), 6)
+	return w
+
+
+func _shelf(w: RefCounted, c: Vector2i) -> Dictionary:
+	return _building(w, c)["goods"]
+
+
+func _test_materials_make() -> void:
+	var w := _craft_world()
+	w.terrain[w.index_of(Vector2i(20, 1))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(26, 2))] = Terrain.FOREST
+	for entry in [["warehouse", 10, 3], ["clay_pit", 13, 3], ["brickyard", 16, 3], ["quarry", 20, 3], ["smithy", 23, 4], ["woodcutter", 26, 4]]:
+		_check(w.place_building(entry[0], Vector2i(entry[1], entry[2])) == "", "построено: %s" % entry[0])
+	Month.advance(w)
+	_check(_building(w, Vector2i(20, 3))["workers"] == 3, "в каменоломне три работника")
+	_check(w.goods_total("stone") == 20 and w.goods_total("wood") == 20, "за месяц на склад легло 20 камня и 20 дерева")
+	_check(w.goods_total("brick") == 40 and _building(w, Vector2i(13, 3))["stock"] == 0, "кирпичный двор сделал 40 кирпича из глины карьера")
+	_check(w.goods_total("tools") == 0 and _building(w, Vector2i(23, 4))["stock"] == 0, "кузница без железа орудий не делает")
+	_shelf(w, Vector2i(10, 3))["iron"] = 50
+	Month.advance(w)
+	_check(w.goods_total("iron") == 30 and w.goods_total("tools") == 20, "кузница взяла со склада 20 железа и сделала 20 орудий")
+	_check(not _building(w, Vector2i(20, 3))["tooled"] and w.goods_total("stone") == 40, "в этом месяце каменоломня ещё без орудий: снова 20 камня")
+	Month.advance(w)
+	_check(_building(w, Vector2i(20, 3))["tooled"] and w.goods_total("stone") == 65, "с орудием каменоломня дала 25 камня")
+	_check(w.goods_total("tools") == 39 and w.goods_total("iron") == 10, "каменоломня взяла одно орудие; кузница сделала ещё 20")
+	Month.advance(w)
+	_check(w.goods_total("iron") == 0 and w.goods_total("tools") == 48, "железа осталось на 10 орудий: кузница сделала столько, сколько было")
+	_shelf(w, Vector2i(10, 3))["stone"] = Balance.WAREHOUSE_PER_GOOD
+	Month.advance(w)
+	_check(w.goods_total("stone") == Balance.WAREHOUSE_PER_GOOD and _building(w, Vector2i(20, 3))["stock"] == 25, "склад полон камня: добытое ждёт в каменоломне")
+
+
+func _test_tools() -> void:
+	var crops := []
+	var left := []
+	for tools in [10, 5]:
+		var w := _craft_world()
+		w.place_building("field", Vector2i(10, 6))
+		w.place_building("warehouse", Vector2i(14, 3))
+		_shelf(w, Vector2i(14, 3))["tools"] = tools
+		_building(w, Vector2i(10, 6))["sown"] = 1.0
+		w.month = Balance.HARVEST_MONTH
+		Month.advance(w)
+		crops.append(_building(w, Vector2i(10, 6))["stock"])
+		left.append(w.goods_total("tools"))
+		_check(_building(w, Vector2i(10, 6))["tooled"] == (tools >= Balance.TOOLS_PER_HARVEST), "поле помнит, были ли орудия к жатве (на складе %d)" % tools)
+	_check(crops[0] == 150 and left[0] == 4, "поле с шестью орудиями дало на четверть больше: 150 вместо 120 (вышло %d)" % crops[0])
+	_check(crops[1] == 120 and left[1] == 5, "орудий меньше шести — поле их не берёт и даёт обычный урожай (вышло %d)" % crops[1])
+	# Склад дальше 30 клеток по дороге орудий не даёт.
+	var far := _road_world(60, 12, 5)
+	far.place_building("well", Vector2i(0, 4))
+	for x in range(2, 8):
+		_settle(far, Vector2i(x, 6), 6)
+	far.place_building("field", Vector2i(10, 6))
+	far.place_building("warehouse", Vector2i(50, 3))
+	_shelf(far, Vector2i(50, 3))["tools"] = 10
+	_building(far, Vector2i(10, 6))["sown"] = 1.0
+	far.month = Balance.HARVEST_MONTH
+	Month.advance(far)
+	_check(_building(far, Vector2i(10, 6))["stock"] == 120 and far.goods_total("tools") == 10, "со склада дальше 30 клеток орудия не берут")
+
+
+func _test_trade_settings() -> void:
+	_check(World.trade_options("oil") == ["", "sell"], "масло можно только продавать")
+	_check(World.trade_options("iron") == ["", "buy"], "железо можно только покупать")
+	_check(World.trade_options("cloth") == ["", "sell", "buy"], "ткань можно и продавать, и покупать")
+	var w := World.new()
+	w.setup(10, 10)
+	_check(w.trade.is_empty(), "в начале игры ничем не торгуют")
+	w.cycle_trade("cloth")
+	_check(w.trade.get("cloth") == "sell", "первое нажатие — продавать")
+	w.cycle_trade("cloth")
+	_check(w.trade.get("cloth") == "buy", "второе — покупать")
+	w.cycle_trade("cloth")
+	_check(not w.trade.has("cloth"), "третье — снова не торговать")
+
+
+## Мир с работниками, складом и караванным двором у дороги.
+func _caravan_world() -> RefCounted:
+	var w := _craft_world()
+	w.place_building("warehouse", Vector2i(10, 3))
+	w.place_building("caravan_yard", Vector2i(14, 2))
+	return w
+
+
+func _test_caravans() -> void:
+	var w := _caravan_world()
+	var shelf := _shelf(w, Vector2i(10, 3))
+	shelf["oil"] = 300
+	shelf["wine"] = 120
+	shelf["lentils"] = 90
+	shelf["figs"] = 300
+	w.trade = {"oil": "sell", "wine": "sell", "lentils": "sell", "iron": "buy", "wood": "buy"}
+	w.month = 1
+	var before: int = w.treasury
+	var rep := Month.advance(w)
+	_check(_building(w, Vector2i(14, 2))["workers"] == 3 and rep["caravan"] == "tyre", "в 1-й месяц к двору с работниками пришёл караван из Тира")
+	_check(shelf["oil"] == 240, "масла продано 60 — вся квота каравана")
+	_check(shelf["wine"] == 100, "вина продано 20: запас в 100 остаётся городу")
+	_check(shelf["lentils"] == 90, "чечевицы меньше 100 — не продаётся")
+	_check(shelf["figs"] == 300, "инжир не отмечен «продавать» — не продаётся")
+	_check(shelf.get("iron", 0) == 40 and shelf.get("wood", 0) == 40, "куплено 40 железа и 40 дерева")
+	_check(rep["sold"] == 60 * 3 + 20 * 4 + Balance.CARAVAN_DUTY and rep["bought"] == 40 * 5 + 40 * 3, "выручка 260 и пошлина 20; ввоз 320")
+	_check(w.treasury == before + rep["tax"] - rep["wages"] + rep["sold"] - rep["bought"], "казна: плюс выручка и пошлина, минус ввоз")
+	_check(rep["wages"] == 5 * Balance.WAGE, "работникам караванного двора и склада платит казна")
+	_check(w.books["sold"] == rep["sold"] and w.books["bought"] == rep["bought"], "торговля записана в счета года")
+	_check(w.caravan_log["name"] == "tyre" and w.caravan_log["sold"] == {"oil": 60, "wine": 20} and w.caravan_log["bought"] == {"iron": 40, "wood": 40}, "мир помнит, что продал и купил последний караван")
+	rep = Month.advance(w)
+	_check(rep["caravan"] == "" and rep["sold"] == 0 and shelf["oil"] == 240, "во 2-й месяц каравана нет")
+	_months(w, 1)
+	shelf["tools"] = 130
+	shelf["cloth"] = 150
+	w.trade = {"tools": "sell", "cloth": "sell", "oil": "sell", "iron": "buy"}
+	rep = Month.advance(w)
+	_check(rep["caravan"] == "egypt", "в 4-й месяц пришёл караван из Египта")
+	_check(shelf["tools"] == 110 and shelf["cloth"] == 110 and shelf["oil"] == 200, "Египет купил 20 орудий, 40 ткани и 40 масла")
+	_check(shelf["iron"] == 60, "и продал 20 железа — свою квоту")
+
+	# Покупка ограничена деньгами казны и порогом запаса.
+	var poor := _caravan_world()
+	poor.trade = {"iron": "buy"}
+	poor.month = 1
+	poor.treasury = 12
+	Month.advance(poor)
+	_check(_shelf(poor, Vector2i(10, 3)).get("iron", 0) == 6, "казны 12 и пошлина 20 — хватило на 6 железа по 5")
+	var full := _caravan_world()
+	full.trade = {"iron": "buy"}
+	full.month = 1
+	_shelf(full, Vector2i(10, 3))["iron"] = 190
+	Month.advance(full)
+	_check(_shelf(full, Vector2i(10, 3))["iron"] == 200, "железа на складах 190 — докуплено только до 200")
+	var debt := _caravan_world()
+	debt.trade = {"iron": "buy"}
+	debt.month = 1
+	debt.treasury = -100
+	Month.advance(debt)
+	_check(_shelf(debt, Vector2i(10, 3)).get("iron", 0) == 0, "в долгу город у каравана не покупает")
+
+	# Без работников или без двора каравана нет.
+	var empty := _road_world(40, 12, 5)
+	empty.place_building("warehouse", Vector2i(10, 3))
+	empty.place_building("caravan_yard", Vector2i(14, 2))
+	empty.month = 1
+	var rep2 := Month.advance(empty)
+	_check(rep2["caravan"] == "" and empty.treasury == Balance.START_TREASURY, "двор без работников — караван не приходит, пошлины нет")
+	var no_yard := _craft_world()
+	no_yard.place_building("warehouse", Vector2i(10, 3))
+	no_yard.month = 1
+	_check(Month.advance(no_yard)["caravan"] == "", "без караванного двора караван не приходит")
+
+	# Двор без склада рядом: караван приходит, платит пошлину, но торговать не с чем.
+	var alone := _craft_world()
+	alone.place_building("caravan_yard", Vector2i(14, 2))
+	alone.trade = {"iron": "buy"}
+	alone.month = 1
+	var rep3 := Month.advance(alone)
+	var warned := false
+	for trouble in Month.troubles(alone):
+		if trouble[0] == "TROUBLE_YARD_NO_WAREHOUSE":
+			warned = true
+	_check(rep3["caravan"] == "tyre" and rep3["sold"] == Balance.CARAVAN_DUTY and rep3["bought"] == 0 and warned, "двор без склада: только пошлина и беда на панели")
+
+
+func _test_save_trade() -> void:
+	var w := _caravan_world()
+	_shelf(w, Vector2i(10, 3))["oil"] = 300
+	_shelf(w, Vector2i(10, 3))["stone"] = 77
+	w.trade = {"oil": "sell", "iron": "buy"}
+	w.month = 1
+	Month.advance(w)
+	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
+	var copy: RefCounted = World.from_dict(d)
+	_check(copy != null and d["version"] == 6, "сохранение части 3в читается (версия 6)")
+	_check(copy.trade == w.trade, "настройки торговли сохранились")
+	_check(copy.goods_total("stone") == 77 and copy.goods_total("iron") == 40 and copy.goods_total("oil") == 240, "материалы и товары на складе сохранились")
+	_check(copy.books == w.books and w.books["sold"] > 0 and w.books["bought"] > 0, "счета торговли сохранились")
+	var old: Dictionary = d.duplicate(true)
+	old["version"] = 5
+	old.erase("trade")
+	for name in ["books", "books_last"]:
+		old[name].erase("sold")
+		old[name].erase("bought")
+	for b in old["buildings"]:
+		b["goods"].erase("stone")
+		b["goods"].erase("iron")
+	var from_old: RefCounted = World.from_dict(old)
+	_check(from_old != null and from_old.trade.is_empty() and from_old.books["sold"] == 0 and from_old.treasury == w.treasury, "сохранение части 3б читается: торговля в нём не настроена")
+	var bad: Dictionary = d.duplicate(true)
+	bad["trade"]["oil"] = "buy"
+	_check(World.from_dict(bad) == null, "«покупать масло» (его никто не продаёт) — сохранение не читается")
+	bad = d.duplicate(true)
+	bad["trade"]["gold"] = "sell"
+	_check(World.from_dict(bad) == null, "торговля неизвестным товаром — сохранение не читается")
+	bad = d.duplicate(true)
+	bad.erase("trade")
+	_check(World.from_dict(bad) == null, "без настроек торговли — сохранение не читается")
+	bad = d.duplicate(true)
+	bad["books"].erase("sold")
+	_check(World.from_dict(bad) == null, "без счёта торговли — сохранение не читается")
 
 
 ## Покупка в «большом городе»: считает отказы, чтобы проверить, что денег хватало.

@@ -7,7 +7,7 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
@@ -21,6 +21,10 @@ const REFUSE_WELL_HIGH := "REFUSE_WELL_HIGH"
 const REFUSE_NO_ROAD := "REFUSE_NO_ROAD"
 const REFUSE_HAS_ROADBLOCK := "REFUSE_HAS_ROADBLOCK"
 const REFUSE_NO_MONEY := "REFUSE_NO_MONEY"
+const REFUSE_NEED_ROCK := "REFUSE_NEED_ROCK"
+const REFUSE_NEED_FOREST := "REFUSE_NEED_FOREST"
+## Названия земли в Balance.NEAR -> тип клетки и отказ, если её рядом нет.
+const NEAR_LAND := {"rock": [Terrain.ROCK, REFUSE_NEED_ROCK], "forest": [Terrain.FOREST, REFUSE_NEED_FOREST]}
 
 ## Значения клетки в массиве дорог: 0 — нет дороги, 1 — дорога, 2 — дорога с заставой.
 const ROADBLOCK := 2
@@ -51,7 +55,8 @@ var houses := {}
 ## grown (что засеяли в последний сев: помнится и после жатвы, до нового сева),
 ## workers (сколько работников пришло в последний месяц), goods (у склада:
 ## товар -> сколько лежит), planted (год постройки: по нему считается, когда
-## сад, роща или виноградник начнут плодоносить).
+## сад, роща или виноградник начнут плодоносить), tooled (работает ли с орудиями
+## труда; пересчитывается, в сохранение не идёт).
 var buildings := {}
 ## Номер клетки -> номер постройки, 0 — пусто.
 var occupied := PackedInt32Array()
@@ -69,6 +74,12 @@ var spent := 0
 ## Счета казны с начала года и за прошлый год: tax, wages, build.
 var books := new_books()
 var books_last := new_books()
+## Торговля с караванами: товар -> "sell" (продавать) или "buy" (покупать);
+## товара нет в словаре — не торговать.
+var trade := {}
+## Последний приход каравана (заполняет sim/month.gd, в сохранение не идёт):
+## name, sold и bought (товар -> сколько), income, spend, duty.
+var caravan_log := {}
 
 
 func setup(w: int, h: int) -> void:
@@ -93,6 +104,8 @@ func setup(w: int, h: int) -> void:
 	spent = 0
 	books = new_books()
 	books_last = new_books()
+	trade = {}
+	caravan_log = {}
 
 
 func in_bounds(c: Vector2i) -> bool:
@@ -317,7 +330,23 @@ func check_building(type: String, origin: Vector2i) -> String:
 			return REFUSE_UNEVEN
 	if type == "well" and lv > Balance.WELL_MAX_LEVEL:
 		return REFUSE_WELL_HIGH
+	if Balance.NEAR.has(type):
+		var land: Array = NEAR_LAND[Balance.NEAR[type]]
+		if not _land_near(cells, land[0]):
+			return land[1]
 	return ""
+
+
+## Есть ли клетка нужной земли не дальше NEAR_REACH клеток от постройки.
+func _land_near(cells: Array[Vector2i], land: int) -> bool:
+	var r: int = Balance.NEAR_REACH
+	for c in cells:
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var n := c + Vector2i(dx, dy)
+				if in_bounds(n) and terrain_at(n) == land:
+					return true
+	return false
 
 
 func place_building(type: String, origin: Vector2i) -> String:
@@ -325,7 +354,7 @@ func place_building(type: String, origin: Vector2i) -> String:
 	if refusal == "":
 		var id := next_building_id
 		next_building_id += 1
-		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year}
+		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year, "tooled": false}
 		for c in building_cells(id):
 			occupied[index_of(c)] = id
 		changed.emit()
@@ -444,7 +473,31 @@ func bread_total() -> int:
 # --- Казна ---
 
 static func new_books() -> Dictionary:
-	return {"tax": 0, "wages": 0, "build": 0}
+	return {"tax": 0, "wages": 0, "build": 0, "sold": 0, "bought": 0}
+
+
+# --- Торговля ---
+
+## Что можно выбрать для товара: "" — не торговать, "sell" — если какой-то
+## караван его покупает, "buy" — если какой-то караван его продаёт.
+static func trade_options(good: String) -> Array:
+	var list := [""]
+	for kind in [["sell", "buys"], ["buy", "sells"]]:
+		for caravan: Dictionary in Balance.CARAVANS:
+			if caravan[kind[1]].has(good) and not kind[0] in list:
+				list.append(kind[0])
+	return list
+
+
+## Переключает торговлю товаром на следующий вариант по кругу.
+func cycle_trade(good: String) -> void:
+	var options := trade_options(good)
+	var next: String = options[(options.find(trade.get(good, "")) + 1) % options.size()]
+	if next == "":
+		trade.erase(good)
+	else:
+		trade[good] = next
+	changed.emit()
 
 
 ## Цена инструмента в шекелях; снос и всё, чего нет в таблице, — бесплатно.
@@ -558,6 +611,7 @@ func to_dict() -> Dictionary:
 		"spent": spent,
 		"books": books.duplicate(),
 		"books_last": books_last.duplicate(),
+		"trade": trade.duplicate(),
 	}
 
 
@@ -566,6 +620,7 @@ func to_dict() -> Dictionary:
 ## Сохранения этапа 1 (версия 2) читаются целиком.
 ## Сохранения этапа 2 (версия 3) читаются целиком: товаров в них ещё нет.
 ## Сохранения части 3а (версия 4) читаются целиком: казна в них — стартовая.
+## Сохранения части 3б (версия 5) читаются целиком: торговля в них не настроена.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
@@ -676,10 +731,19 @@ static func from_dict(d: Dictionary) -> RefCounted:
 			return null
 		world.treasury = int(d["treasury"])
 		world.spent = int(d["spent"])
-		for pair in [["books", world.books], ["books_last", world.books_last]]:
-			if not (d.get(pair[0]) is Dictionary) or not _has_numbers(d[pair[0]], ["tax", "wages", "build"]):
+		var book_keys := ["tax", "wages", "build"]
+		if version >= 6:
+			book_keys.append_array(["sold", "bought"])
+			if not (d.get("trade") is Dictionary):
 				return null
-			for key in ["tax", "wages", "build"]:
+			for good in d["trade"]:
+				if not (good is String) or not (d["trade"][good] is String) or d["trade"][good] == "" or not (d["trade"][good] in trade_options(good)):
+					return null
+				world.trade[good] = d["trade"][good]
+		for pair in [["books", world.books], ["books_last", world.books_last]]:
+			if not (d.get(pair[0]) is Dictionary) or not _has_numbers(d[pair[0]], book_keys):
+				return null
+			for key in book_keys:
 				if int(d[pair[0]][key]) < 0:
 					return null
 				pair[1][key] = int(d[pair[0]][key])
@@ -698,7 +762,7 @@ static func _read_goods(value):
 		return null
 	var goods := {}
 	for good in value:
-		if not (good is String) or not (good in Balance.GOODS) or not _has_numbers(value, [good]) or int(value[good]) < 0:
+		if not (good is String) or not (good in Balance.STORED) or not _has_numbers(value, [good]) or int(value[good]) < 0:
 			return null
 		goods[good] = int(value[good])
 	return goods

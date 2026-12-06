@@ -85,7 +85,9 @@ func _use_world(w: RefCounted) -> void:
 
 func _process(delta: float) -> void:
 	for i in clock.tick(delta):
-		Month.advance(world)
+		var month_rep := Month.advance(world)
+		if month_rep["caravan"] != "":
+			hud.show_message(_caravan_text(), 12.0)
 	walkers.speed = clock.multiplier()
 
 	var move := Vector2.ZERO
@@ -264,9 +266,11 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 				parts.append(tr("INFO_SOWN") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100)])
 			"pasture":
 				parts.append(tr("INFO_PASTURE_LAND") % roundi(world.land_share(id, Terrain.PASTURE) * 100))
+			"caravan_yard":
+				parts.append(tr("INFO_CARAVAN_YARD") % Balance.GOODS_REACH)
 			"warehouse":
 				var shelf := PackedStringArray()
-				for good in Balance.GOODS:
+				for good in Balance.STORED:
 					if b["goods"].get(good, 0) > 0:
 						shelf.append("%s %d" % [tr("GOOD_" + good.to_upper()), b["goods"][good]])
 				if shelf.is_empty():
@@ -281,6 +285,8 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 				parts.append(tr("INFO_BEARS") % Balance.ORCHARDS[type]["harvest"])
 			else:
 				parts.append(tr("INFO_YOUNG") % wait)
+		if Balance.FIELDS.has(type) or type in Balance.TOOLS_MONTHLY_USERS:
+			parts.append(tr("INFO_TOOLED") if b["tooled"] else tr("INFO_NO_TOOLS"))
 		if Balance.WORKSHOPS.has(type):
 			parts.append(tr("INFO_TAKES_FROM") % tr("BUILD_" + Balance.WORKSHOPS[type]["from"].to_upper()))
 		var product := World.product_of(type)
@@ -317,17 +323,39 @@ func _update_counts() -> void:
 	var rep: Dictionary = world.report
 	var now: Dictionary = world.books
 	var last: Dictionary = world.books_last
-	hud.set_treasury(tr("INFO_TREASURY") % [world.treasury, rep.get("tax", 0), rep.get("wages", 0), rep.get("built", 0), world.spent]
-		+ "\n" + tr("INFO_TREASURY_YEAR") % [now["tax"], now["wages"], now["build"], last["tax"], last["wages"], last["build"]], world.treasury < 0)
+	hud.set_treasury(tr("INFO_TREASURY") % [world.treasury, rep.get("tax", 0), rep.get("sold", 0), rep.get("wages", 0), rep.get("bought", 0), rep.get("built", 0), world.spent]
+		+ "\n" + tr("INFO_TREASURY_YEAR") % [now["tax"], now["sold"], now["wages"], now["bought"], now["build"], last["tax"], last["sold"], last["wages"], last["bought"], last["build"]], world.treasury < 0)
 	var goods := []
 	for good in Balance.GOODS:
 		goods.append(world.goods_total(good))
-	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")] + "\n" + tr("INFO_GOODS") % goods)
+	var materials := []
+	var stored := {}
+	for good in Balance.MATERIALS:
+		materials.append(world.goods_total(good))
+	for good in Balance.STORED:
+		stored[good] = world.goods_total(good)
+	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")] + "\n" + tr("INFO_GOODS") % goods + "\n" + tr("INFO_MATERIALS") % materials)
+	hud.update_trade(stored, world.trade, _caravan_text())
 	var lines := PackedStringArray()
 	for trouble in Month.troubles(world):
 		var text := tr(trouble[0])
 		lines.append(text % trouble[1] if text.contains("%d") else text)
 	hud.set_troubles("\n".join(lines))
+
+
+## Что принёс последний караван: одна строка для сообщения и окна «Торговля».
+func _caravan_text() -> String:
+	var deal: Dictionary = world.caravan_log
+	if deal.is_empty():
+		return tr("TRADE_NO_CARAVAN_YET")
+	var parts := PackedStringArray()
+	for pair in [["sold", "TRADE_SOLD"], ["bought", "TRADE_BOUGHT"]]:
+		var items := PackedStringArray()
+		for good in deal[pair[0]]:
+			items.append("%s %d" % [tr("GOOD_" + good.to_upper()), deal[pair[0]][good]])
+		if not items.is_empty():
+			parts.append(tr(pair[1]) % ", ".join(items))
+	return tr("MSG_CARAVAN") % [tr("CARAVAN_" + deal["name"].to_upper()), deal["income"], deal["spend"], deal["duty"]] + ("" if parts.is_empty() else " · " + " · ".join(parts))
 
 
 func _on_tool_selected(tool: String) -> void:
@@ -354,6 +382,11 @@ func _on_action(action: String) -> void:
 			hud.show_message(tr("MSG_NEW_MAP"))
 		"grid":
 			map_view.show_grid = not map_view.show_grid
+		"trade":
+			hud.toggle_trade()
+		_:
+			if action.begins_with("trade_"):
+				world.cycle_trade(action.trim_prefix("trade_"))
 		"layer_water", "layer_bread", "layer_services", "layer_troubles":
 			var layer := action.trim_prefix("layer_")
 			overlay.set_layer("" if overlay.layer == layer else layer)
@@ -373,6 +406,7 @@ func _on_action(action: String) -> void:
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
+# --trade        открыть окно «Торговля»
 # --info=<x,y>   напечатать строку сведений о клетке (то, что видно при наведении)
 # --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
@@ -390,6 +424,8 @@ func _run_debug_args() -> void:
 			_on_action("load")
 		elif arg == "--paint-test":
 			await _paint_test()
+		elif arg == "--trade":
+			_on_action("trade")
 		elif arg == "--grid":
 			map_view.show_grid = true
 		elif arg.begins_with("--months="):
@@ -400,8 +436,10 @@ func _run_debug_args() -> void:
 					if world.houses[h]["people"] > 0:
 						levels[world.houses[h]["level"]] += 1
 				var goods := []
-				for good in Balance.GOODS:
+				for good in Balance.STORED:
 					goods.append(world.goods_total(good))
+				if rep["caravan"] != "":
+					print("CARAVAN %d/%d %s" % [world.month, world.year, _caravan_text()])
 				print("MONTH %d/%d treasury=%d people=%d feed=%d wheat=%d flour=%d bread=%d levels=%s goods=%s %s" % [world.month, world.year, world.treasury, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), levels.slice(1), goods, rep])
 			for i in 30:
 				walkers.spawn()
@@ -468,6 +506,7 @@ func _build_town() -> void:
 	var w := World.new()
 	w.setup(80, 24)
 	w.terrain.fill(Terrain.FERTILE)
+	# Пробный город строится даром: казна в нём — как у богатого старого города.
 	_use_world(w)
 	for x in 80:
 		w.place_road(Vector2i(x, 10))
@@ -538,6 +577,28 @@ func _build_town() -> void:
 		w.place_house(Vector2i(x, 14))
 	for x in range(44, 50):
 		w.place_building("well", Vector2i(x, 16))
+	# Часть 3в: квартал материалов и караванный двор на новой улице южнее. Скала —
+	# для каменоломни, лес — для лесоруба. Торговля настроена: излишки продаём,
+	# железо для кузницы покупаем.
+	for y in range(16, 21):
+		w.place_road(Vector2i(39, y))
+	for y in range(16, 20):
+		w.place_road(Vector2i(57, y))
+	for x in range(40, 71):
+		w.place_road(Vector2i(x, 20))
+	for x in range(40, 45):
+		w.terrain[w.index_of(Vector2i(x, 23))] = Terrain.ROCK
+	for x in range(47, 53):
+		w.terrain[w.index_of(Vector2i(x, 23))] = Terrain.FOREST
+	for entry in [
+		["quarry", 40, 21], ["clay_pit", 40, 18], ["woodcutter", 49, 21], ["brickyard", 43, 18], ["smithy", 46, 19],
+		["caravan_yard", 52, 17], ["tax_house", 56, 19], ["quern", 45, 21], ["bakery", 46, 21],
+		["well", 61, 21], ["well", 62, 21], ["field", 64, 21], ["field", 67, 21],
+	]:
+		w.place_building(entry[0], Vector2i(entry[1], entry[2]))
+	for x in range(55, 61):
+		w.place_house(Vector2i(x, 21))
+	w.trade = {"oil": "sell", "wine": "sell", "cloth": "sell", "pottery": "sell", "lentils": "sell", "figs": "sell", "stone": "sell", "brick": "sell", "iron": "buy"}
 	# Заставы: ходоки служб и торговец не уходят в хозяйственный квартал.
 	w.place_roadblock(Vector2i(40, 10))
 	w.place_roadblock(Vector2i(39, 12))
@@ -556,7 +617,7 @@ func _build_demo() -> void:
 			"granary", "quern", "quern", "quern", "bakery", "bakery", "bakery",
 			"market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house",
 			"warehouse", "clay_pit", "pottery", "lentil_field", "fig_orchard", "fig_orchard",
-			"oil_press", "winery", "pasture", "spinnery", "weaver"]:
+			"oil_press", "winery", "pasture", "spinnery", "weaver", "brickyard", "smithy", "caravan_yard"]:
 		_demo_building(type, mid)
 	for d in range(-12, 13, 3):
 		world.place_building("garden", mid + Vector2i(d, 1))

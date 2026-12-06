@@ -161,7 +161,7 @@ func _draw_preview() -> void:
 	if _preview_type == "warehouse":
 		for id in world.buildings:
 			var type: String = world.buildings[id]["type"]
-			if not (World.product_of(type) in Balance.GOODS) and Balance.BUILDINGS[type].get("service", "") != "trader":
+			if not (World.product_of(type) in Balance.STORED) and Balance.BUILDINGS[type].get("service", "") != "trader" and not type in ["caravan_yard", "smithy"]:
 				continue
 			var d := Roads.nearest(dist, Roads.access(world, world.building_cells(id)))
 			if d >= 0 and d <= reach:

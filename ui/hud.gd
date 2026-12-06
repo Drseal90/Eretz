@@ -13,8 +13,10 @@ const TOOLS_1B := ["roadblock", "garden"]
 const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house"]
 ## Хозяйство части 3а — третья строка, без клавиш.
 const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "pottery", "olive_grove", "oil_press", "vineyard", "winery", "pasture", "spinnery", "weaver"]
+## Материалы и торговля части 3в — четвёртая строка, без клавиш.
+const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 const LAYERS := ["water", "bread", "services", "troubles"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 const Balance = preload("res://data/balance.gd")
@@ -30,6 +32,10 @@ var _troubles: Label
 var _info: Label
 var _message: Label
 var _message_left := 0.0
+var _trade_panel: PanelContainer
+## Товар -> [надпись с запасом, кнопка состояния].
+var _trade_rows := {}
+var _trade_last: Label
 
 
 func _ready() -> void:
@@ -82,6 +88,9 @@ func _ready() -> void:
 	var tool_row_3 := HBoxContainer.new()
 	tool_row_3.add_theme_constant_override("separation", 6)
 	rows.add_child(tool_row_3)
+	var tool_row_4 := HBoxContainer.new()
+	tool_row_4.add_theme_constant_override("separation", 6)
+	rows.add_child(tool_row_4)
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 6)
 	rows.add_child(action_row)
@@ -96,6 +105,8 @@ func _ready() -> void:
 		tool_row_2.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_3:
 		tool_row_3.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
+	for tool in TOOLS_4:
+		tool_row_4.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	tool_row_2.add_child(VSeparator.new())
 	var layer_group := ButtonGroup.new()
 	layer_group.allow_unpress = true
@@ -122,6 +133,97 @@ func _ready() -> void:
 		button.pressed.connect(action_requested.emit.bind(entry[0]))
 		action_row.add_child(button)
 
+
+
+	_build_trade_panel()
+
+
+## Окно «Торговля»: по строке на товар — запас на складах, кнопка «не торговать /
+## продавать / покупать» и кто из караванов что берёт и по какой цене.
+func _build_trade_panel() -> void:
+	_trade_panel = PanelContainer.new()
+	add_child(_trade_panel)
+	_trade_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_trade_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_trade_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_trade_panel.visible = false
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.10, 0.10, 0.12, 0.96)
+	back.border_color = Color(0.98, 0.86, 0.50, 0.8)
+	back.set_border_width_all(2)
+	_trade_panel.add_theme_stylebox_override("panel", back)
+	var box := VBoxContainer.new()
+	_trade_panel.add_child(_with_margin(box))
+	var title := Label.new()
+	title.text = "TRADE_TITLE"
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+	var hint := Label.new()
+	hint.text = tr("TRADE_HINT") % [Balance.TRADE_KEEP, Balance.TRADE_BUY_UP_TO, Balance.CARAVAN_DUTY]
+	hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = 900
+	box.add_child(hint)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 18)
+	box.add_child(grid)
+	for good: String in Balance.STORED:
+		var deals := PackedStringArray()
+		for caravan: Dictionary in Balance.CARAVANS:
+			var who := tr("CARAVAN_" + caravan["name"].to_upper() + "_SHORT")
+			if caravan["buys"].has(good):
+				deals.append(tr("TRADE_BUYS") % [who, caravan["buys"][good], Balance.SELL_PRICES[good]])
+			if caravan["sells"].has(good):
+				deals.append(tr("TRADE_SELLS") % [who, caravan["sells"][good], Balance.BUY_PRICES[good]])
+		if deals.is_empty():
+			continue
+		var name_label := Label.new()
+		name_label.text = "GOOD_" + good.to_upper()
+		grid.add_child(name_label)
+		var stock := Label.new()
+		grid.add_child(stock)
+		var button := _button("TRADE_STATE_NONE")
+		button.custom_minimum_size.x = 150
+		button.pressed.connect(action_requested.emit.bind("trade_" + good))
+		grid.add_child(button)
+		var info := Label.new()
+		info.text = " · ".join(deals)
+		info.add_theme_color_override("font_color", Color(0.80, 0.80, 0.72))
+		grid.add_child(info)
+		_trade_rows[good] = [stock, button]
+	_trade_last = Label.new()
+	_trade_last.add_theme_color_override("font_color", Color(0.98, 0.86, 0.50))
+	_trade_last.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_last.custom_minimum_size.x = 900
+	box.add_child(_trade_last)
+	var months := Label.new()
+	var when := PackedStringArray()
+	for caravan: Dictionary in Balance.CARAVANS:
+		when.append(tr("TRADE_WHEN") % [tr("CARAVAN_" + caravan["name"].to_upper()), caravan["months"][0], caravan["months"][1]])
+	months.text = " · ".join(when)
+	months.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+	box.add_child(months)
+
+
+func toggle_trade() -> void:
+	_trade_panel.visible = not _trade_panel.visible
+
+
+func is_trade_open() -> bool:
+	return _trade_panel.visible
+
+
+## Обновляет окно «Торговля»: запасы на складах, выбранное для каждого товара и
+## строку о последнем караване.
+func update_trade(stocks: Dictionary, states: Dictionary, last: String) -> void:
+	for good in _trade_rows:
+		_trade_rows[good][0].text = tr("TRADE_STOCK") % stocks.get(good, 0)
+		var state: String = states.get(good, "")
+		var button: Button = _trade_rows[good][1]
+		button.text = "TRADE_STATE_" + ("NONE" if state == "" else state.to_upper())
+		button.add_theme_color_override("font_color", {"": Color(0.8, 0.8, 0.8), "sell": Color(0.55, 0.95, 0.55), "buy": Color(0.55, 0.80, 1.0)}[state])
+	_trade_last.text = last
 
 
 func _button(text: String) -> Button:

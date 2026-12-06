@@ -147,6 +147,8 @@ const ORCHARDS := {
 const DIGS := {
 	"clay_pit": {"good": "clay", "per_month": 40},
 	"pasture": {"good": "wool", "per_month": 40, "land": "pasture"},
+	"quarry": {"good": "stone", "per_month": 20},
+	"woodcutter": {"good": "wood", "per_month": 20},
 }
 ## Мастерские: берут сырьё у построек вида from не дальше GOODS_REACH по дороге,
 ## единица сырья даёт единицу товара.
@@ -156,6 +158,9 @@ const WORKSHOPS := {
 	"winery": {"from": "vineyard", "good": "wine", "per_month": 40},
 	"spinnery": {"from": "pasture", "good": "yarn", "per_month": 40},
 	"weaver": {"from": "spinnery", "good": "cloth", "per_month": 40},
+	"brickyard": {"from": "clay_pit", "good": "brick", "per_month": 40},
+	# Кузница берёт не у постройки, а привозное железо со склада (takes).
+	"smithy": {"from": "warehouse", "takes": "iron", "good": "tools", "per_month": 20},
 }
 ## Сколько лет старым рощам и виноградникам, которые уже есть на карте.
 const OLD_GROVE_YEARS := 20
@@ -172,7 +177,7 @@ const HOUSE_TAX := {1: 0, 2: 2, 3: 4, 4: 7, 5: 11, 6: 16}
 ## Жалованье работнику в месяц. Казна платит только в постройках из PAID_BUILDINGS;
 ## поля, сады и мастерские — хозяйства самих жителей.
 const WAGE := 3
-const PAID_BUILDINGS := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "warehouse", "tax_house"]
+const PAID_BUILDINGS := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "warehouse", "tax_house", "caravan_yard"]
 ## Стройка не может увести казну в долг глубже этого числа шекелей.
 const DEBT_LIMIT := 500
 ## Пока казна в долгу, переселенцев приходит эта доля от обычного.
@@ -186,7 +191,43 @@ const COSTS := {
 	"warehouse": 100, "lentil_field": 40, "fig_orchard": 50, "clay_pit": 50, "pottery": 60,
 	"olive_grove": 80, "oil_press": 80, "vineyard": 80, "winery": 100, "pasture": 30,
 	"spinnery": 60, "weaver": 80,
+	"quarry": 80, "woodcutter": 50, "brickyard": 60, "smithy": 100, "caravan_yard": 200,
 }
+
+# --- Материалы и торговля (ТЗ C7, C10; часть 3в, числа стартовые, утверждены
+# руководителем 2026-12-06) ---
+## Материалы: лежат на складе вместе с товарами для домов, но домам не нужны.
+const MATERIALS := ["stone", "brick", "wood", "iron", "tools"]
+## Всё, что хранит склад.
+const STORED := ["lentils", "figs", "pottery", "oil", "wine", "cloth", "stone", "brick", "wood", "iron", "tools"]
+## Какая земля должна быть рядом с постройкой (не дальше NEAR_REACH клеток).
+const NEAR := {"quarry": "rock", "woodcutter": "forest"}
+const NEAR_REACH := 2
+## Орудия труда: постройка берёт их со склада не дальше GOODS_REACH и даёт больше.
+## Поля берут TOOLS_PER_HARVEST к жатве, каменоломня — TOOLS_PER_MONTH каждый месяц.
+const TOOLS_BONUS := 0.25
+const TOOLS_PER_HARVEST := 6
+const TOOLS_PER_MONTH := 1
+const TOOLS_MONTHLY_USERS := ["quarry"]
+## Караваны: в какие месяцы приходят, что и сколько покупают и продают за приход.
+const CARAVANS := [
+	{"name": "tyre", "months": [1, 7],
+		"buys": {"oil": 60, "wine": 60, "lentils": 40, "figs": 40},
+		"sells": {"iron": 40, "wood": 40}},
+	{"name": "egypt", "months": [4, 10],
+		"buys": {"oil": 40, "wine": 40, "cloth": 40, "pottery": 40, "stone": 40, "brick": 40, "tools": 20},
+		"sells": {"iron": 20, "cloth": 20}},
+]
+## Сколько шекелей караван платит городу за единицу товара.
+const SELL_PRICES := {"lentils": 1, "figs": 1, "brick": 1, "stone": 2, "pottery": 2, "wood": 2, "oil": 3, "wine": 4, "cloth": 5, "tools": 6}
+## Сколько шекелей город платит каравану за единицу товара.
+const BUY_PRICES := {"wood": 3, "cloth": 8, "iron": 5}
+## Город продаёт только то, что сверх этого запаса на складах у караванного двора.
+const TRADE_KEEP := 100
+## Город покупает, пока на этих складах товара меньше этого числа.
+const TRADE_BUY_UP_TO := 200
+## Пошлина казне за каждый приход каравана.
+const CARAVAN_DUTY := 20
 
 # --- Постройки ---
 ## size — сторона квадрата в клетках, workers — сколько работников нужно,
@@ -205,6 +246,11 @@ const BUILDINGS := {
 	"pasture": {"size": 3, "workers": 1},
 	"spinnery": {"size": 1, "workers": 2},
 	"weaver": {"size": 1, "workers": 2},
+	"quarry": {"size": 2, "workers": 3},
+	"woodcutter": {"size": 1, "workers": 2},
+	"brickyard": {"size": 2, "workers": 2},
+	"smithy": {"size": 1, "workers": 2},
+	"caravan_yard": {"size": 3, "workers": 3},
 	"market": {"size": 2, "workers": 4, "service": "trader"},
 	"altar": {"size": 1, "workers": 2, "service": "priest"},
 	"court": {"size": 2, "workers": 3, "service": "judge"},

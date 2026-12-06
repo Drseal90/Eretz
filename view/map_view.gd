@@ -303,6 +303,30 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			_draw_box(top, 0.66, 20.0, Color(0.56, 0.84, 0.60))
 		"guard_post":
 			_draw_box(top, 0.46, 40.0, Color(0.74, 0.40, 0.36))
+		"quarry":
+			# Каменоломня: уступы серого камня.
+			var cut := _inset(_footprint_diamond(top, size), 0.78)
+			draw_colored_polygon(cut, Color(0.66, 0.64, 0.60))
+			draw_colored_polygon(_inset(cut, 0.62), Color(0.52, 0.50, 0.47))
+			_draw_box(top + Vector2(-14, Iso.HALF_H * 1.1), 0.34, 10.0, Color(0.80, 0.78, 0.74))
+		"woodcutter":
+			_draw_box(top, 0.56, 14.0, Color(0.56, 0.42, 0.28))
+			for dy in [0.0, 5.0, 10.0]:
+				draw_line(mid + Vector2(-16, 8 + dy), mid + Vector2(-2, 14 + dy), Color(0.72, 0.56, 0.36), 3.0)
+		"brickyard":
+			# Кирпичный двор: площадка с рядами кирпича на просушке.
+			_draw_box(top, size * 0.86, 3.0, Color(0.74, 0.62, 0.46))
+			for k in range(-2, 3):
+				draw_line(mid + Vector2(-18 + k * 6, k * 5 - 4), mid + Vector2(10 + k * 6, k * 5 + 10), Color(0.72, 0.42, 0.28), 3.0)
+		"smithy":
+			_draw_box(top, 0.66, 18.0, Color(0.36, 0.34, 0.34))
+			draw_circle(mid + Vector2(0, -6), 4.0, Color(1.0, 0.55, 0.15))
+		"caravan_yard":
+			# Караванный двор: обнесённая стеной площадь с навесами.
+			_draw_box(top, size * 0.94, 6.0, Color(0.80, 0.72, 0.56))
+			_draw_box(top + Vector2(0, 5), size * 0.80, 2.0, Color(0.70, 0.63, 0.50))
+			for offset in [Vector2(-30, 14), Vector2(30, 14), Vector2(0, 30)]:
+				_draw_box(top + offset + Vector2(0, Iso.HALF_H * 0.5), 0.6, 12.0, Color(0.62, 0.36, 0.30))
 		"tax_house":
 			# Дом сборщика: невысокий дом с весами-монетой над входом.
 			_draw_box(top, 0.66, 18.0, Color(0.80, 0.62, 0.34))

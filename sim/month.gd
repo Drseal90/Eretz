@@ -1,7 +1,7 @@
 extends RefCounted
 ## Месячный расчёт (ТЗ C2: месяц — единица учёта). Порядок внутри месяца:
 ## работники -> дождь и водоёмы -> поля, сады и добыча -> гумно, зернотёрка, пекарня,
-## мастерские, склады -> хлеб в дома и еда -> торговцы разносят товары ->
+## мастерские, склады -> караваны -> хлеб в дома и еда -> торговцы разносят товары ->
 ## вода и цистерны -> ходоки с услугами -> уровни домов и уход -> казна (налоги и
 ## жалованье) -> переселенцы -> календарь.
 
@@ -24,6 +24,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"left_downgrade": 0, "plots_no_water": 0, "food_low": 0,
 		"goods_waiting": 0, "markets_no_warehouse": 0,
 		"tax": 0, "wages": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
+		"caravan": "", "sold": 0, "bought": 0, "yards_no_warehouse": 0,
 	}
 	world.transfers = []
 
@@ -47,9 +48,10 @@ static func advance(world: RefCounted) -> Dictionary:
 
 	_assign_workers(world, rep, ids, dist, house_ids, house_access)
 	_rain_and_pools(world, m, ids)
-	_fields(world, rep, m, ids)
-	_orchards_and_digs(world, rep, m, ids)
+	_fields(world, rep, m, ids, dist)
+	_orchards_and_digs(world, rep, m, ids, dist)
 	_carry_and_make(world, rep, ids, dist)
+	_caravans(world, rep, m, ids, dist)
 	_bread(world, rep, ids, dist, house_ids, house_access)
 	_trade(world, rep, ids, dist, walk, house_ids, house_access)
 	_water(world, rep, m, ids, dist, house_ids, house_access)
@@ -156,7 +158,8 @@ static func _rain_and_pools(world: RefCounted, m: int, ids: Array) -> void:
 ## Поле сеют в месяцы сева, жнут раз в год. Урожай зависит от того, какую долю поля
 ## успели засеять; жать выходят все, но если на поле нет ни одного работника,
 ## урожай пропадает на корню. Несобранное до нового сева зерно пропадает.
-static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> void:
+## Поле, которое к жатве взяло со склада орудия труда, даёт на четверть больше.
+static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist: Dictionary) -> void:
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		if not Balance.FIELDS.has(b["type"]):
@@ -170,7 +173,9 @@ static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> v
 			b["sown"] = maxf(b["sown"], staff)
 			b["grown"] = b["sown"]
 		if m == crop_info["harvest"]:
-			var crop := roundi(crop_info["yield"] * world.field_fertility(id) * b["sown"]) if staff > 0.0 else 0
+			b["tooled"] = staff > 0.0 and b["sown"] > 0.0 and _take_tools(world, id, ids, dist, Balance.TOOLS_PER_HARVEST)
+			var bonus: float = 1.0 + Balance.TOOLS_BONUS if b["tooled"] else 1.0
+			var crop := roundi(crop_info["yield"] * world.field_fertility(id) * b["sown"] * bonus) if staff > 0.0 else 0
 			b["stock"] += crop
 			b["sown"] = 0.0
 			if b["type"] == "field":
@@ -180,7 +185,8 @@ static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> v
 ## Сады, рощи и виноградники дают урожай раз в год, когда доросли до своего
 ## возраста (ТЗ C6); урожай — по числу работников в месяц сбора, прошлогодний
 ## несобранный остаток пропадает. Карьер и пастбище дают товар каждый месяц.
-static func _orchards_and_digs(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> void:
+## Каменоломня с орудиями труда даёт на четверть больше.
+static func _orchards_and_digs(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist: Dictionary) -> void:
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		var type: String = b["type"]
@@ -194,6 +200,10 @@ static func _orchards_and_digs(world: RefCounted, rep: Dictionary, m: int, ids: 
 			var share := 1.0
 			if info.has("land"):
 				share = world.land_share(id, Terrain.PASTURE)
+			if type in Balance.TOOLS_MONTHLY_USERS:
+				b["tooled"] = b["workers"] > 0 and b["stock"] < World.stock_cap(type) and _take_tools(world, id, ids, dist, Balance.TOOLS_PER_MONTH)
+				if b["tooled"]:
+					share *= 1.0 + Balance.TOOLS_BONUS
 			var made := floori(info["per_month"] * world.staffing(id) * share)
 			b["stock"] = mini(World.stock_cap(type), b["stock"] + made)
 
@@ -213,8 +223,126 @@ static func _carry_and_make(world: RefCounted, rep: Dictionary, ids: Array, dist
 	_make(world, "quern", "granary", Balance.QUERN_PER_MONTH, ids, dist)
 	_make(world, "bakery", "quern", Balance.BAKERY_PER_MONTH, ids, dist)
 	for type: String in Balance.WORKSHOPS:
-		_make(world, type, Balance.WORKSHOPS[type]["from"], Balance.WORKSHOPS[type]["per_month"], ids, dist)
+		if Balance.WORKSHOPS[type].has("takes"):
+			_make_from_store(world, type, ids, dist)
+		else:
+			_make(world, type, Balance.WORKSHOPS[type]["from"], Balance.WORKSHOPS[type]["per_month"], ids, dist)
 	_stockpile(world, rep, ids, dist)
+
+
+## Склады не дальше GOODS_REACH по дороге от постройки id, от ближних к дальним.
+static func _stores_near(world: RefCounted, id: int, ids: Array, dist: Dictionary) -> Array:
+	return _buildings_near(world, id, ids, dist, func(src): return src["type"] == "warehouse")
+
+
+## Сколько товара лежит на этих складах.
+static func _on_shelves(world: RefCounted, stores: Array, good: String) -> int:
+	var n := 0
+	for store: int in stores:
+		n += world.buildings[store]["goods"].get(good, 0)
+	return n
+
+
+## Забирает со складов до amount единиц товара, ближние склады сначала. Возвращает, сколько взято.
+static func _take_from_stores(world: RefCounted, stores: Array, good: String, amount: int) -> int:
+	var taken := 0
+	for store: int in stores:
+		var shelf: Dictionary = world.buildings[store]["goods"]
+		var take: int = mini(amount - taken, shelf.get(good, 0))
+		if take > 0:
+			shelf[good] -= take
+			taken += take
+	return taken
+
+
+## Кладёт на склады до amount единиц товара, пока есть место. Возвращает, сколько легло.
+static func _put_to_stores(world: RefCounted, stores: Array, good: String, amount: int) -> int:
+	var put := 0
+	for store: int in stores:
+		var shelf: Dictionary = world.buildings[store]["goods"]
+		var add: int = mini(amount - put, Balance.WAREHOUSE_PER_GOOD - shelf.get(good, 0))
+		if add > 0:
+			shelf[good] = shelf.get(good, 0) + add
+			put += add
+	return put
+
+
+## Постройка берёт count орудий труда со складов рядом: все или ни одного.
+static func _take_tools(world: RefCounted, id: int, ids: Array, dist: Dictionary, count: int) -> bool:
+	var stores := _stores_near(world, id, ids, dist)
+	if _on_shelves(world, stores, "tools") < count:
+		return false
+	_take_from_stores(world, stores, "tools", count)
+	return true
+
+
+## Мастерская, которая работает на привозном сырье со склада (кузница: железо -> орудия).
+static func _make_from_store(world: RefCounted, type: String, ids: Array, dist: Dictionary) -> void:
+	var info: Dictionary = Balance.WORKSHOPS[type]
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] != type:
+			continue
+		var can: int = mini(floori(info["per_month"] * world.staffing(id)), World.stock_cap(type) - b["stock"])
+		var stores := _stores_near(world, id, ids, dist)
+		var made := _take_from_stores(world, stores, info["takes"], can)
+		b["stock"] += made
+		if made > 0:
+			world.transfers.append([stores[0], id])
+
+
+## Караван (ТЗ C10) приходит в свои месяцы в город, где есть караванный двор с
+## работниками, и торгует со складами не дальше GOODS_REACH от двора. Покупает у
+## города товары, отмеченные «продавать», — только сверх запаса TRADE_KEEP и не
+## больше своей квоты; продаёт городу отмеченные «покупать» — пока на складах
+## меньше TRADE_BUY_UP_TO, есть место и деньги в казне. Казна получает пошлину.
+static func _caravans(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist: Dictionary) -> void:
+	var stores := []
+	var open := false
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] != "caravan_yard":
+			continue
+		var near := _stores_near(world, id, ids, dist)
+		if near.is_empty():
+			rep["yards_no_warehouse"] += 1
+		if b["workers"] == 0:
+			continue
+		open = true
+		for store: int in near:
+			if not store in stores:
+				stores.append(store)
+	if not open:
+		return
+	for caravan: Dictionary in Balance.CARAVANS:
+		if not m in caravan["months"]:
+			continue
+		var deal := {"name": caravan["name"], "sold": {}, "bought": {}, "income": 0, "spend": 0, "duty": Balance.CARAVAN_DUTY}
+		for good: String in caravan["buys"]:
+			if world.trade.get(good, "") != "sell":
+				continue
+			var spare: int = _on_shelves(world, stores, good) - Balance.TRADE_KEEP
+			var count := _take_from_stores(world, stores, good, clampi(spare, 0, caravan["buys"][good]))
+			if count > 0:
+				deal["sold"][good] = count
+				deal["income"] += count * Balance.SELL_PRICES[good]
+		for good: String in caravan["sells"]:
+			if world.trade.get(good, "") != "buy":
+				continue
+			var price: int = Balance.BUY_PRICES[good]
+			var money: int = world.treasury + deal["income"] + deal["duty"] - deal["spend"]
+			var want: int = mini(caravan["sells"][good], Balance.TRADE_BUY_UP_TO - _on_shelves(world, stores, good))
+			var count := _put_to_stores(world, stores, good, clampi(want, 0, maxi(0, money) / price))
+			if count > 0:
+				deal["bought"][good] = count
+				deal["spend"] += count * price
+		rep["caravan"] = caravan["name"]
+		rep["sold"] += deal["income"] + deal["duty"]
+		rep["bought"] += deal["spend"]
+		world.treasury += deal["income"] + deal["duty"] - deal["spend"]
+		world.books["sold"] += deal["income"] + deal["duty"]
+		world.books["bought"] += deal["spend"]
+		world.caravan_log = deal
 
 
 ## Носильщики склада забирают готовые товары у построек не дальше GOODS_REACH
@@ -226,7 +354,7 @@ static func _stockpile(world: RefCounted, rep: Dictionary, ids: Array, dist: Dic
 		var b: Dictionary = world.buildings[id]
 		if b["type"] != "warehouse" or b["workers"] == 0:
 			continue
-		for other: int in _buildings_near(world, id, ids, dist, func(src): return World.product_of(src["type"]) in Balance.GOODS):
+		for other: int in _buildings_near(world, id, ids, dist, func(src): return World.product_of(src["type"]) in Balance.STORED):
 			reached[other] = true
 			var src: Dictionary = world.buildings[other]
 			var good := World.product_of(src["type"])
@@ -237,7 +365,7 @@ static func _stockpile(world: RefCounted, rep: Dictionary, ids: Array, dist: Dic
 				world.transfers.append([other, id])
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
-		if b["stock"] > 0 and World.product_of(b["type"]) in Balance.GOODS and not reached.has(id):
+		if b["stock"] > 0 and World.product_of(b["type"]) in Balance.STORED and not reached.has(id):
 			rep["goods_waiting"] += 1
 
 
@@ -699,7 +827,7 @@ static func troubles(world: RefCounted) -> Array:
 		["left_hunger", "TROUBLE_LEFT_HUNGER"], ["idle_buildings", "TROUBLE_NO_WORKERS"],
 		["fields_waiting", "TROUBLE_FIELD_WAITING"], ["lost_harvest", "TROUBLE_LOST_HARVEST"],
 		["goods_waiting", "TROUBLE_GOODS_WAITING"], ["markets_no_warehouse", "TROUBLE_MARKET_NO_WAREHOUSE"],
-		["houses_untaxed", "TROUBLE_UNTAXED"],
+		["houses_untaxed", "TROUBLE_UNTAXED"], ["yards_no_warehouse", "TROUBLE_YARD_NO_WAREHOUSE"],
 	]:
 		if rep.get(entry[0], 0) > 0:
 			list.append([entry[1], rep[entry[0]]])
