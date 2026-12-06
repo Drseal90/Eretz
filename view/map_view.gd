@@ -14,8 +14,10 @@ const CLIFF_LEFT := Color(0.50, 0.44, 0.36)
 const CLIFF_RIGHT := Color(0.40, 0.35, 0.29)
 const GRID_COLOR := Color(0, 0, 0, 0.16)
 const SELECTED_COLOR := Color(1.0, 0.85, 0.35)
-## Ширина картинки дома на карте, в точках (клетка — 64).
-const HOUSE_ART_WIDTH := 72.0
+## Ширина картинки дома на карте на одну клетку участка, в точках (клетка — 64).
+const HOUSE_ART_WIDTH := 68.0
+## Дом под указателем чуть светлее.
+const HOVER_TINT := Color(1.15, 1.12, 1.05)
 
 var world: RefCounted
 ## Подписи построек, собранные за одну перерисовку: [точка, текст].
@@ -23,10 +25,28 @@ var _labels := []
 ## Дом под указателем и дом, открытый в окне: оба рисуются открытыми.
 var _hover_house := Iso.NO_CELL
 var _selected_house := Iso.NO_CELL
+## Выставка домов: клетка -> [вид дома, дальний угол участка]. Только для просмотра.
+var showcase := {}
 var show_grid := false:
 	set(value):
 		show_grid = value
 		queue_redraw()
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+
+## Поставить дома выставки: вид дома -> дальний угол участка.
+func set_showcase(houses: Dictionary) -> void:
+	showcase.clear()
+	for kind in houses:
+		var origin: Vector2i = houses[kind]
+		var size: int = HouseInfo.CATALOG[kind]["size"]
+		for dy in size:
+			for dx in size:
+				showcase[origin + Vector2i(dx, dy)] = [kind, origin]
+	queue_redraw()
 
 
 func set_world(new_world: RefCounted) -> void:
@@ -97,9 +117,12 @@ func _draw_cell(c: Vector2i) -> void:
 		else:
 			if c == _selected_house:
 				draw_polyline(PackedVector2Array([top, right, bottom, left, top]), SELECTED_COLOR, 2.0)
-			_draw_house(HouseInfo.kind(hs["level"]), center, bottom, c == _hover_house or c == _selected_house)
+			_draw_house(HouseInfo.kind(hs["level"]), center, bottom, 1, c == _hover_house or c == _selected_house)
 		if hs["people"] > 0 and (hs["thirst"] > 0 or hs["hunger"] > 0):
 			_draw_alarm(center + Vector2(0, -34), hs["thirst"] > 0, hs["hunger"] > 0)
+		return
+	if showcase.has(c):
+		_draw_showcase_cell(c, diamond)
 		return
 	var id: int = world.building_at(c)
 	if id != 0:
@@ -146,17 +169,30 @@ func _draw_tree(base: Vector2, scale_factor: float) -> void:
 	]), Color(0.22, 0.38, 0.20))
 
 
+## Клетка дома с выставки: утоптанная земля, а на ближней клетке — сам дом.
+func _draw_showcase_cell(c: Vector2i, diamond: PackedVector2Array) -> void:
+	var kind: String = showcase[c][0]
+	var origin: Vector2i = showcase[c][1]
+	var size: int = HouseInfo.CATALOG[kind]["size"]
+	draw_colored_polygon(diamond, Color(0.74, 0.66, 0.50))
+	if c != origin + Vector2i(size - 1, size - 1):
+		return
+	var lv: int = world.level_at(origin)
+	var top := Iso.cell_top(origin, lv)
+	var open := origin == _hover_house or origin == _selected_house
+	if origin == _selected_house:
+		draw_polyline(_footprint_diamond(top, size) + PackedVector2Array([top]), SELECTED_COLOR, 2.0)
+	var bottom := top + Vector2(0, Iso.HALF_H * 2 * size)
+	_draw_house(kind, top + Vector2(0, Iso.HALF_H * size), bottom, size, open)
+	_labels.append([bottom + Vector2(0, 14), tr("HOUSE_" + kind.to_upper())])
+
+
 ## Дом закрытый или открытый: картинка из assets/houses/, а пока её нет — заглушка.
-func _draw_house(kind: String, center: Vector2, bottom: Vector2, open: bool) -> void:
+## Если есть только одна картинка дома, она показывается всегда, под указателем — светлее.
+func _draw_house(kind: String, center: Vector2, bottom: Vector2, size: int, open: bool) -> void:
 	var tex := HouseArt.texture(kind, open)
-	if tex == null and open:
-		tex = HouseArt.texture(kind, false)
-		if tex != null:
-			# Есть только закрытая картинка: открытый дом показываем светлее.
-			_draw_house_texture(tex, bottom, Color(1.25, 1.2, 1.1))
-			return
 	if tex != null:
-		_draw_house_texture(tex, bottom, Color.WHITE)
+		_draw_house_texture(tex, bottom, size, HOVER_TINT if open else Color.WHITE)
 		return
 	if kind == "hut":
 		if open:
@@ -169,10 +205,10 @@ func _draw_house(kind: String, center: Vector2, bottom: Vector2, open: bool) -> 
 		_draw_tent(center)
 
 
-## Картинка дома: по ширине клетки, низом к нижнему углу клетки.
-func _draw_house_texture(tex: Texture2D, bottom: Vector2, modulate_color: Color) -> void:
-	var size := tex.get_size() * (HOUSE_ART_WIDTH / tex.get_size().x)
-	draw_texture_rect(tex, Rect2(bottom - Vector2(size.x * 0.5, size.y), size), false, modulate_color)
+## Картинка дома: по ширине участка, низом к нижнему углу участка.
+func _draw_house_texture(tex: Texture2D, bottom: Vector2, cells: int, modulate_color: Color) -> void:
+	var size := tex.get_size() * (HOUSE_ART_WIDTH * cells / tex.get_size().x)
+	draw_texture_rect(tex, Rect2(bottom - Vector2(size.x * 0.5, size.y - 4.0 * cells), size), false, modulate_color)
 
 
 ## Шатёр — жильё первого уровня.

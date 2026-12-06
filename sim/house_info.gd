@@ -5,12 +5,41 @@ extends RefCounted
 const World = preload("res://sim/world.gd")
 const Balance = preload("res://data/balance.gd")
 
-## Виды домов по уровню (ТЗ C3). На этапе 1 их два: шатёр и хижина.
-const KINDS := {1: "tent", 2: "hut"}
+## Вид дома по уровню (ТЗ C3). На этапе 1 растут только шатёр и хижина,
+## остальные уровни появятся на этапе 2.
+const KINDS := {1: "tent", 2: "hut", 3: "two_room", 4: "four_room", 5: "two_storey", 6: "noble"}
+
+## Все девять домов по картинкам руководителя: уровень дома (0 — не жильё по уровням),
+## сторона участка в клетках, жильцов, с какого этапа дом появится в игре.
+const CATALOG := {
+	"tent": {"level": 1, "size": 1, "people": 4, "stage": 1},
+	"hut": {"level": 2, "size": 1, "people": 6, "stage": 1},
+	"two_room": {"level": 3, "size": 1, "people": 8, "stage": 2},
+	"three_room": {"level": 3, "size": 2, "people": 8, "stage": 2},
+	"four_room": {"level": 4, "size": 2, "people": 10, "stage": 2},
+	"two_storey": {"level": 5, "size": 2, "people": 12, "stage": 2},
+	"noble": {"level": 6, "size": 3, "people": 14, "stage": 2},
+	"artisan": {"level": 0, "size": 1, "people": 6, "stage": 3},
+	"palace": {"level": 0, "size": 4, "people": 0, "stage": 8},
+}
+## Порядок домов на выставке.
+const ORDER := ["tent", "hut", "two_room", "three_room", "four_room", "two_storey", "artisan", "noble", "palace"]
 
 
 static func kind(level: int) -> String:
 	return KINDS.get(level, "tent")
+
+
+## Сведения о доме с выставки: какой это дом и когда он появится в игре.
+static func describe_kind(k: String) -> Dictionary:
+	var entry: Dictionary = CATALOG[k]
+	return {
+		"kind": k,
+		"showcase": true,
+		"level": entry["level"],
+		"capacity": entry["people"],
+		"stage": entry["stage"],
+	}
 
 
 ## Можно ли открыть дом: на участке живут люди. Пустой участок — ещё не дом.
@@ -38,6 +67,7 @@ static func describe(world: RefCounted, c: Vector2i) -> Dictionary:
 		next = "HOUSE_NEXT_TENT"
 	return {
 		"kind": kind(hs["level"]),
+		"showcase": false,
 		"level": hs["level"],
 		"people": people,
 		"capacity": World.house_capacity(hs["level"]),

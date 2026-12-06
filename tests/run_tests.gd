@@ -42,6 +42,7 @@ func _init() -> void:
 	_test_troubles()
 	_test_town_grows_or_starves()
 	_test_house_info()
+	_test_house_catalog()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -865,3 +866,19 @@ func _test_house_info() -> void:
 
 	w.demolish(c)
 	_check(not HouseInfo.can_open(w, c), "снесённый дом открыть нельзя")
+
+
+## Девять домов по картинкам: у каждого есть описание, картинка и место в плане.
+func _test_house_catalog() -> void:
+	_check(HouseInfo.ORDER.size() == 9 and HouseInfo.CATALOG.size() == 9, "в каталоге девять домов")
+	for level in HouseInfo.KINDS:
+		var k: String = HouseInfo.KINDS[level]
+		_check(HouseInfo.CATALOG.has(k) and HouseInfo.CATALOG[k]["level"] == level, "дом %d-го уровня (%s) есть в каталоге с тем же уровнем" % [level, k])
+	for level in Balance.HOUSE_CAPACITY:
+		var k: String = HouseInfo.kind(level)
+		_check(HouseInfo.CATALOG[k]["people"] == Balance.HOUSE_CAPACITY[level], "жильцов в каталоге (%s) столько же, сколько в балансе" % k)
+	for k in HouseInfo.ORDER:
+		var info := HouseInfo.describe_kind(k)
+		_check(info["showcase"] and info["kind"] == k, "дом выставки %s описан" % k)
+		var has_picture := FileAccess.file_exists("res://assets/houses/%s_closed.png" % k) or FileAccess.file_exists("res://assets/houses/%s_open.png" % k)
+		_check(has_picture, "у дома %s есть картинка" % k)

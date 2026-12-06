@@ -7,7 +7,7 @@ signal action_requested(action: String)
 
 ## Порядок совпадает с клавишами 1–9.
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["showcase", "BTN_SHOWCASE"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 
