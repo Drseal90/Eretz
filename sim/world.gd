@@ -411,17 +411,20 @@ func place_old(type: String, origin: Vector2i) -> String:
 	return refusal
 
 
-## Плодородие поля от 0.5 до 1: клетки пашни дают полный урожай, прочие — часть.
+## Плодородие поля от 0.5 до 1: клетки зелёной земли дают полный урожай, прочие — часть.
 func field_fertility(id: int) -> float:
 	return land_share(id, Terrain.FERTILE)
 
 
 ## Доля от 0.5 до 1: клетки нужной земли считаются целиком, прочие — частью.
+## Зелёная земля одна и для полей, и для выпаса (решение руководителя 2026-12-06).
 func land_share(id: int, land: int) -> float:
 	var cells := building_cells(id)
 	var sum := 0.0
 	for c in cells:
-		sum += 1.0 if terrain_at(c) == land else Balance.POOR_SOIL_SHARE
+		var t := terrain_at(c)
+		var fits: bool = Terrain.is_green(t) if Terrain.is_green(land) else t == land
+		sum += 1.0 if fits else Balance.POOR_SOIL_SHARE
 	return sum / cells.size()
 
 

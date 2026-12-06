@@ -80,6 +80,7 @@ func _init() -> void:
 	_test_giva_map()
 	_test_art()
 	_test_relief()
+	_test_two_grounds()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2657,7 +2658,7 @@ func _test_map_check() -> void:
 	w = _check_world()
 	for i in w.terrain.size():
 		if i / 80 >= 20 and w.terrain[i] == Terrain.FERTILE and i / 80 != 40:
-			w.terrain[i] = Terrain.SCRUB
+			w.terrain[i] = Terrain.ROCK
 	_check(_has_problem(MapCheck.check(w), MapCheck.BUILDABLE), "мало места под застройку — замечание")
 	w = _check_world()
 	w.terrain[w.index_of(Vector2i(10, 10))] = Terrain.FERTILE
@@ -2874,3 +2875,106 @@ func _test_relief() -> void:
 	_check(view.rebuilt_rows == 0, "сетка земли: без изменений ничего не пересобирается")
 	view.free()
 	fresh.free()
+
+
+# ========= Два вида земли, скалы и «зелёная земля» (решение руководителя 2026-12-06) =========
+
+func _test_two_grounds() -> void:
+	var MapView = load("res://view/map_view.gd")
+	# Кустарника больше нет: старый тип ведёт себя как равнина.
+	_check(Terrain.can_build(Terrain.SCRUB) and Terrain.can_road(Terrain.SCRUB) and Terrain.name_key(Terrain.SCRUB) == Terrain.name_key(Terrain.PLAIN), "кустарник убран: на старых картах он считается равниной — строить и вести дорогу можно")
+	_check(Terrain.is_green(Terrain.FERTILE) and Terrain.is_green(Terrain.PASTURE) and not Terrain.is_green(Terrain.PLAIN) and Terrain.name_key(Terrain.PASTURE) == Terrain.name_key(Terrain.FERTILE), "зелёная земля одна: прежнее пастбище — та же плодородная земля")
+	_check(Terrain.RETIRED == [Terrain.PASTURE, Terrain.SCRUB], "в редакторе карт нет кистей пастбища и кустарника")
+
+	# На зелёной земле — и полный урожай поля, и полный выпас; на жёлтой — часть.
+	var w := _flat_world(20)
+	for i in w.terrain.size():
+		w.terrain[i] = Terrain.FERTILE if i % 20 < 10 else Terrain.PLAIN
+	w.place_building("pasture", Vector2i(1, 1))
+	w.place_building("pasture", Vector2i(12, 1))
+	w.place_building("field", Vector2i(1, 8))
+	w.place_building("field", Vector2i(12, 8))
+	var green_pasture: int = w.building_at(Vector2i(1, 1))
+	var dry_pasture: int = w.building_at(Vector2i(12, 1))
+	var green_field: int = w.building_at(Vector2i(1, 8))
+	var dry_field: int = w.building_at(Vector2i(12, 8))
+	_check(green_pasture != 0 and dry_pasture != 0 and green_field != 0 and dry_field != 0, "пастбище и поле ставятся и на зелёной, и на жёлтой земле")
+	if green_pasture != 0 and dry_pasture != 0 and green_field != 0 and dry_field != 0:
+		_check(w.land_share(green_pasture, Terrain.PASTURE) == 1.0 and w.land_share(dry_pasture, Terrain.PASTURE) == Balance.POOR_SOIL_SHARE, "выпас: на зелёной земле полный, на жёлтой — часть")
+		_check(w.field_fertility(green_field) == 1.0 and w.field_fertility(dry_field) == Balance.POOR_SOIL_SHARE, "поле: на зелёной земле полный урожай, на жёлтой — часть")
+		for cell in w.building_cells(green_field):
+			w.terrain[w.index_of(cell)] = Terrain.PASTURE
+		_check(w.field_fertility(green_field) == 1.0, "поле на прежнем «пастбище» (старая карта) — тоже полный урожай")
+
+	# Рисунок → карта с настройкой two_grounds: остаются трава, земля, скала и лес.
+	var plan := Image.create(40, 40, false, Image.FORMAT_RGB8)
+	plan.fill(MapFile.color_of(Terrain.PASTURE))
+	plan.fill_rect(Rect2i(0, 0, 12, 12), MapFile.color_of(Terrain.SCRUB))
+	plan.fill_rect(Rect2i(12, 16, 12, 12), MapFile.color_of(Terrain.ROCK))
+	plan.fill_rect(Rect2i(28, 0, 8, 40), MapFile.color_of(Terrain.SAND))
+	plan.fill_rect(Rect2i(0, 28, 12, 12), MapFile.color_of(Terrain.FOREST))
+	var heights := Image.create(40, 40, false, Image.FORMAT_RGB8)
+	heights.fill(MapFile.gray_of(1))
+	var as_drawn: RefCounted = MapDraw.convert(plan, heights, 10)
+	var simple: RefCounted = MapDraw.convert(plan, heights, 10, {"two_grounds": true})
+	_check(as_drawn != null and as_drawn.terrain_at(Vector2i(5, 1)) == Terrain.PASTURE and as_drawn.terrain_at(Vector2i(1, 1)) == Terrain.SCRUB, "без настройки рисунок читается как нарисован")
+	_check(simple != null and simple.terrain_at(Vector2i(5, 1)) == Terrain.FERTILE and simple.terrain_at(Vector2i(1, 1)) == Terrain.PLAIN and simple.terrain_at(Vector2i(8, 5)) == Terrain.PLAIN, "two_grounds: пастбище стало плодородной землёй, кустарник и песок — равниной")
+	_check(simple != null and simple.terrain_at(Vector2i(4, 5)) == Terrain.ROCK and simple.terrain_at(Vector2i(1, 8)) == Terrain.FOREST, "two_grounds: скала и лес остались")
+
+	# Гива: только трава, земля, скала и лес.
+	var giva: RefCounted = MapFile.load_map("res://missions/giva")
+	var kinds := {}
+	if giva != null:
+		for t in giva.terrain:
+			kinds[t] = true
+	var giva_kinds := kinds.keys()
+	giva_kinds.sort()
+	_check(giva_kinds == [Terrain.PLAIN, Terrain.FERTILE, Terrain.ROCK, Terrain.FOREST], "Гива: на карте только земля, трава, скала и лес — %s" % [giva_kinds])
+
+	# Картинка: текстур земли две; скалы есть всех размеров; кустов нет.
+	var files := {}
+	for kind in MapView.GROUND_FILES:
+		if kind != MapView.ROAD_KIND and kind != Terrain.WATER and kind != Terrain.SEA:
+			files[MapView.GROUND_FILES[kind]] = true
+	var ground_files := files.keys()
+	ground_files.sort()
+	_check(ground_files == ["earth", "grass"], "земля рисуется двумя текстурами — травой и землёй: %s" % [ground_files])
+	var art_ok: bool = not ("bush" in MapView.OBJECT_FILES) and not FileAccess.file_exists(MapView.ART_OBJECTS + "bush_0.png")
+	for file in MapView.CRAG_FILES:
+		for i in MapView.OBJECT_VARIANTS:
+			if not FileAccess.file_exists("%s%s_%d.png" % [MapView.ART_OBJECTS, file, i]):
+				art_ok = false
+	_check(art_ok, "картинки скал на месте, картинок кустов нет")
+
+	# Скалы на каменных клетках: каждая клетка — ровно в одном участке, участок — весь из камня.
+	if giva != null:
+		var view = MapView.new()
+		view._ready()
+		view.world = giva
+		view.relief.update(giva)
+		view._plan_crags()
+		var cover := PackedInt32Array()
+		cover.resize(giva.terrain.size())
+		var only_rock := true
+		var big := 0
+		for near in view._crags:
+			var crag: Array = view._crags[near]
+			var size: int = crag[0]
+			var origin: Vector2i = crag[2]
+			if size > 1:
+				big += 1
+			if giva.index_of(origin + Vector2i(size - 1, size - 1)) != near:
+				only_rock = false
+			for dy in size:
+				for dx in size:
+					var i: int = giva.index_of(origin + Vector2i(dx, dy))
+					cover[i] += 1
+					if giva.terrain[i] != Terrain.ROCK:
+						only_rock = false
+		var once := true
+		for i in giva.terrain.size():
+			if cover[i] != (1 if giva.terrain[i] == Terrain.ROCK else 0):
+				once = false
+		_check(only_rock and once, "скалы: каждая каменная клетка Гивы занята ровно одной скалой, скалы стоят только на камне")
+		_check(big > 20, "скалы: на широком камне стоят крупные массивы (2×2 и 3×3) — хребет (%d шт.)" % big)
+		view.free()

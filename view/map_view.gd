@@ -20,31 +20,43 @@ const GRID_COLOR := Color(0, 0, 0, 0.16)
 const ART_GROUND := "res://assets/terrain/"
 const ART_OBJECTS := "res://assets/objects/"
 const ROAD_KIND := Terrain.COUNT
-## Плодородная земля — сочная трава (та же текстура, что у пастбища, но зеленее);
-## пашня появляется только там, где игрок разбил поле. Под лесом — тёмная трава.
+## Текстур земли две (решение руководителя 2026-12-06): зелёная трава — плодородная
+## земля, где ставят фермы и пасут скот, — и желтоватая земля. Остальные покровы
+## рисуются одной из них с оттенком: под лесом трава темнее, под скалами земля серее.
+## Пашня появляется только там, где игрок разбил поле.
 const GROUND_FILES := {
-	Terrain.PLAIN: "plain", Terrain.FERTILE: "pasture", Terrain.PASTURE: "pasture",
-	Terrain.ROCK: "rock", Terrain.FOREST: "pasture", Terrain.SCRUB: "scrub",
-	Terrain.SAND: "sand", Terrain.WATER: "water", Terrain.WADI: "wadi",
-	Terrain.SPRING: "plain", Terrain.SEA: "water", ROAD_KIND: "road",
+	Terrain.PLAIN: "earth", Terrain.FERTILE: "grass", Terrain.PASTURE: "grass",
+	Terrain.ROCK: "earth", Terrain.FOREST: "grass", Terrain.SCRUB: "earth",
+	Terrain.SAND: "earth", Terrain.WATER: "water", Terrain.WADI: "earth",
+	Terrain.SPRING: "earth", Terrain.SEA: "water", ROAD_KIND: "road",
 }
 const SEA_TINT := Color(0.62, 0.72, 1.0)
+const GRASS_TINT := Color(0.72, 0.88, 0.60)
 const KIND_TINT := {
-	Terrain.FERTILE: Color(0.72, 0.88, 0.60), Terrain.FOREST: Color(0.50, 0.60, 0.40), Terrain.SEA: SEA_TINT,
+	Terrain.FERTILE: GRASS_TINT, Terrain.PASTURE: GRASS_TINT, Terrain.FOREST: Color(0.50, 0.60, 0.40),
+	Terrain.ROCK: Color(0.90, 0.86, 0.80), Terrain.SAND: Color(1.0, 0.98, 0.90), Terrain.WADI: Color(0.96, 0.94, 0.90),
+	Terrain.SEA: SEA_TINT,
 }
 ## Кто на кого «наползает» на границе покровов: больший номер ложится поверх меньшего.
 ## Узкое (русло, вода) — наверху, иначе соседи его закроют.
 const BLEND_RANK := {
-	Terrain.PLAIN: 0, Terrain.SPRING: 0, Terrain.FERTILE: 1, Terrain.PASTURE: 2,
-	Terrain.SCRUB: 3, Terrain.FOREST: 4, Terrain.SAND: 5, Terrain.ROCK: 6,
-	Terrain.WADI: 7, Terrain.WATER: 8, Terrain.SEA: 8,
+	Terrain.PLAIN: 0, Terrain.SPRING: 0, Terrain.SCRUB: 0, Terrain.ROCK: 1,
+	Terrain.FERTILE: 2, Terrain.PASTURE: 2, Terrain.FOREST: 3, Terrain.SAND: 4,
+	Terrain.WADI: 5, Terrain.WATER: 6, Terrain.SEA: 6,
 }
 ## Порядок, в котором кромки кладутся на землю: от нижних к верхним.
 const BLEND_ORDER := [
-	Terrain.FERTILE, Terrain.PASTURE, Terrain.SCRUB, Terrain.FOREST, Terrain.SAND,
-	Terrain.ROCK, Terrain.WADI, Terrain.WATER, Terrain.SEA,
+	Terrain.ROCK, Terrain.FERTILE, Terrain.PASTURE, Terrain.FOREST, Terrain.SAND,
+	Terrain.WADI, Terrain.WATER, Terrain.SEA,
 ]
-const OBJECT_FILES := ["oak", "olive", "bush", "boulder", "spring"]
+const OBJECT_FILES := ["oak", "olive", "boulder", "spring"]
+## Скалы, снятые с модели Blender (tools/blender/models/crag.py): массивы на 3×3 и
+## 2×2 клетки, одиночные скалы и низкие уступы для крутых склонов.
+const CRAG_FILES := ["crag3", "crag2", "crag1", "ledge"]
+## Скала рисуется чуть крупнее своего участка, чтобы соседние срастались в хребет.
+const CRAG_SCALE := 1.15
+## С какого перепада высот на клетке (в уровнях) на склоне стоят скальные уступы.
+const LEDGE_FROM := 0.80
 const OBJECT_VARIANTS := 4
 ## Породы деревьев для леса: берутся те, чьи картинки есть. Число — ширина кроны
 ## относительно дуба.
@@ -57,7 +69,7 @@ const TEX_CELLS := 8.0
 const BLEND_MID := 0.30
 ## Скала на склоне: с какой крутизны (уровней на клетку) начинает проступать и на
 ## каком отрезке набирает полную силу.
-const STEEP_FROM := 0.30
+const STEEP_FROM := 0.36
 const STEEP_SPAN := 0.35
 ## Свет слева-сверху: склон к свету светлее, от света — темнее.
 const LIGHT_DIR := Vector2(1.0, -0.35)
@@ -134,6 +146,9 @@ var _old_roads := PackedByteArray()
 var _old_width := 0
 ## Сколько рядов пересобрано при последней сверке (для проверок).
 var rebuilt_rows := 0
+## Скалы на каменных клетках: номер ближней к зрителю клетки участка ->
+## [сторона участка, номер картинки, дальний угол участка].
+var _crags := {}
 var _disc_order := []
 var show_grid := false:
 	set(value):
@@ -168,7 +183,7 @@ func _ready() -> void:
 		if loaded[file] != null:
 			_ground[kind] = loaded[file]
 	_cliff = _load_art(ART_GROUND + "cliff.png")
-	for file in OBJECT_FILES:
+	for file in OBJECT_FILES + CRAG_FILES:
 		var list := []
 		for i in OBJECT_VARIANTS:
 			var tex := _load_art("%s%s_%d.png" % [ART_OBJECTS, file, i])
@@ -259,6 +274,7 @@ func _sync_ground() -> void:
 	if key == _rows_key and _rows.size() == rows:
 		return
 	_rows_key = key
+	_plan_crags()
 	var todo := {}
 	if _rows.size() != rows or _old_width != w or _old_terrain.size() != w * h:
 		_rows.resize(rows)
@@ -529,21 +545,77 @@ func _cell_quad(c: Vector2i) -> PackedVector2Array:
 	return pts
 
 
-## Всё, что стоит на клетке: камни на крутом склоне и сама клетка.
+## Делит каменные клетки карты на участки скал: где помещается — массив 3×3 или
+## 2×2, иначе одиночная скала. Каждая каменная клетка попадает ровно в один участок.
+func _plan_crags() -> void:
+	_crags.clear()
+	var w: int = world.width
+	var h: int = world.height
+	var taken := PackedByteArray()
+	taken.resize(w * h)
+	for y in h:
+		for x in w:
+			if world.terrain[y * w + x] != Terrain.ROCK or taken[y * w + x] != 0:
+				continue
+			var roll := _cell_hash(Vector2i(x, y))
+			var size := 1
+			for want in [3, 2]:
+				if roll % 10 < (7 if want == 3 else 9) and _rock_block(x, y, want, taken):
+					size = want
+					break
+			for dy in size:
+				for dx in size:
+					taken[(y + dy) * w + x + dx] = 1
+			_crags[(y + size - 1) * w + x + size - 1] = [size, (roll >> 8) & 0xffff, Vector2i(x, y)]
+
+
+## Свободен ли под скалу квадрат size×size с дальним углом (x, y): весь из камня.
+func _rock_block(x: int, y: int, size: int, taken: PackedByteArray) -> bool:
+	var w: int = world.width
+	if x + size > w or y + size > world.height:
+		return false
+	for dy in size:
+		for dx in size:
+			var i := (y + dy) * w + x + dx
+			if world.terrain[i] != Terrain.ROCK or taken[i] != 0:
+				return false
+	return true
+
+
+## Картинка скалы на участке size×size с дальним углом origin: середина картинки —
+## середина участка на земле. Не зеркалится: свет у всех скал с одной стороны.
+func _draw_crag(file: String, pick: int, origin: Vector2i, size: int) -> bool:
+	var list: Array = _objects.get(file, [])
+	if list.is_empty():
+		return false
+	var tex: Texture2D = list[pick % list.size()]
+	var mid := relief.ground(Vector2(origin) + Vector2(size, size) * 0.5)
+	var side := (size + 1) * Iso.HALF_W * 2.0 * CRAG_SCALE
+	draw_texture_rect(tex, Rect2(mid - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+	return true
+
+
+## Всё, что стоит на клетке: скальный уступ на крутом склоне и сама клетка.
 func _draw_things(c: Vector2i) -> void:
 	var t: int = world.terrain_at(c)
-	var free: bool = not world.has_road(c) and not world.has_house(c) and world.building_at(c) == 0 and t != Terrain.WATER and t != Terrain.SEA and t != Terrain.SPRING and t != Terrain.FOREST
+	var free: bool = not world.has_road(c) and not world.has_house(c) and world.building_at(c) == 0 and t != Terrain.WATER and t != Terrain.SEA and t != Terrain.SPRING and t != Terrain.FOREST and t != Terrain.ROCK
 	if free:
 		var pick := _cell_hash(c)
 		var steep := relief.cell_steep(c)
-		if steep > STEEP_FROM + 0.25 and (pick >> 3) % 10 < 3:
-			var at := relief.ground(Vector2(c) + Vector2(0.2 + ((pick >> 7) % 60) / 100.0, 0.2 + ((pick >> 13) % 60) / 100.0))
-			_draw_object("boulder", pick >> 5, at, 20.0 + 18.0 * minf(steep, 1.0) + (pick >> 19) % 8, 0.80)
+		# Крутой склон — уступы подряд; обычный — редкие выходы камня кучками.
+		var outcrop: bool = steep > LEDGE_FROM * 0.5 and _soft(c, 4.0, 3) > 0.66
+		if steep > LEDGE_FROM or outcrop:
+			var roll := (pick >> 3) % 100
+			if roll < 65:
+				_draw_crag("crag1" if steep > LEDGE_FROM and roll < 30 else "ledge", pick >> 9, c, 1)
+			elif roll < 85:
+				var at := relief.ground(Vector2(c) + Vector2(0.2 + ((pick >> 7) % 60) / 100.0, 0.2 + ((pick >> 13) % 60) / 100.0))
+				_draw_object("boulder", pick >> 5, at, 22.0 + (pick >> 19) % 10, 0.80)
 	_draw_cell_things(c)
 
 
 ## Лес: порода зависит от места (растут рощами), размер и оттенок — от клетки;
-## на опушке деревья ниже и чаще прогалины с кустами.
+## на опушке деревья ниже и чаще прогалины.
 func _draw_forest(c: Vector2i, center: Vector2, pick: int) -> void:
 	if _trees.is_empty():
 		_draw_tree(center + Vector2(-9, 2), 1.0)
@@ -555,8 +627,7 @@ func _draw_forest(c: Vector2i, center: Vector2, pick: int) -> void:
 		if world.in_bounds(n) and world.terrain_at(n) != Terrain.FOREST:
 			edge = true
 	var jitter := Vector2((pick >> 8) % 13 - 6, (pick >> 12) % 7 - 3)
-	if pick % 100 < (24 if edge else 6):
-		_draw_object("bush", pick >> 2, center + jitter, 26.0, 0.85)
+	if pick % 100 < (18 if edge else 5):
 		return
 	var grove := _soft(c, 9.0, 5)
 	var age := _soft(c, 6.0, 11)
@@ -621,20 +692,10 @@ func _draw_cell_things(c: Vector2i) -> void:
 	match t:
 		Terrain.FOREST:
 			_draw_forest(c, center, seed_value)
-		Terrain.SCRUB:
-			# Кусты стоят вразброс: от нуля до трёх на клетку, дальние рисуются первыми.
-			var spots := []
-			for k in (seed_value >> 4) % 4:
-				var roll := _cell_hash(c * 7 + Vector2i(k * 31 + 5, k * 17 + 3))
-				spots.append(Vector3(0.08 + (roll % 85) / 100.0, 0.08 + ((roll >> 8) % 85) / 100.0, (roll >> 16) & 0xffff))
-			spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x + a.y < b.x + b.y)
-			for spot in spots:
-				var foot := relief.ground(Vector2(c) + Vector2(spot.x, spot.y))
-				if not _draw_object("bush", int(spot.z), foot, 19.0 + int(spot.z) % 10, 0.85):
-					draw_circle(foot, 4.0, Color(0.42, 0.50, 0.28))
 		Terrain.ROCK:
-			# Камни лежат россыпями, а не через клетку.
-			if _soft(c, 3.0, 7) > 0.55 and seed_value % 5 < 2:
+			# Скала стоит на ближней клетке своего участка — так она перекрывает дальние.
+			var crag: Array = _crags.get(world.index_of(c), [])
+			if not crag.is_empty() and not _draw_crag("crag%d" % crag[0], crag[1], crag[2], crag[0]):
 				_draw_object("boulder", seed_value >> 2, center + jitter, 30.0 + (seed_value >> 16) % 10, 0.85)
 		Terrain.SPRING:
 			if not _draw_object("spring", seed_value, center + Vector2(0, 6), 58.0, 0.92):

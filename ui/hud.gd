@@ -174,6 +174,8 @@ func _build_editor_panel() -> void:
 	terrain_grid.columns = 4
 	box.add_child(terrain_grid)
 	for t in Terrain.COUNT:
+		if t in Terrain.RETIRED:
+			continue
 		var button := _tool_button(Terrain.name_key(t), "ed:t_%d" % t, _tool_group)
 		button.custom_minimum_size = Vector2(112, 32)
 		var swatch := StyleBoxFlat.new()

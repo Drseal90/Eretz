@@ -47,11 +47,9 @@ BTN_SPEED_1,Скорость ×1
 BTN_SPEED_2,Скорость ×2
 BTN_SPEED_3,Скорость ×4
 TERRAIN_PLAIN,Равнина
-TERRAIN_FERTILE,Пашня
-TERRAIN_PASTURE,Пастбище
+TERRAIN_FERTILE,Плодородная земля
 TERRAIN_ROCK,Скала
 TERRAIN_FOREST,Лес
-TERRAIN_SCRUB,Кустарник
 TERRAIN_SAND,Песок
 TERRAIN_WATER,Пресная вода
 TERRAIN_WADI,Вади

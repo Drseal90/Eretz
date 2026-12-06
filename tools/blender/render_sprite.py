@@ -39,7 +39,7 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def rig(size):
+def rig(size, shadow=True, sun_power=2.4, sky_power=0.30):
     """Камера, солнце и небо: одинаковые для всех моделей, чтобы картинки были в одном свете."""
     scene = bpy.context.scene
     canvas = (size + 1) * PX_PER_CELL
@@ -54,7 +54,7 @@ def rig(size):
     scene.camera = cam
 
     sun_data = bpy.data.lights.new('sun', 'SUN')
-    sun_data.energy = 2.4
+    sun_data.energy = sun_power
     sun_data.color = (1.0, 0.93, 0.80)
     sun_data.angle = math.radians(4.0)
     sun = bpy.data.objects.new('sun', sun_data)
@@ -70,7 +70,7 @@ def rig(size):
     back = next((n for n in world.node_tree.nodes if n.type == 'BACKGROUND'), None)
     if back is not None:
         back.inputs[0].default_value = (1.0, 0.92, 0.80, 1.0)
-        back.inputs[1].default_value = 0.30
+        back.inputs[1].default_value = sky_power
     scene.world = world
 
     scene.render.resolution_x = canvas
@@ -94,7 +94,7 @@ def rig(size):
     except Exception as error:
         print('CYCLES недоступен, снимаю в EEVEE:', error)
         scene.render.engine = 'BLENDER_EEVEE'
-    if engine == 'CYCLES':
+    if engine == 'CYCLES' and shadow:
         # Невидимая земля, которая только ловит тень модели.
         bpy.ops.mesh.primitive_plane_add(size=size + 3.0, location=(0.0, 0.0, 0.0))
         bpy.context.active_object.name = 'shadow_catcher'
@@ -112,7 +112,10 @@ def main():
     for obj in bpy.context.scene.objects:
         obj.location = obj.location * k
         obj.scale = obj.scale * k
-    rig(int(getattr(model, 'SIZE', 1)))
+    # SHADOW = False в файле модели — не снимать тень модели на землю.
+    # SUN и SKY — сила солнца и неба, если модели нужен свой свет.
+    rig(int(getattr(model, 'SIZE', 1)), bool(getattr(model, 'SHADOW', True)),
+        float(getattr(model, 'SUN', 2.4)), float(getattr(model, 'SKY', 0.30)))
     if 'blend' in opts:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(opts['blend']))
     bpy.context.scene.render.filepath = os.path.abspath(opts['out'])

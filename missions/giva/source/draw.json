@@ -4,5 +4,6 @@
 	"size": 140,
 	"flip_plan": true,
 	"flip_height": false,
-	"no_water": true
+	"no_water": true,
+	"two_grounds": true
 }

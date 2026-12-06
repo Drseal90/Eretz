@@ -34,7 +34,9 @@ static func classify(r: int, g: int, b: int) -> int:
 
 
 ## options: flip_plan, flip_height — отразить рисунок слева направо;
-## no_water — убрать с карты родники и пресную воду (на их месте равнина).
+## no_water — убрать с карты родники и пресную воду (на их месте равнина);
+## two_grounds — оставить два вида земли: пастбище становится плодородной землёй,
+## кустарник, песок и вади — равниной (скала и лес остаются).
 ## Возвращает мир size×size с дорогами, родниками, входом и выходом; null — рисунки не годятся.
 static func convert(plan: Image, heights: Image, size: int, options: Dictionary = {}) -> RefCounted:
 	if plan == null or heights == null or size < 1 or size > World.MAX_SIZE:
@@ -123,6 +125,13 @@ static func convert(plan: Image, heights: Image, size: int, options: Dictionary 
 	if options.get("no_water", false):
 		for i in size * size:
 			if world.terrain[i] == Terrain.SPRING or world.terrain[i] == Terrain.WATER:
+				world.terrain[i] = Terrain.PLAIN
+	if options.get("two_grounds", false):
+		for i in size * size:
+			var t := world.terrain[i]
+			if t == Terrain.PASTURE:
+				world.terrain[i] = Terrain.FERTILE
+			elif t == Terrain.SCRUB or t == Terrain.SAND or t == Terrain.WADI:
 				world.terrain[i] = Terrain.PLAIN
 	return world
 

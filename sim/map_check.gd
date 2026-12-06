@@ -74,7 +74,7 @@ static func stats(world: RefCounted) -> Dictionary:
 			continue
 		if Terrain.can_build(t):
 			s["buildable"] += 1
-		if t == Terrain.FERTILE:
+		if Terrain.is_green(t):
 			s["fertile"] += 1
 		if can_well:
 			s["wells"] += 1

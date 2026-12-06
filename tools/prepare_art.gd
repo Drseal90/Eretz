@@ -10,11 +10,12 @@ extends SceneTree
 const SRC := "res://assets/source/"
 const OUT_GROUND := "res://assets/terrain/"
 const OUT_OBJECTS := "res://assets/objects/"
-const GROUND := ["plain", "fertile", "pasture", "rock", "forest", "scrub", "sand", "water", "wadi", "road"]
+## Земли две: желтоватая земля и зелёная трава; ещё вода и дорога.
+const GROUND := ["earth", "grass", "water", "road"]
 const GROUND_SIZE := 1024
 const CLIFF_SIZE := Vector2i(768, 256)
 ## Лист объектов -> наибольшая сторона готовой картинки в точках.
-const SHEETS := {"oak": 160, "olive": 128, "bush": 80, "boulder": 96, "spring": 128}
+const SHEETS := {"oak": 160, "olive": 128, "boulder": 96, "spring": 128}
 ## Листы, которых может не быть: появятся — будут взяты (породы деревьев для леса).
 const OPTIONAL_SHEETS := {"pine": 160, "cypress": 160, "terebinth": 160}
 const BLEND_MARGIN := 0.18
