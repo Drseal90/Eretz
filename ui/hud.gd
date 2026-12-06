@@ -7,21 +7,23 @@ signal action_requested(action: String)
 
 ## Порядок совпадает с клавишами 1–9.
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
-## Застава — в первой строке после сноса, без клавиши.
-const TOOLS_1B := ["roadblock"]
-## Службы и сад — вторая строка, без клавиш.
-const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "garden"]
+## Застава и сад — в первой строке после сноса, без клавиш.
+const TOOLS_1B := ["roadblock", "garden"]
+## Службы и сборщик налогов — вторая строка, без клавиш.
+const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house"]
 ## Хозяйство части 3а — третья строка, без клавиш.
 const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "pottery", "olive_grove", "oil_press", "vineyard", "winery", "pasture", "spinnery", "weaver"]
 const LAYERS := ["water", "bread", "services", "troubles"]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
+const Balance = preload("res://data/balance.gd")
 
 var _tool_buttons := {}
 var _speed_buttons := []
 var _layer_buttons := {}
 var _calendar: Label
+var _treasury: Label
 var _population: Label
 var _stocks: Label
 var _troubles: Label
@@ -41,6 +43,8 @@ func _ready() -> void:
 	_calendar = Label.new()
 	_calendar.add_theme_font_size_override("font_size", 20)
 	top_box.add_child(_calendar)
+	_treasury = Label.new()
+	top_box.add_child(_treasury)
 	_population = Label.new()
 	top_box.add_child(_population)
 	_stocks = Label.new()
@@ -85,33 +89,13 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	group.allow_unpress = true
 	for i in TOOLS.size():
-		var button := _button("%s (%d)" % [tr("TOOL_" + TOOLS[i].to_upper()), i + 1])
-		button.toggle_mode = true
-		button.button_group = group
-		button.toggled.connect(_on_tool_toggled.bind(TOOLS[i]))
-		tool_row.add_child(button)
-		_tool_buttons[TOOLS[i]] = button
+		tool_row.add_child(_tool_button("%s (%d)" % [tr("TOOL_" + TOOLS[i].to_upper()), i + 1], TOOLS[i], group))
 	for tool in TOOLS_1B:
-		var button := _button("TOOL_" + tool.to_upper())
-		button.toggle_mode = true
-		button.button_group = group
-		button.toggled.connect(_on_tool_toggled.bind(tool))
-		tool_row.add_child(button)
-		_tool_buttons[tool] = button
+		tool_row.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_2:
-		var button := _button("TOOL_" + tool.to_upper())
-		button.toggle_mode = true
-		button.button_group = group
-		button.toggled.connect(_on_tool_toggled.bind(tool))
-		tool_row_2.add_child(button)
-		_tool_buttons[tool] = button
+		tool_row_2.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_3:
-		var button := _button("TOOL_" + tool.to_upper())
-		button.toggle_mode = true
-		button.button_group = group
-		button.toggled.connect(_on_tool_toggled.bind(tool))
-		tool_row_3.add_child(button)
-		_tool_buttons[tool] = button
+		tool_row_3.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	tool_row_2.add_child(VSeparator.new())
 	var layer_group := ButtonGroup.new()
 	layer_group.allow_unpress = true
@@ -148,6 +132,18 @@ func _button(text: String) -> Button:
 	return button
 
 
+## Кнопка инструмента: в подсказке — цена постройки.
+func _tool_button(text: String, tool: String, group: ButtonGroup) -> Button:
+	var button := _button(text)
+	button.toggle_mode = true
+	button.button_group = group
+	button.toggled.connect(_on_tool_toggled.bind(tool))
+	if Balance.COSTS.has(tool):
+		button.tooltip_text = tr("TOOLTIP_COST") % Balance.COSTS[tool]
+	_tool_buttons[tool] = button
+	return button
+
+
 func _process(delta: float) -> void:
 	if _message_left > 0.0:
 		_message_left -= delta
@@ -170,6 +166,12 @@ func set_speed(index: int) -> void:
 
 func set_calendar(text: String) -> void:
 	_calendar.text = text
+
+
+## Казна и её счета; долг показывается красным.
+func set_treasury(text: String, in_debt: bool) -> void:
+	_treasury.text = text
+	_treasury.add_theme_color_override("font_color", Color(1.0, 0.45, 0.40) if in_debt else Color(0.98, 0.86, 0.50))
 
 
 func set_population(text: String) -> void:

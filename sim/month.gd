@@ -2,7 +2,8 @@ extends RefCounted
 ## Месячный расчёт (ТЗ C2: месяц — единица учёта). Порядок внутри месяца:
 ## работники -> дождь и водоёмы -> поля, сады и добыча -> гумно, зернотёрка, пекарня,
 ## мастерские, склады -> хлеб в дома и еда -> торговцы разносят товары ->
-## вода и цистерны -> ходоки с услугами -> уровни домов и уход -> переселенцы -> календарь.
+## вода и цистерны -> ходоки с услугами -> уровни домов и уход -> казна (налоги и
+## жалованье) -> переселенцы -> календарь.
 
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
@@ -22,6 +23,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"houses_upgraded": 0, "houses_downgraded": 0, "houses_at_risk": 0,
 		"left_downgrade": 0, "plots_no_water": 0, "food_low": 0,
 		"goods_waiting": 0, "markets_no_warehouse": 0,
+		"tax": 0, "wages": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
 	}
 	world.transfers = []
 
@@ -53,11 +55,14 @@ static func advance(world: RefCounted) -> Dictionary:
 	_water(world, rep, m, ids, dist, house_ids, house_access)
 	var served := _services(world, ids, walk, house_ids, house_access)
 	_levels_and_leaving(world, rep, house_ids, served)
+	_treasury(world, rep, ids, house_ids, served)
 	_immigration(world, rep, house_ids)
 
 	world.month = Calendar.next_month(m)
 	if world.month == 1:
 		world.year += 1
+		world.books_last = world.books
+		world.books = World.new_books()
 	world.report = rep
 	world.changed.emit()
 	return rep
@@ -597,6 +602,34 @@ static func _levels_and_leaving(world: RefCounted, rep: Dictionary, house_ids: A
 			rep["houses_at_risk"] += 1
 
 
+## Казна (ТЗ C9). Сборщик налогов — ходок, как у служб: дом на его маршруте платит
+## налог по своему уровню, остальные не платят ничего. Казна платит жалованье
+## работникам построек из PAID_BUILDINGS. Казна может уйти в долг.
+static func _treasury(world: RefCounted, rep: Dictionary, ids: Array, house_ids: Array, served: Dictionary) -> void:
+	for i: int in house_ids:
+		var hs: Dictionary = world.houses[i]
+		hs["tax"] = 0
+		if hs["people"] == 0:
+			continue
+		var due: int = Balance.HOUSE_TAX[hs["level"]]
+		if served.get(i, {}).has("tax"):
+			hs["tax"] = due
+			rep["tax"] += due
+		elif due > 0:
+			hs["tax"] = -1
+			rep["houses_untaxed"] += 1
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] in Balance.PAID_BUILDINGS:
+			rep["wages"] += b["workers"] * Balance.WAGE
+	rep["built"] = world.spent
+	world.spent = 0
+	world.treasury += rep["tax"] - rep["wages"]
+	world.books["tax"] += rep["tax"]
+	world.books["wages"] += rep["wages"]
+	rep["debt"] = maxi(0, -world.treasury)
+
+
 ## Переселенцы приходят на свободные места участков с дорогой, если в городе
 ## нет голода и жажды. На пустой участок, куда не доходит вода, не приходят;
 ## в жилой дом подселяются, только пока ближним источникам хватает воды на новых. Каждый приносит запас хлеба. Первопоселенцы (PIONEERS) приходят
@@ -613,6 +646,9 @@ static func _immigration(world: RefCounted, rep: Dictionary, house_ids: Array) -
 	# Сверх первопоселенцев приходят, только пока поля могут всех прокормить.
 	var room: int = maxi(Balance.PIONEERS, world.fields_feed()) - world.population()
 	var budget: int = mini(Balance.IMMIGRANTS_PER_MONTH, room)
+	# Город в долгу манит меньше: приходит только часть обычного числа.
+	if world.treasury < 0:
+		budget = mini(budget, floori(Balance.IMMIGRANTS_PER_MONTH * Balance.DEBT_IMMIGRANT_SHARE))
 	if budget <= 0:
 		if world.free_housing() > 0:
 			rep["food_low"] = 1
@@ -663,11 +699,14 @@ static func troubles(world: RefCounted) -> Array:
 		["left_hunger", "TROUBLE_LEFT_HUNGER"], ["idle_buildings", "TROUBLE_NO_WORKERS"],
 		["fields_waiting", "TROUBLE_FIELD_WAITING"], ["lost_harvest", "TROUBLE_LOST_HARVEST"],
 		["goods_waiting", "TROUBLE_GOODS_WAITING"], ["markets_no_warehouse", "TROUBLE_MARKET_NO_WAREHOUSE"],
+		["houses_untaxed", "TROUBLE_UNTAXED"],
 	]:
 		if rep.get(entry[0], 0) > 0:
 			list.append([entry[1], rep[entry[0]]])
 	if rep.get("employed", 0) < rep.get("jobs", 0) * Balance.SHORT_STAFF_SHARE:
 		list.append(["TROUBLE_SHORT_STAFF", rep["jobs"] - rep["employed"]])
+	if world.treasury < 0:
+		list.append(["TROUBLE_DEBT", -world.treasury])
 	if rep.get("food_low", 0) > 0:
 		list.append(["TROUBLE_FOOD_LOW", world.fields_feed()])
 	var people: int = world.population()

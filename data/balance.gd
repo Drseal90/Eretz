@@ -164,6 +164,30 @@ const OLD_GROVES_ON_MAP := 2
 ## При нехватке людей первыми добирают работников хлебные постройки.
 const BREAD_BUILDINGS := ["field", "granary", "quern", "bakery"]
 
+# --- Казна (ТЗ C9; часть 3б, числа стартовые, утверждены руководителем 2026-12-06) ---
+## Сколько шекелей в казне в начале игры.
+const START_TREASURY := 2000
+## Налог с жилого дома в месяц по уровню дома. Платит дом, до которого дошёл сборщик.
+const HOUSE_TAX := {1: 0, 2: 2, 3: 4, 4: 7, 5: 11, 6: 16}
+## Жалованье работнику в месяц. Казна платит только в постройках из PAID_BUILDINGS;
+## поля, сады и мастерские — хозяйства самих жителей.
+const WAGE := 3
+const PAID_BUILDINGS := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "warehouse", "tax_house"]
+## Стройка не может увести казну в долг глубже этого числа шекелей.
+const DEBT_LIMIT := 500
+## Пока казна в долгу, переселенцев приходит эта доля от обычного.
+const DEBT_IMMIGRANT_SHARE := 0.5
+## Цена постройки в шекелях. Снос бесплатный, деньги за снесённое не возвращаются.
+const COSTS := {
+	"road": 2, "house": 10, "roadblock": 10, "garden": 15, "well": 30, "pool": 150,
+	"field": 40, "granary": 60, "quern": 40, "bakery": 60,
+	"market": 100, "altar": 60, "court": 150, "scribe_house": 80, "healer_house": 80,
+	"guard_post": 100, "tax_house": 80,
+	"warehouse": 100, "lentil_field": 40, "fig_orchard": 50, "clay_pit": 50, "pottery": 60,
+	"olive_grove": 80, "oil_press": 80, "vineyard": 80, "winery": 100, "pasture": 30,
+	"spinnery": 60, "weaver": 80,
+}
+
 # --- Постройки ---
 ## size — сторона квадрата в клетках, workers — сколько работников нужно,
 ## service — какую услугу разносит ходок этой постройки,
@@ -187,6 +211,7 @@ const BUILDINGS := {
 	"scribe_house": {"size": 1, "workers": 2, "service": "scribe"},
 	"healer_house": {"size": 1, "workers": 2, "service": "healer"},
 	"guard_post": {"size": 1, "workers": 3, "service": "guard"},
+	"tax_house": {"size": 1, "workers": 2, "service": "tax"},
 	"garden": {"size": 1, "workers": 0},
 	"well": {"size": 1, "workers": 0},
 	"pool": {"size": 2, "workers": 0},

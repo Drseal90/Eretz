@@ -17,6 +17,7 @@ const SERVICES := ["trader", "priest", "judge", "scribe", "healer", "guard"]
 const SERVICE_COLORS := {
 	"trader": Color(0.95, 0.75, 0.20), "priest": Color(0.95, 0.95, 0.95), "judge": Color(0.70, 0.45, 0.90),
 	"scribe": Color(0.40, 0.70, 0.95), "healer": Color(0.45, 0.90, 0.50), "guard": Color(0.90, 0.35, 0.30),
+	"tax": Color(0.82, 0.52, 0.24),
 }
 const GOOD := Color(0.35, 0.90, 0.40)
 const WARN := Color(1.0, 0.85, 0.25)

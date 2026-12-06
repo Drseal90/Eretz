@@ -303,6 +303,11 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			_draw_box(top, 0.66, 20.0, Color(0.56, 0.84, 0.60))
 		"guard_post":
 			_draw_box(top, 0.46, 40.0, Color(0.74, 0.40, 0.36))
+		"tax_house":
+			# Дом сборщика: невысокий дом с весами-монетой над входом.
+			_draw_box(top, 0.66, 18.0, Color(0.80, 0.62, 0.34))
+			draw_circle(mid + Vector2(0, -22), 5.0, Color(0.96, 0.82, 0.30))
+			draw_circle(mid + Vector2(0, -22), 2.5, Color(0.70, 0.52, 0.16))
 		"garden":
 			_draw_tree(mid + Vector2(-10, 4), 0.8)
 			_draw_tree(mid + Vector2(9, 0), 0.9)

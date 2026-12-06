@@ -161,25 +161,13 @@ func _zoom(factor: float) -> void:
 
 
 func _apply_tool(cell: Vector2i, report: bool) -> void:
-	var refusal := ""
-	match _tool:
-		"road": refusal = world.place_road(cell)
-		"house": refusal = world.place_house(cell)
-		"demolish": refusal = world.demolish(cell)
-		"roadblock": refusal = world.place_roadblock(cell)
-		_: refusal = world.place_building(_tool, cell)
+	var refusal: String = world.buy(_tool, cell)
 	if refusal != "" and report:
 		hud.show_message(tr(refusal))
 
 
 func _check_tool(cell: Vector2i) -> String:
-	match _tool:
-		"road": return world.check_road(cell)
-		"house": return world.check_house(cell)
-		"demolish": return world.check_demolish(cell)
-		"roadblock": return world.check_roadblock(cell)
-		"": return ""
-	return world.check_building(_tool, cell)
+	return "" if _tool == "" else world.check_buy(_tool, cell)
 
 
 func _update_cursor() -> void:
@@ -194,7 +182,10 @@ func _update_cursor() -> void:
 	var lv: int = world.level_at(_hover)
 	var size: int = Balance.BUILDINGS[_tool]["size"] if Balance.BUILDINGS.has(_tool) else 1
 	cursor.show_cell(_hover, lv, color, size)
-	hud.set_info(" · ".join(_cell_info(_hover)))
+	var info := " · ".join(_cell_info(_hover))
+	if World.cost_of(_tool) > 0:
+		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), World.cost_of(_tool)] + " · " + info
+	hud.set_info(info)
 
 
 ## Что известно о клетке под указателем.
@@ -235,6 +226,10 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 				parts.append(tr("INFO_NO_WATER_ROOM"))
 			parts.append(tr(["INFO_WATER_NONE", "INFO_WATER_LOW", "INFO_WATER_FULL"][hs["water"]]))
 			parts.append(tr("INFO_BREAD") % hs["bread"])
+			if hs["tax"] > 0:
+				parts.append(tr("INFO_TAX_PAID") % hs["tax"])
+			elif hs["tax"] < 0:
+				parts.append(tr("INFO_TAX_NONE"))
 			if world.cistern_capacity(hs["level"]) > 0:
 				parts.append(tr("INFO_CISTERN") % hs["cistern"])
 			if hs["level"] >= Balance.MAX_HOUSE_LEVEL - 1:
@@ -251,6 +246,8 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		var need: int = Balance.BUILDINGS[type]["workers"]
 		if need > 0:
 			parts.append(tr("INFO_WORKERS") % [b["workers"], need])
+			if type in Balance.PAID_BUILDINGS:
+				parts.append(tr("INFO_WAGES") % (b["workers"] * Balance.WAGE))
 		if Balance.BUILDINGS[type].has("service"):
 			parts.append(tr("NEED_" + Balance.BUILDINGS[type]["service"].to_upper()))
 			parts.append(tr("INFO_WALKER") % Balance.SERVICE_REACH)
@@ -317,6 +314,11 @@ func _update_counts() -> void:
 	hud.set_population(tr("INFO_POPULATION") % [
 		people, world.free_housing(), world.fields_feed(), world.report.get("employed", 0), world.report.get("jobs", 0),
 	])
+	var rep: Dictionary = world.report
+	var now: Dictionary = world.books
+	var last: Dictionary = world.books_last
+	hud.set_treasury(tr("INFO_TREASURY") % [world.treasury, rep.get("tax", 0), rep.get("wages", 0), rep.get("built", 0), world.spent]
+		+ "\n" + tr("INFO_TREASURY_YEAR") % [now["tax"], now["wages"], now["build"], last["tax"], last["wages"], last["build"]], world.treasury < 0)
 	var goods := []
 	for good in Balance.GOODS:
 		goods.append(world.goods_total(good))
@@ -400,7 +402,7 @@ func _run_debug_args() -> void:
 				var goods := []
 				for good in Balance.GOODS:
 					goods.append(world.goods_total(good))
-				print("MONTH %d/%d people=%d feed=%d wheat=%d flour=%d bread=%d levels=%s goods=%s %s" % [world.month, world.year, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), levels.slice(1), goods, rep])
+				print("MONTH %d/%d treasury=%d people=%d feed=%d wheat=%d flour=%d bread=%d levels=%s goods=%s %s" % [world.month, world.year, world.treasury, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), levels.slice(1), goods, rep])
 			for i in 30:
 				walkers.spawn()
 		elif arg.begins_with("--info="):
@@ -493,7 +495,7 @@ func _build_town() -> void:
 		w.place_house(c)
 	var plan := [
 		["market", 14, 11], ["altar", 17, 11], ["court", 19, 11], ["scribe_house", 22, 11],
-		["healer_house", 24, 11], ["guard_post", 26, 11], ["granary", 28, 11],
+		["healer_house", 24, 11], ["guard_post", 26, 11], ["granary", 28, 11], ["tax_house", 16, 11],
 		["granary", 28, 7], ["field", 24, 6], ["quern", 30, 9], ["bakery", 26, 9],
 		["quern", 29, 9], ["quern", 31, 9], ["quern", 33, 9],
 		["bakery", 23, 9], ["bakery", 25, 9], ["bakery", 27, 9],
@@ -527,7 +529,10 @@ func _build_town() -> void:
 		w.place_building("field", Vector2i(x, 16))
 	for entry in [["olive_grove", 40], ["olive_grove", 43], ["vineyard", 46], ["vineyard", 49]]:
 		w.place_old(entry[0], Vector2i(entry[1], 6))
-	for x in range(40, 48):
+	# Сборщики налогов хозяйственного квартала: у верхней улицы и у южной.
+	w.place_building("tax_house", Vector2i(47, 9))
+	w.place_building("tax_house", Vector2i(60, 14))
+	for x in range(40, 47):
 		w.place_house(Vector2i(x, 9))
 	for x in range(44, 60):
 		w.place_house(Vector2i(x, 14))
@@ -549,7 +554,7 @@ func _build_demo() -> void:
 	# Постройки этапа 1: каждая ставится на первое годное место у дороги.
 	for type in ["well", "well", "well", "pool", "field", "field", "field", "field", "field",
 			"granary", "quern", "quern", "quern", "bakery", "bakery", "bakery",
-			"market", "altar", "court", "scribe_house", "healer_house", "guard_post",
+			"market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house",
 			"warehouse", "clay_pit", "pottery", "lentil_field", "fig_orchard", "fig_orchard",
 			"oil_press", "winery", "pasture", "spinnery", "weaver"]:
 		_demo_building(type, mid)

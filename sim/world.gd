@@ -7,7 +7,7 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
@@ -20,6 +20,7 @@ const REFUSE_UNEVEN := "REFUSE_UNEVEN"
 const REFUSE_WELL_HIGH := "REFUSE_WELL_HIGH"
 const REFUSE_NO_ROAD := "REFUSE_NO_ROAD"
 const REFUSE_HAS_ROADBLOCK := "REFUSE_HAS_ROADBLOCK"
+const REFUSE_NO_MONEY := "REFUSE_NO_MONEY"
 
 ## Значения клетки в массиве дорог: 0 — нет дороги, 1 — дорога, 2 — дорога с заставой.
 const ROADBLOCK := 2
@@ -39,7 +40,8 @@ var roads := PackedByteArray()
 ## Номер клетки -> участок. Сохраняются: people, level, bread, cistern (кувшинов в
 ## цистерне), thirst и hunger (месяцев подряд без воды и хлеба), lack (потребность ->
 ## месяцев подряд без неё), goods (товар -> сколько в доме).
-## Пересчитываются каждый месяц: used (товар -> израсходован ли в этом месяце),
+## Пересчитываются каждый месяц: tax (сколько шекелей налога дом заплатил; -1 —
+## сборщик не дошёл), used (товар -> израсходован ли в этом месяце),
 ## why (товар -> ключ перевода с причиной, почему его не хватило), water (WATER_*), sources
 ## (дороги у источника воды), status (потребность -> есть ли она в этом месяце),
 ## bakery (пекарня рядом), water_ok (на пустой участок доходит вода),
@@ -60,6 +62,13 @@ var year: int = Balance.START_YEAR
 var report := {}
 ## Кто кому носил товары в последний месяц: пары [откуда, куда] номеров построек.
 var transfers := []
+## Казна в шекелях (ТЗ C9); меньше нуля — долг.
+var treasury: int = Balance.START_TREASURY
+## Сколько потрачено на стройку с начала месяца.
+var spent := 0
+## Счета казны с начала года и за прошлый год: tax, wages, build.
+var books := new_books()
+var books_last := new_books()
 
 
 func setup(w: int, h: int) -> void:
@@ -80,6 +89,10 @@ func setup(w: int, h: int) -> void:
 	year = Balance.START_YEAR
 	report = {}
 	transfers = []
+	treasury = Balance.START_TREASURY
+	spent = 0
+	books = new_books()
+	books_last = new_books()
 
 
 func in_bounds(c: Vector2i) -> bool:
@@ -246,7 +259,7 @@ func check_house(c: Vector2i) -> String:
 static func new_house() -> Dictionary:
 	return {
 		"people": 0, "level": 1, "bread": 0, "cistern": 0,
-		"thirst": 0, "hunger": 0, "lack": {}, "goods": {}, "used": {}, "why": {},
+		"thirst": 0, "hunger": 0, "lack": {}, "goods": {}, "used": {}, "why": {}, "tax": 0,
 		"water": WATER_NONE, "sources": PackedInt32Array(),
 		"status": {}, "bakery": false, "water_ok": false, "water_room": 0,
 	}
@@ -428,6 +441,55 @@ func bread_total() -> int:
 	return n
 
 
+# --- Казна ---
+
+static func new_books() -> Dictionary:
+	return {"tax": 0, "wages": 0, "build": 0}
+
+
+## Цена инструмента в шекелях; снос и всё, чего нет в таблице, — бесплатно.
+static func cost_of(tool: String) -> int:
+	return Balance.COSTS.get(tool, 0)
+
+
+## Хватает ли казны: стройка не может увести её в долг глубже DEBT_LIMIT.
+func can_afford(tool: String) -> bool:
+	var cost := cost_of(tool)
+	return cost == 0 or treasury - cost >= -Balance.DEBT_LIMIT
+
+
+func _place(tool: String, c: Vector2i, only_check: bool) -> String:
+	match tool:
+		"road": return check_road(c) if only_check else place_road(c)
+		"house": return check_house(c) if only_check else place_house(c)
+		"roadblock": return check_roadblock(c) if only_check else place_roadblock(c)
+		"demolish": return check_demolish(c) if only_check else demolish(c)
+	return check_building(tool, c) if only_check else place_building(tool, c)
+
+
+## Можно ли игроку построить это здесь: сначала место, потом деньги.
+func check_buy(tool: String, c: Vector2i) -> String:
+	var refusal := _place(tool, c, true)
+	if refusal == "" and not can_afford(tool):
+		return REFUSE_NO_MONEY
+	return refusal
+
+
+## Игрок строит за деньги казны. Правила place_* денег не берут: ими пользуются
+## загрузка сохранения и создание карты.
+func buy(tool: String, c: Vector2i) -> String:
+	var refusal := check_buy(tool, c)
+	if refusal == "":
+		_place(tool, c, false)
+		var cost := cost_of(tool)
+		treasury -= cost
+		spent += cost
+		books["build"] += cost
+		if cost > 0:
+			changed.emit()
+	return refusal
+
+
 # --- Снос ---
 
 func check_demolish(c: Vector2i) -> String:
@@ -492,6 +554,10 @@ func to_dict() -> Dictionary:
 		"buildings": building_list,
 		"month": month,
 		"year": year,
+		"treasury": treasury,
+		"spent": spent,
+		"books": books.duplicate(),
+		"books_last": books_last.duplicate(),
 	}
 
 
@@ -499,6 +565,7 @@ func to_dict() -> Dictionary:
 ## Сохранения этапа 0 (версия 1) читаются: участки в них пустые, календарь с начала.
 ## Сохранения этапа 1 (версия 2) читаются целиком.
 ## Сохранения этапа 2 (версия 3) читаются целиком: товаров в них ещё нет.
+## Сохранения части 3а (версия 4) читаются целиком: казна в них — стартовая.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
@@ -604,6 +671,18 @@ static func from_dict(d: Dictionary) -> RefCounted:
 	world.year = int(d["year"])
 	if not Calendar.is_valid(world.month) or world.year < 1:
 		return null
+	if version >= 5:
+		if not _has_numbers(d, ["treasury", "spent"]) or int(d["spent"]) < 0:
+			return null
+		world.treasury = int(d["treasury"])
+		world.spent = int(d["spent"])
+		for pair in [["books", world.books], ["books_last", world.books_last]]:
+			if not (d.get(pair[0]) is Dictionary) or not _has_numbers(d[pair[0]], ["tax", "wages", "build"]):
+				return null
+			for key in ["tax", "wages", "build"]:
+				if int(d[pair[0]][key]) < 0:
+					return null
+				pair[1][key] = int(d[pair[0]][key])
 	for id in world.buildings:
 		var b: Dictionary = world.buildings[id]
 		if version < 4:
