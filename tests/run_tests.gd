@@ -55,6 +55,7 @@ func _init() -> void:
 	_test_hire_goods_last()
 	_test_save_stage3()
 	_test_old_groves()
+	_test_roadblocks()
 	_test_big_town()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -1689,6 +1690,111 @@ func _test_old_groves() -> void:
 			apart = false
 	_check(apart, "старые посадки стоят в стороне от середины карты")
 	_check(World.from_dict(a.to_dict()) != null and World.from_dict(a.to_dict()).to_dict() == a.to_dict(), "карта со старыми рощами сохраняется и загружается")
+
+
+# ================= Заставы (road-block), этап 3а =================
+
+func _test_roadblocks() -> void:
+	var w := _road_world(60, 14, 5)
+	_check(w.place_roadblock(Vector2i(3, 3)) == World.REFUSE_NO_ROAD, "застава не на дороге — отказ")
+	_check(w.place_roadblock(Vector2i(-1, 5)) == World.REFUSE_OUT, "застава за краем карты — отказ")
+	_check(w.place_roadblock(Vector2i(20, 5)) == "" and w.has_roadblock(Vector2i(20, 5)), "застава ставится на дорогу")
+	_check(w.has_road(Vector2i(20, 5)) and w.road_count() == 60 and w.roadblock_count() == 1, "клетка с заставой остаётся дорогой")
+	_check(w.place_roadblock(Vector2i(20, 5)) == World.REFUSE_HAS_ROADBLOCK, "вторая застава на ту же клетку — отказ")
+	_check(w.place_house(Vector2i(20, 5)) == World.REFUSE_OCCUPIED, "на заставе строить нельзя")
+
+	# Расстояния: обычный путь проходит, путь ходока — нет.
+	var from := PackedInt32Array([w.index_of(Vector2i(10, 5))])
+	var plain := Roads.distances(w, from)
+	var walk := Roads.distances(w, from, true)
+	_check(plain[w.index_of(Vector2i(30, 5))] == 20, "носильщик и работник проходят через заставу")
+	_check(walk[w.index_of(Vector2i(19, 5))] == 9 and walk[w.index_of(Vector2i(20, 5))] == -1 and walk[w.index_of(Vector2i(30, 5))] == -1, "ходок службы доходит до заставы и дальше не идёт")
+	_check(Roads.path(w, from, PackedInt32Array([w.index_of(Vector2i(30, 5))]), true).is_empty(), "пути ходока через заставу нет")
+	_check(Roads.path(w, from, PackedInt32Array([w.index_of(Vector2i(30, 5))])).size() == 21, "обычный путь через заставу есть")
+
+	# Услуга: дом до заставы обслужен, дом за заставой — нет.
+	w.place_building("well", Vector2i(0, 4))
+	w.place_building("well", Vector2i(24, 4))
+	w.place_building("altar", Vector2i(10, 4))
+	var near := _settle(w, Vector2i(14, 4))
+	var behind := _settle(w, Vector2i(26, 4))
+	Month.advance(w)
+	_check(near["status"]["priest"] and not behind["status"]["priest"], "священник обслуживает дом до заставы и не доходит до дома за ней")
+	_check(_building(w, Vector2i(10, 4))["workers"] == 2, "работники приходят на службу и из-за заставы")
+	_check(behind["water"] == World.WATER_FULL, "за водой через заставу ходят")
+	_check(w.demolish(Vector2i(20, 5)) == "" and w.has_road(Vector2i(20, 5)) and not w.has_roadblock(Vector2i(20, 5)), "снос на заставе убирает только её, дорога остаётся")
+	Month.advance(w)
+	_check(behind["status"]["priest"], "заставу сняли — священник снова доходит")
+	_check(w.demolish(Vector2i(20, 5)) == "" and not w.has_road(Vector2i(20, 5)), "второй снос убирает дорогу")
+
+	# Обходной путь: застава закрывает одну улицу, по другой ходок доходит.
+	var loop := _road_world(30, 14, 5)
+	for x in 30:
+		loop.place_road(Vector2i(x, 9))
+	for y in range(6, 9):
+		loop.place_road(Vector2i(0, y))
+		loop.place_road(Vector2i(29, y))
+	loop.place_building("well", Vector2i(18, 4))
+	loop.place_building("altar", Vector2i(4, 4))
+	var by_loop := _settle(loop, Vector2i(20, 4))
+	_settle(loop, Vector2i(7, 4))
+	loop.place_roadblock(Vector2i(12, 5))
+	Month.advance(loop)
+	_check(not by_loop["status"]["priest"], "в обход заставы ходоку слишком далеко — дом не обслужен")
+	for y in range(6, 9):
+		loop.place_road(Vector2i(14, y))
+		loop.place_road(Vector2i(10, y))
+	by_loop["thirst"] = 0
+	Month.advance(loop)
+	_check(by_loop["status"]["priest"], "есть короткий обход — ходок доходит другой улицей")
+
+	# Товары: торговец не носит их за заставу, а со склада за заставой берёт.
+	var town := _trade_world()
+	var served := _settle(town, Vector2i(3, 6), 6)
+	served["level"] = 2
+	var cut := _settle(town, Vector2i(16, 4), 6)
+	cut["level"] = 2
+	town.place_roadblock(Vector2i(13, 5))
+	Month.advance(town)
+	_check(served["used"].has("pottery"), "дом по эту сторону заставы получает посуду")
+	_check(not cut["used"].has("pottery") and cut["why"]["pottery"] == "WHY_NO_TRADER", "дом за заставой товаров не получает: торговец не доходит")
+	var split := _trade_world()
+	var buyer := _settle(split, Vector2i(3, 6), 6)
+	buyer["level"] = 2
+	split.place_roadblock(Vector2i(8, 5))
+	split.place_roadblock(Vector2i(9, 5))
+	split.place_roadblock(Vector2i(10, 5))
+	split.place_roadblock(Vector2i(11, 5))
+	split.place_roadblock(Vector2i(12, 5))
+	var rep := Month.advance(split)
+	_check(buyer["used"].has("pottery") and rep["markets_no_warehouse"] == 0, "за товаром на склад торговец ходит и через заставу")
+
+	# Носильщики склада и мастерские заставу не замечают.
+	var work := _work_world(4)
+	work.place_building("pottery", Vector2i(0, 6))
+	work.place_building("warehouse", Vector2i(20, 6))
+	_building(work, Vector2i(0, 6))["stock"] = 50
+	work.place_roadblock(Vector2i(12, 5))
+	rep = Month.advance(work)
+	_check(_building(work, Vector2i(20, 6))["goods"].get("pottery", 0) == 50 and rep["goods_waiting"] == 0, "носильщики склада проходят через заставу")
+
+	# Сохранение.
+	var copy: RefCounted = World.from_dict(town.to_dict())
+	_check(copy != null and copy.has_roadblock(Vector2i(13, 5)) and copy.to_dict() == town.to_dict(), "заставы сохраняются и загружаются")
+	var path := "user://tests/roadblock.json"
+	_check(SaveGame.save(town, path) and SaveGame.load_world(path) != null and SaveGame.load_world(path).has_roadblock(Vector2i(13, 5)), "заставы пишутся и читаются с диска")
+	DirAccess.remove_absolute(path)
+	var d: Dictionary = town.to_dict()
+	var raw := Marshalls.base64_to_raw(d["roads"])
+	raw[town.index_of(Vector2i(13, 5))] = 3
+	d["roads"] = Marshalls.raw_to_base64(raw)
+	_check(World.from_dict(d) == null, "неизвестное значение клетки дороги — отвергается")
+	var csv := FileAccess.get_file_as_string("res://locale/strings.csv")
+	var has_all := true
+	for key in ["TOOL_ROADBLOCK", "INFO_ROADBLOCK", "REFUSE_NO_ROAD", "REFUSE_HAS_ROADBLOCK"]:
+		if not csv.contains("\n" + key + ","):
+			has_all = false
+	_check(has_all, "у заставы есть строки перевода")
 
 
 ## Большой город, который игрок расширяет с умом: поля — на шаг впереди жителей,

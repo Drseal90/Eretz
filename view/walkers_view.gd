@@ -64,7 +64,7 @@ func spawn() -> void:
 		var id: int = staffed.pick_random()
 		service = Balance.BUILDINGS[world.buildings[id]["type"]]["service"]
 		var from := Roads.access(world, world.building_cells(id))
-		var dist := Roads.distances(world, from)
+		var dist := Roads.distances(world, from, true)
 		var far := []
 		var farthest := 0
 		for i in dist.size():
@@ -74,7 +74,7 @@ func spawn() -> void:
 			if dist[i] <= Balance.SERVICE_REACH and dist[i] >= farthest * 0.6 and dist[i] > 0:
 				far.append(i)
 		if not far.is_empty():
-			path = Roads.path(world, from, PackedInt32Array([far.pick_random()]))
+			path = Roads.path(world, from, PackedInt32Array([far.pick_random()]), true)
 			var back := path.duplicate()
 			back.reverse()
 			path.append_array(back)

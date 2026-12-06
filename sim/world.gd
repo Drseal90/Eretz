@@ -18,6 +18,11 @@ const REFUSE_OCCUPIED := "REFUSE_OCCUPIED"
 const REFUSE_NOTHING := "REFUSE_NOTHING"
 const REFUSE_UNEVEN := "REFUSE_UNEVEN"
 const REFUSE_WELL_HIGH := "REFUSE_WELL_HIGH"
+const REFUSE_NO_ROAD := "REFUSE_NO_ROAD"
+const REFUSE_HAS_ROADBLOCK := "REFUSE_HAS_ROADBLOCK"
+
+## Значения клетки в массиве дорог: 0 — нет дороги, 1 — дорога, 2 — дорога с заставой.
+const ROADBLOCK := 2
 
 ## Вода в доме за последний месяц.
 enum { WATER_NONE, WATER_LOW, WATER_FULL }
@@ -98,7 +103,16 @@ func level_at(c: Vector2i) -> int:
 
 
 func has_road(c: Vector2i) -> bool:
-	return in_bounds(c) and roads[index_of(c)] == 1
+	return in_bounds(c) and roads[index_of(c)] != 0
+
+
+## Стоит ли на клетке дороги застава: ходоки служб и торговцы через неё не проходят.
+func has_roadblock(c: Vector2i) -> bool:
+	return in_bounds(c) and roads[index_of(c)] == ROADBLOCK
+
+
+func roadblock_count() -> int:
+	return roads.count(ROADBLOCK)
 
 
 func has_house(c: Vector2i) -> bool:
@@ -115,7 +129,7 @@ func is_free(c: Vector2i) -> bool:
 
 
 func road_count() -> int:
-	return roads.count(1)
+	return roads.size() - roads.count(0)
 
 
 ## Сколько участков заселено.
@@ -192,6 +206,27 @@ func place_road(c: Vector2i) -> String:
 	var refusal := check_road(c)
 	if refusal == "":
 		roads[index_of(c)] = 1
+		changed.emit()
+	return refusal
+
+
+# --- Заставы ---
+
+## Застава ставится только на готовую дорогу.
+func check_roadblock(c: Vector2i) -> String:
+	if not in_bounds(c):
+		return REFUSE_OUT
+	if not has_road(c):
+		return REFUSE_NO_ROAD
+	if has_roadblock(c):
+		return REFUSE_HAS_ROADBLOCK
+	return ""
+
+
+func place_roadblock(c: Vector2i) -> String:
+	var refusal := check_roadblock(c)
+	if refusal == "":
+		roads[index_of(c)] = ROADBLOCK
 		changed.emit()
 	return refusal
 
@@ -407,6 +442,11 @@ func demolish(c: Vector2i) -> String:
 	var refusal := check_demolish(c)
 	if refusal == "":
 		var i := index_of(c)
+		# Снос на заставе убирает только её: дорога остаётся.
+		if roads[i] == ROADBLOCK:
+			roads[i] = 1
+			changed.emit()
+			return refusal
 		roads[i] = 0
 		houses.erase(i)
 		var id := building_at(c)
@@ -481,9 +521,9 @@ static func from_dict(d: Dictionary) -> RefCounted:
 	if t.size() != w * h or l.size() != w * h or r.size() != w * h:
 		return null
 	for i in w * h:
-		if not Terrain.is_valid(t[i]) or l[i] > MAX_LEVEL or r[i] > 1:
+		if not Terrain.is_valid(t[i]) or l[i] > MAX_LEVEL or r[i] > ROADBLOCK:
 			return null
-		if r[i] == 1 and not Terrain.can_road(t[i]):
+		if r[i] != 0 and not Terrain.can_road(t[i]):
 			return null
 	world.terrain = t
 	world.levels = l

@@ -25,12 +25,16 @@ static func access(world: RefCounted, cells: Array) -> PackedInt32Array:
 
 
 ## Расстояние по дороге от клеток sources до каждой клетки карты; -1 — не дойти.
-static func distances(world: RefCounted, sources: PackedInt32Array) -> PackedInt32Array:
+## stop_at_blocks — путь ходока службы: на клетку с заставой он не ступает и с неё
+## не выходит.
+static func distances(world: RefCounted, sources: PackedInt32Array, stop_at_blocks: bool = false) -> PackedInt32Array:
 	var dist := PackedInt32Array()
 	dist.resize(world.width * world.height)
 	dist.fill(-1)
 	var queue := PackedInt32Array()
 	for i in sources:
+		if stop_at_blocks and world.roads[i] == world.ROADBLOCK:
+			continue
 		dist[i] = 0
 		queue.append(i)
 	var head := 0
@@ -44,6 +48,8 @@ static func distances(world: RefCounted, sources: PackedInt32Array) -> PackedInt
 			if not world.has_road(n) or absi(world.level_at(n) - lv) > 1:
 				continue
 			var ni: int = world.index_of(n)
+			if stop_at_blocks and world.roads[ni] == world.ROADBLOCK:
+				continue
 			if dist[ni] == -1:
 				dist[ni] = dist[i] + 1
 				queue.append(ni)
@@ -61,11 +67,11 @@ static func nearest(dist: PackedInt32Array, cells: PackedInt32Array) -> int:
 
 ## Кратчайший путь по дороге от любой клетки from до любой клетки to.
 ## Пустой массив — пути нет.
-static func path(world: RefCounted, from: PackedInt32Array, to: PackedInt32Array) -> Array[Vector2i]:
+static func path(world: RefCounted, from: PackedInt32Array, to: PackedInt32Array, stop_at_blocks: bool = false) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if from.is_empty() or to.is_empty():
 		return result
-	var dist := distances(world, to)
+	var dist := distances(world, to, stop_at_blocks)
 	var at := -1
 	for i in from:
 		if dist[i] >= 0 and (at == -1 or dist[i] < dist[at]):
@@ -81,7 +87,7 @@ static func path(world: RefCounted, from: PackedInt32Array, to: PackedInt32Array
 			if not world.has_road(n) or absi(world.level_at(n) - lv) > 1:
 				continue
 			var ni: int = world.index_of(n)
-			if dist[ni] == dist[at] - 1:
+			if dist[ni] >= 0 and dist[ni] == dist[at] - 1:
 				at = ni
 				break
 		result.append(world.cell_of(at))

@@ -166,6 +166,7 @@ func _apply_tool(cell: Vector2i, report: bool) -> void:
 		"road": refusal = world.place_road(cell)
 		"house": refusal = world.place_house(cell)
 		"demolish": refusal = world.demolish(cell)
+		"roadblock": refusal = world.place_roadblock(cell)
 		_: refusal = world.place_building(_tool, cell)
 	if refusal != "" and report:
 		hud.show_message(tr(refusal))
@@ -176,6 +177,7 @@ func _check_tool(cell: Vector2i) -> String:
 		"road": return world.check_road(cell)
 		"house": return world.check_house(cell)
 		"demolish": return world.check_demolish(cell)
+		"roadblock": return world.check_roadblock(cell)
 		"": return ""
 	return world.check_building(_tool, cell)
 
@@ -205,7 +207,7 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 	if world.terrain_at(c) == Terrain.SPRING:
 		parts.append(tr("INFO_SERVES") % Balance.SPRING_JUGS)
 	elif world.has_road(c):
-		parts.append(tr("INFO_ROAD"))
+		parts.append(tr("INFO_ROADBLOCK") if world.has_roadblock(c) else tr("INFO_ROAD"))
 	elif world.has_house(c):
 		var hs: Dictionary = world.houses[world.index_of(c)]
 		if not world.house_has_road(c):
@@ -531,6 +533,9 @@ func _build_town() -> void:
 		w.place_house(Vector2i(x, 14))
 	for x in range(44, 50):
 		w.place_building("well", Vector2i(x, 16))
+	# Заставы: ходоки служб и торговец не уходят в хозяйственный квартал.
+	w.place_roadblock(Vector2i(40, 10))
+	w.place_roadblock(Vector2i(39, 12))
 
 
 func _build_demo() -> void:

@@ -7,6 +7,8 @@ signal action_requested(action: String)
 
 ## Порядок совпадает с клавишами 1–9.
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
+## Застава — в первой строке после сноса, без клавиши.
+const TOOLS_1B := ["roadblock"]
 ## Службы и сад — вторая строка, без клавиш.
 const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "garden"]
 ## Хозяйство части 3а — третья строка, без клавиш.
@@ -89,6 +91,13 @@ func _ready() -> void:
 		button.toggled.connect(_on_tool_toggled.bind(TOOLS[i]))
 		tool_row.add_child(button)
 		_tool_buttons[TOOLS[i]] = button
+	for tool in TOOLS_1B:
+		var button := _button("TOOL_" + tool.to_upper())
+		button.toggle_mode = true
+		button.button_group = group
+		button.toggled.connect(_on_tool_toggled.bind(tool))
+		tool_row.add_child(button)
+		_tool_buttons[tool] = button
 	for tool in TOOLS_2:
 		var button := _button("TOOL_" + tool.to_upper())
 		button.toggle_mode = true

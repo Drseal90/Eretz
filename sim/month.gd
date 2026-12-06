@@ -35,6 +35,13 @@ static func advance(world: RefCounted) -> Dictionary:
 	var dist := {}
 	for id: int in ids:
 		dist[id] = Roads.distances(world, Roads.access(world, world.building_cells(id)))
+	# Пути ходоков служб: заставы их останавливают. Носильщики, работники и те, кто
+	# идёт за водой и хлебом, ходят к своей цели и заставы не замечают.
+	var walk := {}
+	var any_blocks: bool = world.roadblock_count() > 0
+	for id: int in ids:
+		if Balance.BUILDINGS[world.buildings[id]["type"]].has("service"):
+			walk[id] = Roads.distances(world, Roads.access(world, world.building_cells(id)), true) if any_blocks else dist[id]
 
 	_assign_workers(world, rep, ids, dist, house_ids, house_access)
 	_rain_and_pools(world, m, ids)
@@ -42,9 +49,9 @@ static func advance(world: RefCounted) -> Dictionary:
 	_orchards_and_digs(world, rep, m, ids)
 	_carry_and_make(world, rep, ids, dist)
 	_bread(world, rep, ids, dist, house_ids, house_access)
-	_trade(world, rep, ids, dist, house_ids, house_access)
+	_trade(world, rep, ids, dist, walk, house_ids, house_access)
 	_water(world, rep, m, ids, dist, house_ids, house_access)
-	var served := _services(world, ids, dist, house_ids, house_access)
+	var served := _services(world, ids, walk, house_ids, house_access)
 	_levels_and_leaving(world, rep, house_ids, served)
 	_immigration(world, rep, house_ids)
 
@@ -302,11 +309,11 @@ static func _bread(world: RefCounted, rep: Dictionary, ids: Array, dist: Diction
 
 
 ## Торговец рынка с работниками берёт товары со складов не дальше GOODS_REACH от
-## рынка и разносит по домам своего маршрута (SERVICE_REACH). Дом берёт только
+## рынка и разносит по домам своего маршрута (SERVICE_REACH, до застав). Дом берёт только
 ## товары своего и следующего уровня: сначала каждый — на месяц, потом, если
 ## осталось, — про запас. Затем дома тратят месячную долю; товар, которого на
 ## месяц не хватило, считается отсутствующим, и дом запоминает причину.
-static func _trade(world: RefCounted, rep: Dictionary, ids: Array, dist: Dictionary, house_ids: Array, house_access: Dictionary) -> void:
+static func _trade(world: RefCounted, rep: Dictionary, ids: Array, dist: Dictionary, walk: Dictionary, house_ids: Array, house_access: Dictionary) -> void:
 	var markets := []
 	var visited := {}
 	var supplied := {}
@@ -315,7 +322,7 @@ static func _trade(world: RefCounted, rep: Dictionary, ids: Array, dist: Diction
 		if Balance.BUILDINGS[b["type"]].get("service", "") != "trader" or b["workers"] == 0:
 			continue
 		var stores := _buildings_near(world, id, ids, dist, func(src): return src["type"] == "warehouse")
-		var route := _houses_by_distance(dist[id], house_ids, house_access, Balance.SERVICE_REACH)
+		var route := _houses_by_distance(walk[id], house_ids, house_access, Balance.SERVICE_REACH)
 		markets.append([id, stores, route])
 		if stores.is_empty():
 			rep["markets_no_warehouse"] += 1
@@ -477,16 +484,16 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 
 
 ## Ходоки (ТЗ C4): ходок постройки с работниками обходит все дороги не дальше
-## SERVICE_REACH и обслуживает дома у этих дорог.
+## SERVICE_REACH и обслуживает дома у этих дорог. Через заставу ходок не проходит.
 ## Возвращает: номер дома -> {услуга: true}.
-static func _services(world: RefCounted, ids: Array, dist: Dictionary, house_ids: Array, house_access: Dictionary) -> Dictionary:
+static func _services(world: RefCounted, ids: Array, walk: Dictionary, house_ids: Array, house_access: Dictionary) -> Dictionary:
 	var served := {}
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		var service: String = Balance.BUILDINGS[b["type"]].get("service", "")
 		if service == "" or b["workers"] == 0:
 			continue
-		for i: int in _houses_by_distance(dist[id], house_ids, house_access, Balance.SERVICE_REACH):
+		for i: int in _houses_by_distance(walk[id], house_ids, house_access, Balance.SERVICE_REACH):
 			if not served.has(i):
 				served[i] = {}
 			served[i][service] = true

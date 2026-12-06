@@ -72,6 +72,8 @@ func _draw_cell(c: Vector2i) -> void:
 
 	var center := top + Vector2(0, Iso.HALF_H)
 	if road:
+		if world.has_roadblock(c):
+			_draw_roadblock(center)
 		return
 	if world.has_house(c):
 		var hs: Dictionary = world.houses[world.index_of(c)]
@@ -125,6 +127,15 @@ func _draw_tree(base: Vector2, scale_factor: float) -> void:
 	draw_colored_polygon(PackedVector2Array([
 		base + Vector2(-8, -3) * scale_factor, base + Vector2(0, -24) * scale_factor, base + Vector2(8, -3) * scale_factor
 	]), Color(0.22, 0.38, 0.20))
+
+
+## Застава на дороге: два столба и красная перекладина.
+func _draw_roadblock(center: Vector2) -> void:
+	var post := Color(0.36, 0.26, 0.18)
+	for dx in [-13.0, 13.0]:
+		draw_line(center + Vector2(dx, 4), center + Vector2(dx, -18), post, 3.0)
+	draw_line(center + Vector2(-15, -13), center + Vector2(15, -13), Color(0.82, 0.22, 0.18), 4.0)
+	draw_line(center + Vector2(-15, -6), center + Vector2(15, -6), Color(0.92, 0.88, 0.80), 2.0)
 
 
 ## Шатёр — жильё первого уровня.

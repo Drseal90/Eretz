@@ -114,7 +114,7 @@ func _draw_services() -> void:
 	for type in Balance.BUILDINGS:
 		if Balance.BUILDINGS[type].has("service"):
 			types.append(type)
-	_tint_roads(Roads.distances(world, _access_of(types, true)), Balance.SERVICE_REACH, Color(0.70, 0.40, 0.95, 0.50))
+	_tint_roads(Roads.distances(world, _access_of(types, true), true), Balance.SERVICE_REACH, Color(0.70, 0.40, 0.95, 0.50))
 	for i in world.houses:
 		var hs: Dictionary = world.houses[i]
 		if hs["people"] == 0:
@@ -150,7 +150,8 @@ func _draw_preview() -> void:
 		if not world.in_bounds(c):
 			return
 	var access := Roads.access(world, cells)
-	var dist := Roads.distances(world, access)
+	# Зона службы обрывается на заставах, как и путь её ходока.
+	var dist := Roads.distances(world, access, Balance.BUILDINGS[_preview_type].has("service"))
 	var reach := reach_of(_preview_type)
 	_tint_roads(dist, reach, Color(0.30, 1.0, 0.45, 0.40))
 	if _preview_type == "well" or _preview_type == "pool":
