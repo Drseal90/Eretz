@@ -1,19 +1,17 @@
 extends RefCounted
-## Картинки земли и предметов из папки assets/terrain/ (сняты в Blender,
-## скрипт tools/relief/terrain_tiles.py). Файлы читаются прямо с диска, как
-## картинки домов. Пока файла нет, карта рисуется цветными ромбами.
-##   ground_<вид>.png — бесшовный кусок земли сверху, на TILE_CELLS×TILE_CELLS клеток
-##   oak_N, bush_N, stone_N.png — дерево, куст, камень в изометрии; центр клетки
-##   приходится на точку ANCHOR от левого верхнего угла картинки
+## Картинки земли и предметов от ChatGPT. Бесшовные текстуры земли лежат в
+## assets/terrain/, предметы (дуб, маслина, куст, валун, родник) — в assets/objects/.
+## Их готовит tools/prepare_art.gd из исходных картинок в assets/source/.
+## Файлы читаются прямо с диска, как картинки домов. Пока файла нет, карта
+## рисуется цветными ромбами.
 
 const Terrain = preload("res://sim/terrain.gd")
 
 const FOLDER := "res://assets/terrain/"
+const OBJECTS := "res://assets/objects/"
 ## Сколько клеток по стороне покрывает одна картинка земли.
-const TILE_CELLS := 4.0
-## Где в картинке предмета стоит центр клетки (от нижнего края).
-const PROP_FOOT := {"oak": 24.0, "bush": 20.0, "stone": 20.0}
-const PROP_VARIANTS := 3
+const TILE_CELLS := 8.0
+const PROP_VARIANTS := 4
 
 const GROUND := {
 	Terrain.PLAIN: "plain", Terrain.FERTILE: "fertile", Terrain.PASTURE: "pasture",
@@ -27,24 +25,24 @@ static var _textures := {}
 
 ## Земля для типа клетки или null.
 static func ground(t: int) -> Texture2D:
-	return _load("ground_" + GROUND.get(t, "plain"))
+	return _load(FOLDER + GROUND.get(t, "plain"))
 
 
 static func road() -> Texture2D:
-	return _load("ground_road")
+	return _load(FOLDER + "road")
 
 
 static func cliff() -> Texture2D:
-	return _load("ground_cliff")
+	return _load(FOLDER + "cliff")
 
 
-## Предмет: kind — oak, bush или stone; variant — номер картинки.
+## Предмет: kind — oak, olive, bush, boulder или spring; variant — номер картинки.
 static func prop(kind: String, variant: int) -> Texture2D:
-	return _load("%s_%d" % [kind, variant % PROP_VARIANTS])
+	return _load(OBJECTS + "%s_%d" % [kind, variant % PROP_VARIANTS])
 
 
 static func _load(name: String) -> Texture2D:
-	var path := FOLDER + name + ".png"
+	var path := name + ".png"
 	if not _textures.has(path):
 		_textures[path] = null
 		if FileAccess.file_exists(path):

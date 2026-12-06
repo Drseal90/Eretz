@@ -266,33 +266,39 @@ func _draw_road_bends(c: Vector2i, lv: int, tint: Color) -> void:
 		draw_colored_polygon(screen, tint, uv, tex)
 
 
-## Деревья, кусты и камни из картинок. false — картинок нет, рисуем заглушки.
+## Деревья, кусты, камни и родник из картинок. false — картинок нет, рисуем заглушки.
+## Каждый предмет: [вид, сдвиг от центра клетки, ширина в точках].
 func _draw_props(c: Vector2i, t: int, center: Vector2) -> bool:
 	var h := ((c.x * 73856093) ^ (c.y * 19349663)) & 0x7fffffff
+	var jitter := Vector2((h >> 8) % 13 - 6, (h >> 12) % 7 - 3)
 	var spots: Array = []
 	match t:
 		Terrain.FOREST:
-			spots = [["oak", Vector2(-12, -3)], ["oak", Vector2(12, 1)], ["oak", Vector2(0, 7)]]
+			spots = [["oak", jitter, 68.0 + (h >> 16) % 12]]
 		Terrain.SCRUB:
-			spots = [["bush", Vector2(-10, 0)], ["bush", Vector2(9, 3)]]
+			spots = [["bush", jitter + Vector2(-8, -3), 26.0]]
+			if h % 3 != 0:
+				spots.append(["bush", -jitter + Vector2(10, 4), 22.0])
 		Terrain.ROCK:
-			spots = [["stone", Vector2(-4, 1)]] if h % 3 == 0 else []
-		Terrain.PASTURE:
-			spots = [["bush", Vector2(0, 0)]] if h % 9 == 0 else []
+			spots = [["boulder", jitter, 30.0 + (h >> 16) % 10]] if h % 3 == 0 else []
 		Terrain.SPRING:
-			return false
+			spots = [["spring", Vector2(0, 6), 58.0]]
 		_:
 			return TerrainArt.ground(t) != null
 	for i in spots.size():
 		var kind: String = spots[i][0]
-		var tex := TerrainArt.prop(kind, (h >> (i * 3)) % 7)
+		var pick := h >> (i * 3)
+		var tex := TerrainArt.prop(kind, pick)
 		if tex == null:
 			return false
-		# Небольшой сдвиг, чтобы лес не стоял ровными рядами.
-		var jitter := Vector2(((h >> (i * 5)) % 7) - 3, ((h >> (i * 5 + 3)) % 5) - 2)
-		var foot: Vector2 = center + spots[i][1] + jitter
-		var size := tex.get_size()
-		draw_texture(tex, foot - Vector2(size.x * 0.5, size.y - TerrainArt.PROP_FOOT[kind]))
+		var width: float = spots[i][2]
+		var height := width * tex.get_height() / tex.get_width()
+		var foot: Vector2 = center + spots[i][1]
+		var rect := Rect2(foot.x - width * 0.5, foot.y - height * 0.88, width, height)
+		# Каждый второй предмет отражён, чтобы лес не повторялся.
+		if (pick >> 5) % 2 == 1:
+			rect = Rect2(rect.position.x + width, rect.position.y, -width, height)
+		draw_texture_rect(tex, rect, false)
 	return true
 
 
@@ -312,10 +318,11 @@ func _draw_cliff(c: Vector2i, lv: int, road: bool, dir: Vector2i, a: Vector2, b:
 	var tex := TerrainArt.cliff()
 	if tex != null and color == base_color:
 		# Камень обрыва: та же картинка, затенённая по стороне.
-		var u0 := float(c.x + c.y) / TerrainArt.TILE_CELLS
+		# Полоса обрыва 768×256: на сторону клетки — 64 точки по ширине, на уровень — 64 по высоте.
+		var u0 := float((c.x + c.y) % 12) / 12.0
 		var v1 := (lv - n_level) * 0.25
-		var uv := PackedVector2Array([Vector2(u0, 0), Vector2(u0 + 0.25, 0), Vector2(u0 + 0.25, v1), Vector2(u0, v1)])
-		var shade := Color(0.78, 0.74, 0.70) if dir == Vector2i(0, 1) else Color(0.62, 0.58, 0.55)
+		var uv := PackedVector2Array([Vector2(u0, 0), Vector2(u0 + 1.0 / 12.0, 0), Vector2(u0 + 1.0 / 12.0, v1), Vector2(u0, v1)])
+		var shade := Color(1, 1, 1) if dir == Vector2i(0, 1) else Color(0.72, 0.72, 0.72)
 		draw_colored_polygon(quad, shade, uv, tex)
 	else:
 		draw_colored_polygon(quad, color)
@@ -536,13 +543,14 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 					if fruit:
 						draw_circle(a.lerp(e, 0.5), 2.0, Color(0.45, 0.20, 0.50))
 			else:
-				var leaf := Color(0.45, 0.55, 0.40) if type == "olive_grove" else Color(0.30, 0.52, 0.26)
-				var r := 4.0 if young else 9.0
-				draw_line(cell_mid, cell_mid + Vector2(0, -r), Color(0.36, 0.26, 0.18), 2.0)
-				draw_circle(cell_mid + Vector2(0, -r - 3), r, leaf)
-				if fruit:
-					draw_circle(cell_mid + Vector2(-3, -r - 2), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
-					draw_circle(cell_mid + Vector2(3, -r - 5), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
+				var olive := TerrainArt.prop("olive", c.x * 7 + c.y * 3) if type == "olive_grove" else null
+				if olive != null:
+					# Маслина из картинки: молодая — вдвое меньше.
+					var width := 30.0 if young else 56.0
+					var height := width * olive.get_height() / olive.get_width()
+					draw_texture_rect(olive, Rect2(cell_mid.x - width * 0.5, cell_mid.y - height * 0.88, width, height), false)
+				else:
+					_draw_fruit_tree(type, cell_mid, young, fruit)
 		"pasture":
 			var cell_mid := (diamond[0] + diamond[2]) * 0.5
 			draw_colored_polygon(_inset(diamond, 0.94), Color(0.66, 0.74, 0.44))
@@ -670,6 +678,17 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 		if need > 0 and b["workers"] == 0:
 			draw_circle(mid + Vector2(0, -44), 5.0, Color(0.95, 0.80, 0.20))
 	_labels.append([mid + Vector2(0, Iso.HALF_H * size + 4), tr("TOOL_" + type.to_upper())])
+
+
+## Дерево сада без картинки: ствол и круглая крона, с плодами после сбора.
+func _draw_fruit_tree(type: String, cell_mid: Vector2, young: bool, fruit: bool) -> void:
+	var leaf := Color(0.45, 0.55, 0.40) if type == "olive_grove" else Color(0.30, 0.52, 0.26)
+	var r := 4.0 if young else 9.0
+	draw_line(cell_mid, cell_mid + Vector2(0, -r), Color(0.36, 0.26, 0.18), 2.0)
+	draw_circle(cell_mid + Vector2(0, -r - 3), r, leaf)
+	if fruit:
+		draw_circle(cell_mid + Vector2(-3, -r - 2), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
+		draw_circle(cell_mid + Vector2(3, -r - 5), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
 
 
 ## Ромб квадрата size×size клеток, top — его дальний угол.

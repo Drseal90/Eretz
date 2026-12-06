@@ -1,11 +1,14 @@
 # Картинки земли
 
-Сняты в Blender скриптом `tools/relief/terrain_tiles.py`. Игра читает их с диска
-(`view/terrain_art.gd`); если файла нет, клетка рисуется цветным ромбом, как раньше.
+Текстуры земли от ChatGPT. Исходные картинки — `assets/source/`, бесшовные текстуры
+и вырезанные предметы готовит `tools/prepare_art.gd`
+(`Godot_Console.exe --headless --path . --script res://tools/prepare_art.gd`).
+Игра читает их с диска (`view/terrain_art.gd`); если файла нет, клетка рисуется
+цветным ромбом.
 
-- `ground_<вид>.png` — земля сверху, бесшовный кусок на 4×4 клетки: plain (равнина),
-  fertile (пашня), pasture (пастбище), rock (скала), forest (земля в лесу), scrub
-  (кустарник), sand (песок), wadi (вади), water (вода), road (дорога), cliff (обрыв).
-- `oak_0..2.png` — дубы, `bush_0..2.png` — кусты, `stone_0..2.png` — камни, в той же
-  изометрии, что и игра. Центр клетки — посередине картинки, на 24 (дуб) или 20
-  (куст, камень) точек выше нижнего края.
+- `<вид>.png` — бесшовная земля сверху на 8×8 клеток: plain, fertile, pasture, rock,
+  forest, scrub, sand, wadi, water, road; `cliff.png` — слоистый камень обрыва.
+- `assets/objects/` — дуб, маслина, куст, валун, родник, по 4 варианта.
+
+Прежний вариант земли, снятый в Blender, можно пересобрать скриптом
+`tools/relief/terrain_tiles.py`.
