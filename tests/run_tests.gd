@@ -17,6 +17,7 @@ const MapFile = preload("res://sim/map_file.gd")
 const MapDraw = preload("res://sim/map_draw.gd")
 const MapCheck = preload("res://sim/map_check.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
+const HouseInfo = preload("res://sim/house_info.gd")
 
 var _passed := 0
 var _failed := 0
@@ -78,6 +79,8 @@ func _init() -> void:
 	_test_map_check()
 	_test_map_edit()
 	_test_giva_map()
+	_test_house_info()
+	_test_house_catalog()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -902,8 +905,7 @@ func _plan_town(with_food: bool) -> RefCounted:
 		w.place_building("bakery", Vector2i(25, 11))
 	return w
 
-# ================= Этап 2 «Услуги и рост домов» =================
-
+# ================= Этап 2 «Услуги и рост домов» ==========
 func _test_services_reach() -> void:
 	var w := _road_world(60, 10, 5)
 	w.place_building("altar", Vector2i(0, 4))
@@ -2704,3 +2706,65 @@ func _test_giva_map() -> void:
 	for i in 3:
 		Month.advance(giva)
 	_check(giva.population() > 0, "Гива: у дороги с колодцем селятся переселенцы")
+
+
+## Окно дома: что можно открыть и что окно показывает.
+func _test_house_info() -> void:
+	var w := _flat_world()
+	var c := Vector2i(5, 5)
+	_check(not HouseInfo.can_open(w, c), "пустую клетку открыть нельзя")
+	_check(HouseInfo.describe(w, c).is_empty(), "у пустой клетки нет сведений дома")
+	w.place_house(c)
+	_check(not HouseInfo.can_open(w, c), "пустой участок без жильцов не открывается")
+	var hs: Dictionary = w.houses[w.index_of(c)]
+	hs["people"] = 4
+	hs["bread"] = 13
+	hs["water"] = World.WATER_FULL
+	_check(HouseInfo.can_open(w, c), "дом с жильцами открывается")
+	var info := HouseInfo.describe(w, c)
+	_check(info["kind"] == "tent", "дом 1-го уровня — шатёр")
+	_check(info["people"] == 4 and info["capacity"] == 4, "окно показывает жильцов и места")
+	_check(info["workers"] == 2, "из 4 жильцов работают 2")
+	_check(info["bread"] == 13 and info["bread_months"] == 3, "13 хлебов на 4 человек хватит на 3 месяца")
+	_check(info["goods"].is_empty(), "шатру товары не нужны")
+	_check(info["warnings"].is_empty(), "сытому дому с водой ничего не грозит")
+	_check(info["fading"].is_empty() and not info["top"], "шатру есть куда расти, и ничего не пропало")
+	_check(info["water"] == World.WATER_FULL, "окно показывает воду")
+
+	hs["level"] = 2
+	hs["people"] = 6
+	hs["thirst"] = 1
+	hs["hunger"] = 1
+	info = HouseInfo.describe(w, c)
+	_check(info["kind"] == "hut", "дом 2-го уровня — хижина")
+	_check(not info["top"], "хижине есть куда расти")
+	var keys := []
+	for warn in info["warnings"]:
+		keys.append(warn[0])
+		_check(warn[1] == 1, "до беды %s остался 1 месяц" % warn[0])
+	_check(keys == ["HOUSE_WARN_THIRST", "HOUSE_WARN_HUNGER"], "окно предупреждает о жажде и голоде")
+	hs["level"] = Balance.MAX_HOUSE_LEVEL
+	hs["thirst"] = 0
+	hs["hunger"] = 0
+	info = HouseInfo.describe(w, c)
+	_check(info["top"] and info["kind"] == "noble", "дому знати расти некуда")
+	_check(info["goods"].size() == World.wanted_goods(Balance.MAX_HOUSE_LEVEL).size(), "окно показывает товары, которые нужны дому знати")
+
+	w.demolish(c)
+	_check(not HouseInfo.can_open(w, c), "снесённый дом открыть нельзя")
+
+
+## Девять домов по картинкам: у каждого есть описание, картинка и место в плане.
+func _test_house_catalog() -> void:
+	_check(HouseInfo.ORDER.size() == 9 and HouseInfo.CATALOG.size() == 9, "в каталоге девять домов")
+	for level in HouseInfo.KINDS:
+		var k: String = HouseInfo.KINDS[level]
+		_check(HouseInfo.CATALOG.has(k) and HouseInfo.CATALOG[k]["level"] == level, "дом %d-го уровня (%s) есть в каталоге с тем же уровнем" % [level, k])
+	for level in Balance.HOUSE_CAPACITY:
+		var k: String = HouseInfo.kind(level)
+		_check(HouseInfo.CATALOG[k]["people"] == Balance.HOUSE_CAPACITY[level], "жильцов в каталоге (%s) столько же, сколько в балансе" % k)
+	for k in HouseInfo.ORDER:
+		var info := HouseInfo.describe_kind(k)
+		_check(info["showcase"] and info["kind"] == k, "дом выставки %s описан" % k)
+		var has_picture := FileAccess.file_exists("res://assets/houses/%s_closed.png" % k) or FileAccess.file_exists("res://assets/houses/%s_open.png" % k)
+		_check(has_picture, "у дома %s есть картинка" % k)

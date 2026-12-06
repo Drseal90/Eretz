@@ -12,6 +12,8 @@ const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
 const OverlayView = preload("res://view/overlay_view.gd")
 const Hud = preload("res://ui/hud.gd")
+const HousePanel = preload("res://ui/house_panel.gd")
+const HouseInfo = preload("res://sim/house_info.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
@@ -41,6 +43,7 @@ var map_view: Node2D
 var cursor: Node2D
 var camera: Camera2D
 var hud: CanvasLayer
+var house_panel: CanvasLayer
 
 var _tool := ""
 var _painting := false
@@ -50,6 +53,11 @@ var _mouse := Vector2.ZERO
 ## Включён ли редактор карт и какой стороной кисть.
 var _editor := false
 var _brush := 1
+## Дом, открытый в окне дома, или NO_CELL. Для дома с выставки — дальний угол участка.
+var _selected := Iso.NO_CELL
+var _selected_showcase := false
+## Выставка домов: вид дома -> дальний угол участка. Только для просмотра, не сохраняется.
+var _showcase := {}
 
 
 func _ready() -> void:
@@ -68,6 +76,9 @@ func _ready() -> void:
 	add_child(hud)
 	hud.tool_selected.connect(_on_tool_selected)
 	hud.action_requested.connect(_on_action)
+	house_panel = HousePanel.new()
+	add_child(house_panel)
+	house_panel.closed.connect(_close_house)
 	_mouse = get_viewport().get_mouse_position()
 	var first := MapFile.load_map(MapFile.ROOT.path_join(FIRST_MAP))
 	_use_world(first if first != null else _new_world(FIRST_SEED))
@@ -94,6 +105,9 @@ func _use_world(w: RefCounted) -> void:
 	_hover = Iso.NO_CELL
 	if _editor:
 		hud.set_editor(true, world.map_name)
+	_close_house()
+	_showcase.clear()
+	map_view.set_showcase(_showcase)
 	_update_counts()
 
 
@@ -138,9 +152,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				_painting = event.pressed and _tool != ""
 				if _painting:
 					_apply_tool(_hover, true)
+				elif event.pressed and _tool == "":
+					if map_view.showcase.has(_hover):
+						_open_house(map_view.showcase[_hover][1], true)
+					elif HouseInfo.can_open(world, _hover):
+						_open_house(_hover)
+					else:
+						_close_house()
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					hud.select_tool("")
+					_close_house()
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
@@ -155,7 +177,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.select_tool(Hud.TOOLS[number])
 			return
 		match event.keycode:
-			KEY_ESCAPE: hud.select_tool("")
+			KEY_ESCAPE:
+				if _selected != Iso.NO_CELL:
+					_close_house()
+				else:
+					hud.select_tool("")
 			KEY_SPACE: _on_action("speed0" if clock.speed != 0 else "speed1")
 			KEY_F1: _on_action("layer_water")
 			KEY_F2: _on_action("layer_bread")
@@ -164,6 +190,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
 			KEY_G: _on_action("grid")
+			KEY_H: _on_action("showcase")
 
 
 func _move_camera(offset: Vector2) -> void:
@@ -178,6 +205,16 @@ func _zoom(factor: float) -> void:
 
 
 func _apply_tool(cell: Vector2i, report: bool) -> void:
+	if not _tool.begins_with(EDIT) and map_view.showcase.has(cell):
+		if _tool == "demolish":
+			var origin: Vector2i = map_view.showcase[cell][1]
+			_showcase.erase(map_view.showcase[cell][0])
+			map_view.set_showcase(_showcase)
+			if _selected == origin and _selected_showcase:
+				_close_house()
+		elif report:
+			hud.show_message(tr(World.REFUSE_OCCUPIED))
+		return
 	var refusal: String
 	if _tool.begins_with(EDIT):
 		if cell == Iso.NO_CELL:
@@ -192,6 +229,8 @@ func _apply_tool(cell: Vector2i, report: bool) -> void:
 func _check_tool(cell: Vector2i) -> String:
 	if _tool == "":
 		return ""
+	if not _tool.begins_with(EDIT) and map_view.showcase.has(cell):
+		return "" if _tool == "demolish" else World.REFUSE_OCCUPIED
 	if not _tool.begins_with(EDIT):
 		return world.check_buy(_tool, cell)
 	var tool := _tool.trim_prefix(EDIT)
@@ -220,6 +259,14 @@ func _tool_size() -> int:
 
 func _update_cursor() -> void:
 	overlay.set_preview(_tool, _hover)
+	# Без инструмента дом под указателем показывается открытым, его можно открыть щелчком.
+	var hover_house := Iso.NO_CELL
+	if _tool == "" and map_view.showcase.has(_hover):
+		hover_house = map_view.showcase[_hover][1]
+	elif _tool == "" and _hover != Iso.NO_CELL and HouseInfo.can_open(world, _hover):
+		hover_house = _hover
+	map_view.set_open_houses(hover_house, _selected)
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hover_house != Iso.NO_CELL else Input.CURSOR_ARROW)
 	if _hover == Iso.NO_CELL:
 		cursor.show_cell(Iso.NO_CELL, 0, CursorView.NEUTRAL)
 		hud.set_info("")
@@ -249,7 +296,10 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		parts.append(tr("INFO_ENTRY"))
 	if c == world.exit_point:
 		parts.append(tr("INFO_EXIT"))
-	if world.terrain_at(c) == Terrain.SPRING:
+	if map_view.showcase.has(c):
+		parts.append(tr("HOUSE_" + String(map_view.showcase[c][0]).to_upper()))
+		parts.append(tr("INFO_SHOWCASE"))
+	elif world.terrain_at(c) == Terrain.SPRING:
 		parts.append(tr("INFO_SERVES") % Balance.SPRING_JUGS)
 	elif world.has_road(c):
 		parts.append(tr("INFO_ROADBLOCK") if world.has_roadblock(c) else tr("INFO_ROAD"))
@@ -394,6 +444,39 @@ func _update_counts() -> void:
 		var text := tr(trouble[0])
 		lines.append(text % trouble[1] if text.contains("%d") else text)
 	hud.set_troubles("\n".join(lines))
+	_refresh_house()
+
+
+# --- Окно дома ---
+
+func _open_house(c: Vector2i, from_showcase := false) -> void:
+	_selected = c
+	_selected_showcase = from_showcase
+	_refresh_house()
+
+
+func _close_house() -> void:
+	_selected = Iso.NO_CELL
+	_selected_showcase = false
+	if house_panel != null:
+		house_panel.hide_house()
+
+
+## Обновляет окно дома; если дом опустел или снесён — закрывает окно.
+func _refresh_house() -> void:
+	if _selected == Iso.NO_CELL:
+		return
+	var info := {}
+	if _selected_showcase:
+		var entry: Array = map_view.showcase.get(_selected, [])
+		if not entry.is_empty():
+			info = HouseInfo.describe_kind(entry[0])
+	else:
+		info = HouseInfo.describe(world, _selected)
+	if info.is_empty():
+		_close_house()
+	else:
+		house_panel.show_house(info)
 
 
 ## Что принёс последний караван: одна строка для сообщения и окна «Торговля».
@@ -477,6 +560,8 @@ func _on_action(action: String) -> void:
 				hud.show_message(tr("LAYER_OFF"))
 			else:
 				hud.show_message(tr("LAYER_%s_HINT" % layer.to_upper()), 12.0)
+		"showcase":
+			_build_showcase()
 		"speed0", "speed1", "speed2", "speed3":
 			clock.set_speed(int(action.trim_prefix("speed")))
 			hud.set_speed(clock.speed)
@@ -526,10 +611,15 @@ func _map_check_text() -> String:
 # --map-check    проверить карту и напечатать итог
 # --cam=<x,y>    навести камеру на клетку
 # --layer=<имя>  включить слой: water, bread, services, troubles
+# --open-house  открыть окно первого заселённого дома
+# --showcase     поставить выставку всех девяти домов
+# --open-showcase=<вид>  открыть окно дома с выставки (tent, hut, palace…)
+# --shot-delay=<сек>     подождать перед снимком
 # --shot=<файл>  сохранить снимок экрана и выйти
 
 func _run_debug_args() -> void:
 	var shot := ""
+	var shot_delay := 0.0
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--demo":
 			_build_demo()
@@ -543,6 +633,21 @@ func _run_debug_args() -> void:
 			await _paint_test()
 		elif arg == "--trade":
 			_on_action("trade")
+		elif arg == "--open-house":
+			for i in world.houses:
+				if world.houses[i]["people"] > 0:
+					_open_house(world.cell_of(i))
+					camera.position = Iso.cell_center(_selected, world.level_at(_selected))
+					break
+		elif arg == "--showcase":
+			_build_showcase()
+		elif arg.begins_with("--open-showcase="):
+			var kind := arg.trim_prefix("--open-showcase=")
+			if _showcase.has(kind):
+				_open_house(_showcase[kind], true)
+				camera.position = Iso.cell_center(_selected, world.level_at(_selected))
+		elif arg.begins_with("--shot-delay="):
+			shot_delay = float(arg.trim_prefix("--shot-delay="))
 		elif arg == "--grid":
 			map_view.show_grid = true
 		elif arg.begins_with("--months="):
@@ -591,6 +696,8 @@ func _run_debug_args() -> void:
 	if shot != "":
 		for i in 12:
 			await get_tree().process_frame
+		if shot_delay > 0.0:
+			await get_tree().create_timer(shot_delay).timeout
 		get_viewport().get_texture().get_image().save_png(shot)
 		get_tree().quit()
 
@@ -776,3 +883,47 @@ func _demo_building(type: String, mid: Vector2i) -> void:
 				best = c
 	if best != Iso.NO_CELL:
 		world.place_building(type, best)
+
+
+## Выставка домов: все девять домов по картинкам ставятся рядом с серединой экрана
+## на свободную ровную землю. Они только для просмотра: в них не живут, они не
+## сохраняются; убрать — инструментом «Снос».
+func _build_showcase() -> void:
+	_showcase.clear()
+	map_view.set_showcase(_showcase)
+	var center := Iso.pick(world, camera.position)
+	if center == Iso.NO_CELL:
+		center = Vector2i(world.width / 2, world.height / 2)
+	var taken := {}
+	for kind in HouseInfo.ORDER:
+		var size: int = HouseInfo.CATALOG[kind]["size"]
+		var best := Iso.NO_CELL
+		for radius in range(0, 30):
+			for y in range(center.y - radius, center.y + radius + 1):
+				for x in range(center.x - radius, center.x + radius + 1):
+					if maxi(absi(x - center.x), absi(y - center.y)) != radius:
+						continue
+					var c := Vector2i(x, y)
+					if _showcase_fits(c, size, taken) and (best == Iso.NO_CELL or (c - center).length_squared() < (best - center).length_squared()):
+						best = c
+			if best != Iso.NO_CELL:
+				break
+		if best == Iso.NO_CELL:
+			continue
+		_showcase[kind] = best
+		# Вокруг дома оставляем проход, чтобы картинки соседей не наползали друг на друга.
+		for dy in range(-2, size + 2):
+			for dx in range(-2, size + 2):
+				taken[best + Vector2i(dx, dy)] = true
+	map_view.set_showcase(_showcase)
+	hud.show_message(tr("MSG_SHOWCASE") % _showcase.size())
+
+
+func _showcase_fits(origin: Vector2i, size: int, taken: Dictionary) -> bool:
+	var lv: int = world.level_at(origin) if world.in_bounds(origin) else 0
+	for c in World.footprint(origin, size):
+		if not world.in_bounds(c) or taken.has(c) or not world.is_free(c):
+			return false
+		if not Terrain.can_build(world.terrain_at(c)) or world.level_at(c) != lv:
+			return false
+	return true

@@ -16,7 +16,7 @@ const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "potte
 ## Материалы и торговля части 3в — четвёртая строка, без клавиш.
 const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 const LAYERS := ["water", "bread", "services", "troubles"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"], ["showcase", "BTN_SHOWCASE"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 const Balance = preload("res://data/balance.gd")
