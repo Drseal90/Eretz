@@ -9,6 +9,8 @@ signal action_requested(action: String)
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
 ## Службы и сад — вторая строка, без клавиш.
 const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "garden"]
+## Хозяйство части 3а — третья строка, без клавиш.
+const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "pottery", "olive_grove", "oil_press", "vineyard", "winery", "pasture", "spinnery", "weaver"]
 const LAYERS := ["water", "bread", "services", "troubles"]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
@@ -53,7 +55,7 @@ func _ready() -> void:
 	help.add_theme_font_size_override("font_size", 13)
 	top_box.add_child(help)
 
-	# Нижняя панель: сведения о клетке, две строки инструментов и строка действий.
+	# Нижняя панель: сведения о клетке, три строки инструментов и строка действий.
 	var bar := PanelContainer.new()
 	add_child(bar)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -61,7 +63,8 @@ func _ready() -> void:
 	var rows := VBoxContainer.new()
 	bar.add_child(_with_margin(rows))
 	_info = Label.new()
-	_info.clip_text = true
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info.custom_minimum_size.x = 1500
 	_info.add_theme_color_override("font_color", Color(0.95, 0.93, 0.80))
 	rows.add_child(_info)
 	var tool_row := HBoxContainer.new()
@@ -70,6 +73,9 @@ func _ready() -> void:
 	var tool_row_2 := HBoxContainer.new()
 	tool_row_2.add_theme_constant_override("separation", 6)
 	rows.add_child(tool_row_2)
+	var tool_row_3 := HBoxContainer.new()
+	tool_row_3.add_theme_constant_override("separation", 6)
+	rows.add_child(tool_row_3)
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 6)
 	rows.add_child(action_row)
@@ -89,6 +95,13 @@ func _ready() -> void:
 		button.button_group = group
 		button.toggled.connect(_on_tool_toggled.bind(tool))
 		tool_row_2.add_child(button)
+		_tool_buttons[tool] = button
+	for tool in TOOLS_3:
+		var button := _button("TOOL_" + tool.to_upper())
+		button.toggle_mode = true
+		button.button_group = group
+		button.toggled.connect(_on_tool_toggled.bind(tool))
+		tool_row_3.add_child(button)
 		_tool_buttons[tool] = button
 	tool_row_2.add_child(VSeparator.new())
 	var layer_group := ButtonGroup.new()

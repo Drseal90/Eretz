@@ -4,6 +4,8 @@ extends RefCounted
 ## Одинаковое зерно всегда даёт одинаковую карту.
 
 const Terrain = preload("res://sim/terrain.gd")
+const Balance = preload("res://data/balance.gd")
+const World = preload("res://sim/world.gd")
 
 
 static func generate(world: RefCounted, w: int, h: int, seed_value: int) -> void:
@@ -72,3 +74,32 @@ static func generate(world: RefCounted, w: int, h: int, seed_value: int) -> void
 		if world.levels[i] <= 1 and world.terrain[i] != Terrain.WADI:
 			world.terrain[i] = Terrain.SPRING
 			break
+
+	_old_groves(world)
+
+
+## Старые оливковые рощи и виноградники (ТЗ C6): посажены задолго до игрока и
+## плодоносят сразу. Стоят на ровных местах вне пашни, в стороне от середины карты.
+static func _old_groves(world: RefCounted) -> void:
+	var mid := Vector2i(world.width / 2, world.height / 2)
+	var spots := []
+	for y in world.height:
+		for x in world.width:
+			var d := (Vector2i(x, y) - mid).length_squared()
+			if d >= 16 * 16 and d <= 28 * 28:
+				spots.append(d * 1000000 + y * 1000 + x)
+	spots.sort()
+	var placed := 0
+	for spot: int in spots:
+		if placed >= Balance.OLD_GROVES_ON_MAP * 2:
+			break
+		var c := Vector2i(spot % 1000, (spot / 1000) % 1000)
+		# Вокруг рощи остаётся свободная полоса в клетку: для дороги и соседей.
+		var clear := true
+		for cell in World.footprint(c - Vector2i(1, 1), 5):
+			if not world.in_bounds(cell) or world.building_at(cell) != 0 or world.terrain_at(cell) == Terrain.FERTILE:
+				clear = false
+				break
+		var type := "olive_grove" if placed % 2 == 0 else "vineyard"
+		if clear and world.place_old(type, c) == "":
+			placed += 1

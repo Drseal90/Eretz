@@ -22,14 +22,16 @@ const ROAD_REACH := 2
 const HOUSE_CAPACITY := {1: 4, 2: 6, 3: 8, 4: 10, 5: 12, 6: 14}
 const MAX_HOUSE_LEVEL := 6
 ## Уровень дома -> что нужно, чтобы до него дойти (сверх нужного уровням ниже).
-## На этапе 2 дома растут услугами; товары добавятся в требования на этапе 3.
 ## water — воды хватает; bread — пекарня рядом и дом сыт; appeal — привлекательное
-## место; остальное — услуги ходоков.
+## место; trader, priest, judge, scribe, healer, guard — услуги ходоков;
+## pottery, oil, wine, cloth — товары (часть 3а); food2 и food3 — два и три вида
+## пищи (хлеб и ещё один или два вида из EXTRA_FOODS).
+## Таблица утверждена руководителем 2026-12-06.
 const LEVEL_NEEDS := {
 	2: ["water"],
-	3: ["bread", "trader"],
-	4: ["priest", "judge"],
-	5: ["scribe", "healer"],
+	3: ["bread", "trader", "pottery"],
+	4: ["priest", "judge", "food2", "oil"],
+	5: ["scribe", "healer", "food3", "wine", "cloth"],
 	6: ["guard", "appeal"],
 }
 ## Дом уровня знати не даёт работников (ТЗ C3).
@@ -113,10 +115,72 @@ const BREAD_PER_PERSON := 1
 ## На сколько месяцев вперёд дом запасает хлеб из пекарни.
 const HOUSE_BREAD_MONTHS := 2
 
+# --- Товары для домов (ТЗ C3, C6–C8; часть 3а, числа стартовые) ---
+## Товары, которые лежат на складе и которые торговец разносит по домам.
+const GOODS := ["lentils", "figs", "pottery", "oil", "wine", "cloth"]
+## Виды пищи сверх хлеба.
+const EXTRA_FOODS := ["lentils", "figs"]
+## С какого уровня дома нужен товар. Дом берёт товары своего и следующего уровня.
+const GOOD_FROM_LEVEL := {"pottery": 3, "lentils": 4, "figs": 4, "oil": 4, "wine": 5, "cloth": 5}
+## Сколько товара тратит один жилец в месяц (на дом округляется до целого, не меньше 1):
+## пищи — мера на 4 жильцов, остального — единица на 10 жильцов.
+const GOODS_PER_PERSON := {"lentils": 0.25, "figs": 0.25, "pottery": 0.1, "oil": 0.1, "wine": 0.1, "cloth": 0.1}
+## На сколько месяцев вперёд дом запасает товары у торговца.
+const HOUSE_GOODS_MONTHS := 2
+## Сколько единиц каждого товара вмещает склад.
+const WAREHOUSE_PER_GOOD := 400
+## Поля: сеют в SOW_MONTHS, жнут раз в год. good — что растёт, yield — урожай на
+## пашне в год, harvest — месяц жатвы.
+const FIELDS := {
+	"field": {"good": "wheat", "yield": FIELD_YIELD, "harvest": HARVEST_MONTH},
+	"lentil_field": {"good": "lentils", "yield": 240, "harvest": 2},
+}
+## Сады и рощи: сбор раз в год. bears_year — на какой год после посадки первый
+## урожай (ТЗ C6: лоза — на 4-й, олива — на 6-й).
+const ORCHARDS := {
+	"fig_orchard": {"good": "figs", "yield": 160, "harvest": 6, "bears_year": 1},
+	"olive_grove": {"good": "olives", "yield": 240, "harvest": 8, "bears_year": 6},
+	"vineyard": {"good": "grapes", "yield": 240, "harvest": 6, "bears_year": 4},
+}
+## Добыча каждый месяц. land — на какой земле добыча полная (на прочей —
+## POOR_SOIL_SHARE); без land земля не важна.
+const DIGS := {
+	"clay_pit": {"good": "clay", "per_month": 40},
+	"pasture": {"good": "wool", "per_month": 40, "land": "pasture"},
+}
+## Мастерские: берут сырьё у построек вида from не дальше GOODS_REACH по дороге,
+## единица сырья даёт единицу товара.
+const WORKSHOPS := {
+	"pottery": {"from": "clay_pit", "good": "pottery", "per_month": 40},
+	"oil_press": {"from": "olive_grove", "good": "oil", "per_month": 40},
+	"winery": {"from": "vineyard", "good": "wine", "per_month": 40},
+	"spinnery": {"from": "pasture", "good": "yarn", "per_month": 40},
+	"weaver": {"from": "spinnery", "good": "cloth", "per_month": 40},
+}
+## Сколько лет старым рощам и виноградникам, которые уже есть на карте.
+const OLD_GROVE_YEARS := 20
+## Сколько старых рощ и сколько старых виноградников на пробной карте.
+const OLD_GROVES_ON_MAP := 2
+## При нехватке людей первыми добирают работников хлебные постройки.
+const BREAD_BUILDINGS := ["field", "granary", "quern", "bakery"]
+
 # --- Постройки ---
 ## size — сторона квадрата в клетках, workers — сколько работников нужно,
-## service — какую услугу разносит ходок этой постройки.
+## service — какую услугу разносит ходок этой постройки,
+## cap — сколько своего товара вмещает (по умолчанию WORKSHOP_STOCK).
 const BUILDINGS := {
+	"warehouse": {"size": 2, "workers": 2},
+	"lentil_field": {"size": 3, "workers": 2},
+	"fig_orchard": {"size": 2, "workers": 1},
+	"clay_pit": {"size": 2, "workers": 2},
+	"pottery": {"size": 1, "workers": 2},
+	"olive_grove": {"size": 3, "workers": 2},
+	"oil_press": {"size": 1, "workers": 2},
+	"vineyard": {"size": 3, "workers": 2},
+	"winery": {"size": 2, "workers": 2, "cap": 240},
+	"pasture": {"size": 3, "workers": 1},
+	"spinnery": {"size": 1, "workers": 2},
+	"weaver": {"size": 1, "workers": 2},
 	"market": {"size": 2, "workers": 4, "service": "trader"},
 	"altar": {"size": 1, "workers": 2, "service": "priest"},
 	"court": {"size": 2, "workers": 3, "service": "judge"},

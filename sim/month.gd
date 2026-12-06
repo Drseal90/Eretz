@@ -1,8 +1,8 @@
 extends RefCounted
 ## Месячный расчёт (ТЗ C2: месяц — единица учёта). Порядок внутри месяца:
-## работники -> дождь и водоёмы -> поля -> гумно, зернотёрка, пекарня ->
-## хлеб в дома и еда -> вода и цистерны -> ходоки с услугами -> уровни домов и уход ->
-## переселенцы -> календарь.
+## работники -> дождь и водоёмы -> поля, сады и добыча -> гумно, зернотёрка, пекарня,
+## мастерские, склады -> хлеб в дома и еда -> торговцы разносят товары ->
+## вода и цистерны -> ходоки с услугами -> уровни домов и уход -> переселенцы -> календарь.
 
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
@@ -21,6 +21,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"jobs": 0, "employed": 0, "idle_buildings": 0,
 		"houses_upgraded": 0, "houses_downgraded": 0, "houses_at_risk": 0,
 		"left_downgrade": 0, "plots_no_water": 0, "food_low": 0,
+		"goods_waiting": 0, "markets_no_warehouse": 0,
 	}
 	world.transfers = []
 
@@ -38,8 +39,10 @@ static func advance(world: RefCounted) -> Dictionary:
 	_assign_workers(world, rep, ids, dist, house_ids, house_access)
 	_rain_and_pools(world, m, ids)
 	_fields(world, rep, m, ids)
+	_orchards_and_digs(world, rep, m, ids)
 	_carry_and_make(world, rep, ids, dist)
 	_bread(world, rep, ids, dist, house_ids, house_access)
+	_trade(world, rep, ids, dist, house_ids, house_access)
 	_water(world, rep, m, ids, dist, house_ids, house_access)
 	var served := _services(world, ids, dist, house_ids, house_access)
 	_levels_and_leaving(world, rep, house_ids, served)
@@ -54,9 +57,11 @@ static func advance(world: RefCounted) -> Dictionary:
 
 
 ## Работники идут из домов в постройки не дальше WORK_REACH по дороге, из ближних домов
-## сначала. Если людей на всех не хватает: сперва каждая постройка получает по одному
-## работнику, чтобы ни одна не стояла пустой; потом добирают людей те, кто делает
-## хлеб (поля, гумна, зернотёрки, пекарни), и последними — службы.
+## сначала. Если людей на всех не хватает: сперва хлебные постройки и службы получают
+## по одному работнику, чтобы ни одна не стояла пустой; потом добирают людей те, кто
+## делает хлеб (поля, гумна, зернотёрки, пекарни). Только когда хлеб обеспечен
+## людьми, работников получают склады и постройки, которые делают товары: сначала
+## каждая по одному, потом до полного числа. Последними добирают людей службы.
 static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist: Dictionary, house_ids: Array, house_access: Dictionary) -> void:
 	var free := {}
 	for i: int in house_ids:
@@ -72,20 +77,24 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 		rep["jobs"] += need
 		hiring.append(id)
 		nearby[id] = _houses_by_distance(dist[id], house_ids, house_access, Balance.WORK_REACH)
-	# Хлебные постройки в очереди стоят раньше служб.
-	var services := hiring.filter(func(id): return Balance.BUILDINGS[world.buildings[id]["type"]].has("service"))
-	hiring = hiring.filter(func(id): return not Balance.BUILDINGS[world.buildings[id]["type"]].has("service"))
-	hiring.append_array(services)
-	# Круги: 0 — всем по одному работнику, 1 — добирает хлеб, 2 — добирают службы.
-	for round in 3:
+	# Очередь: хлебные постройки, потом товары, потом службы.
+	var rank := {}
+	for id: int in hiring:
+		rank[id] = _hire_rank(world.buildings[id]["type"])
+	var queue := []
+	for r in [1, 2, 3]:
+		queue.append_array(hiring.filter(func(id): return rank[id] == r))
+	hiring = queue
+	# Круги: [какие очереди, только ли по одному работнику].
+	for round: Array in [[[1, 3], true], [[1], false], [[2], true], [[2], false], [[3], false]]:
 		var hired := true
 		while hired:
 			hired = false
 			for id: int in hiring:
 				var b: Dictionary = world.buildings[id]
-				if round > 0 and Balance.BUILDINGS[b["type"]].has("service") != (round == 2):
+				if not rank[id] in round[0]:
 					continue
-				if b["workers"] >= (1 if round == 0 else Balance.BUILDINGS[b["type"]]["workers"]):
+				if b["workers"] >= (1 if round[1] else Balance.BUILDINGS[b["type"]]["workers"]):
 					continue
 				for i: int in nearby[id]:
 					if free[i] > 0:
@@ -97,6 +106,13 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 		rep["employed"] += world.buildings[id]["workers"]
 		if world.buildings[id]["workers"] == 0:
 			rep["idle_buildings"] += 1
+
+
+## Очередь найма: 1 — хлебные постройки, 2 — склады и товары, 3 — службы.
+static func _hire_rank(type: String) -> int:
+	if type in Balance.BREAD_BUILDINGS:
+		return 1
+	return 3 if Balance.BUILDINGS[type].has("service") else 2
 
 
 ## Номера домов, до которых не дальше reach по дороге, от ближних к дальним.
@@ -131,8 +147,9 @@ static func _rain_and_pools(world: RefCounted, m: int, ids: Array) -> void:
 static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> void:
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
-		if b["type"] != "field":
+		if not Balance.FIELDS.has(b["type"]):
 			continue
+		var crop_info: Dictionary = Balance.FIELDS[b["type"]]
 		var staff: float = world.staffing(id)
 		if m == Balance.SOW_MONTHS[0] and b["stock"] > 0:
 			rep["lost_harvest"] += b["stock"]
@@ -140,11 +157,33 @@ static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> v
 		if m in Balance.SOW_MONTHS:
 			b["sown"] = maxf(b["sown"], staff)
 			b["grown"] = b["sown"]
-		if m == Balance.HARVEST_MONTH:
-			var crop := roundi(Balance.FIELD_YIELD * world.field_fertility(id) * b["sown"]) if staff > 0.0 else 0
+		if m == crop_info["harvest"]:
+			var crop := roundi(crop_info["yield"] * world.field_fertility(id) * b["sown"]) if staff > 0.0 else 0
 			b["stock"] += crop
 			b["sown"] = 0.0
-			rep["harvest"] += crop
+			if b["type"] == "field":
+				rep["harvest"] += crop
+
+
+## Сады, рощи и виноградники дают урожай раз в год, когда доросли до своего
+## возраста (ТЗ C6); урожай — по числу работников в месяц сбора, прошлогодний
+## несобранный остаток пропадает. Карьер и пастбище дают товар каждый месяц.
+static func _orchards_and_digs(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> void:
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		var type: String = b["type"]
+		if Balance.ORCHARDS.has(type):
+			var info: Dictionary = Balance.ORCHARDS[type]
+			if m == info["harvest"] and world.years_to_bear(id) == 0:
+				rep["lost_harvest"] += b["stock"]
+				b["stock"] = roundi(info["yield"] * world.staffing(id))
+		elif Balance.DIGS.has(type):
+			var info: Dictionary = Balance.DIGS[type]
+			var share := 1.0
+			if info.has("land"):
+				share = world.land_share(id, Terrain.PASTURE)
+			var made := floori(info["per_month"] * world.staffing(id) * share)
+			b["stock"] = mini(World.stock_cap(type), b["stock"] + made)
 
 
 ## Гумно забирает зерно с полей, зернотёрка мелет, пекарня печёт. Всё — в пределах
@@ -161,6 +200,33 @@ static func _carry_and_make(world: RefCounted, rep: Dictionary, ids: Array, dist
 			rep["fields_waiting"] += 1
 	_make(world, "quern", "granary", Balance.QUERN_PER_MONTH, ids, dist)
 	_make(world, "bakery", "quern", Balance.BAKERY_PER_MONTH, ids, dist)
+	for type: String in Balance.WORKSHOPS:
+		_make(world, type, Balance.WORKSHOPS[type]["from"], Balance.WORKSHOPS[type]["per_month"], ids, dist)
+	_stockpile(world, rep, ids, dist)
+
+
+## Носильщики склада забирают готовые товары у построек не дальше GOODS_REACH
+## по дороге, от ближних к дальним, пока товара на складе меньше WAREHOUSE_PER_GOOD.
+## Склад без работников товар не принимает.
+static func _stockpile(world: RefCounted, rep: Dictionary, ids: Array, dist: Dictionary) -> void:
+	var reached := {}
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] != "warehouse" or b["workers"] == 0:
+			continue
+		for other: int in _buildings_near(world, id, ids, dist, func(src): return World.product_of(src["type"]) in Balance.GOODS):
+			reached[other] = true
+			var src: Dictionary = world.buildings[other]
+			var good := World.product_of(src["type"])
+			var take: int = mini(src["stock"], Balance.WAREHOUSE_PER_GOOD - b["goods"].get(good, 0))
+			if take > 0:
+				src["stock"] -= take
+				b["goods"][good] = b["goods"].get(good, 0) + take
+				world.transfers.append([other, id])
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["stock"] > 0 and World.product_of(b["type"]) in Balance.GOODS and not reached.has(id):
+			rep["goods_waiting"] += 1
 
 
 static func _make(world: RefCounted, type: String, from_type: String, per_month: int, ids: Array, dist: Dictionary) -> void:
@@ -169,30 +235,38 @@ static func _make(world: RefCounted, type: String, from_type: String, per_month:
 		if b["type"] != type:
 			continue
 		var can := floori(per_month * world.staffing(id))
-		_pull(world, id, from_type, mini(can, Balance.WORKSHOP_STOCK - b["stock"]), ids, dist)
+		_pull(world, id, from_type, mini(can, World.stock_cap(type) - b["stock"]), ids, dist)
 
 
 ## Постройка id забирает до amount единиц из построек вида from_type, ближние сначала.
 ## Единица сырья даёт единицу продукта: мера зерна -> мера муки -> хлеб.
 static func _pull(world: RefCounted, id: int, from_type: String, amount: int, ids: Array, dist: Dictionary) -> void:
+	for other: int in _buildings_near(world, id, ids, dist, func(src): return src["type"] == from_type and src["stock"] > 0):
+		if amount <= 0:
+			break
+		var src: Dictionary = world.buildings[other]
+		var take: int = mini(amount, src["stock"])
+		src["stock"] -= take
+		world.buildings[id]["stock"] += take
+		amount -= take
+		world.transfers.append([other, id])
+
+
+## Номера построек не дальше GOODS_REACH по дороге от постройки id, для которых
+## wanted(постройка) верно; от ближних к дальним.
+static func _buildings_near(world: RefCounted, id: int, ids: Array, dist: Dictionary, wanted: Callable) -> Array:
 	var keyed := []
 	for other: int in ids:
-		var src: Dictionary = world.buildings[other]
-		if src["type"] != from_type or src["stock"] <= 0:
+		if other == id or not wanted.call(world.buildings[other]):
 			continue
 		var d := Roads.nearest(dist[id], Roads.access(world, world.building_cells(other)))
 		if d >= 0 and d <= Balance.GOODS_REACH:
 			keyed.append(d * 1000000 + other)
 	keyed.sort()
+	var result := []
 	for k: int in keyed:
-		if amount <= 0:
-			break
-		var src: Dictionary = world.buildings[k % 1000000]
-		var take: int = mini(amount, src["stock"])
-		src["stock"] -= take
-		world.buildings[id]["stock"] += take
-		amount -= take
-		world.transfers.append([k % 1000000, id])
+		result.append(k % 1000000)
+	return result
 
 
 ## Дома берут хлеб в пекарне не дальше BREAD_REACH и едят его. Сначала каждый дом
@@ -225,6 +299,66 @@ static func _bread(world: RefCounted, rep: Dictionary, ids: Array, dist: Diction
 			hs["bread"] = 0
 			hs["hunger"] += 1
 			rep["houses_hungry"] += 1
+
+
+## Торговец рынка с работниками берёт товары со складов не дальше GOODS_REACH от
+## рынка и разносит по домам своего маршрута (SERVICE_REACH). Дом берёт только
+## товары своего и следующего уровня: сначала каждый — на месяц, потом, если
+## осталось, — про запас. Затем дома тратят месячную долю; товар, которого на
+## месяц не хватило, считается отсутствующим, и дом запоминает причину.
+static func _trade(world: RefCounted, rep: Dictionary, ids: Array, dist: Dictionary, house_ids: Array, house_access: Dictionary) -> void:
+	var markets := []
+	var visited := {}
+	var supplied := {}
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if Balance.BUILDINGS[b["type"]].get("service", "") != "trader" or b["workers"] == 0:
+			continue
+		var stores := _buildings_near(world, id, ids, dist, func(src): return src["type"] == "warehouse")
+		var route := _houses_by_distance(dist[id], house_ids, house_access, Balance.SERVICE_REACH)
+		markets.append([id, stores, route])
+		if stores.is_empty():
+			rep["markets_no_warehouse"] += 1
+		for i: int in route:
+			visited[i] = true
+			if not stores.is_empty():
+				supplied[i] = true
+	for months in range(1, Balance.HOUSE_GOODS_MONTHS + 1):
+		for market: Array in markets:
+			for i: int in market[2]:
+				var hs: Dictionary = world.houses[i]
+				if hs["people"] == 0:
+					continue
+				for good: String in World.wanted_goods(hs["level"]):
+					var want: int = World.goods_use(good, hs["people"]) * months - hs["goods"].get(good, 0)
+					for store: int in market[1]:
+						if want <= 0:
+							break
+						var shelf: Dictionary = world.buildings[store]["goods"]
+						var take: int = mini(want, shelf.get(good, 0))
+						if take > 0:
+							shelf[good] -= take
+							hs["goods"][good] = hs["goods"].get(good, 0) + take
+							want -= take
+							if not [store, market[0]] in world.transfers:
+								world.transfers.append([store, market[0]])
+	for i: int in house_ids:
+		var hs: Dictionary = world.houses[i]
+		hs["used"] = {}
+		hs["why"] = {}
+		if hs["people"] == 0:
+			continue
+		for good: String in World.wanted_goods(hs["level"]):
+			var need: int = World.goods_use(good, hs["people"])
+			if hs["goods"].get(good, 0) >= need:
+				hs["goods"][good] -= need
+				hs["used"][good] = true
+			elif not visited.has(i):
+				hs["why"][good] = "WHY_NO_TRADER"
+			elif not supplied.has(i):
+				hs["why"][good] = "WHY_NO_WAREHOUSE"
+			else:
+				hs["why"][good] = "WHY_NO_STOCK"
 
 
 ## Домочадцы сами ходят за водой (ТЗ C5). До WATER_NEAR по дороге воды хватает,
@@ -379,6 +513,18 @@ static func next_level_missing(hs: Dictionary) -> Array:
 	return list
 
 
+## Почему дому не хватает товара или вида пищи: ключ перевода или "", если
+## потребность не про товары или причина неизвестна.
+static func need_reason(hs: Dictionary, need: String) -> String:
+	if need in Balance.GOODS:
+		return hs["why"].get(need, "")
+	if need == "food2" or need == "food3":
+		for good: String in Balance.EXTRA_FOODS:
+			if hs["why"].has(good):
+				return hs["why"][good]
+	return ""
+
+
 ## Потребности нынешнего уровня, которые пропали: дом опустится, когда счётчик
 ## дойдёт до DOWNGRADE_AFTER_MONTHS. Пары [потребность, месяцев без неё].
 static func fading(hs: Dictionary) -> Array:
@@ -405,7 +551,15 @@ static func _levels_and_leaving(world: RefCounted, rep: Dictionary, house_ids: A
 			"bread": hs["bakery"] and hs["hunger"] == 0,
 			"appeal": world.appeal_at(world.cell_of(i)) >= Balance.APPEAL_FOR_NOBLE,
 		}
+		var foods := 1 if hs["hunger"] == 0 else 0
+		for good: String in Balance.EXTRA_FOODS:
+			if hs["used"].has(good):
+				foods += 1
+		status["food2"] = hs["hunger"] == 0 and foods >= 2
+		status["food3"] = hs["hunger"] == 0 and foods >= 3
 		for need: String in needs:
+			if need in Balance.GOODS:
+				status[need] = hs["used"].has(need)
 			if not status.has(need):
 				status[need] = served.get(i, {}).has(need)
 			hs["lack"][need] = 0 if status[need] else mini(hs["lack"].get(need, 0) + 1, 99)
@@ -501,6 +655,7 @@ static func troubles(world: RefCounted) -> Array:
 		["houses_hungry", "TROUBLE_HUNGER"], ["left_thirst", "TROUBLE_LEFT_THIRST"],
 		["left_hunger", "TROUBLE_LEFT_HUNGER"], ["idle_buildings", "TROUBLE_NO_WORKERS"],
 		["fields_waiting", "TROUBLE_FIELD_WAITING"], ["lost_harvest", "TROUBLE_LOST_HARVEST"],
+		["goods_waiting", "TROUBLE_GOODS_WAITING"], ["markets_no_warehouse", "TROUBLE_MARKET_NO_WAREHOUSE"],
 	]:
 		if rep.get(entry[0], 0) > 0:
 			list.append([entry[1], rep[entry[0]]])

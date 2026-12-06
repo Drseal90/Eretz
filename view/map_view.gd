@@ -201,6 +201,46 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			for k in 3:
 				var a := diamond[3].lerp(diamond[0], (k + 0.5) / 3.0)
 				draw_line(a, a + (diamond[2] - diamond[3]), color.darkened(0.18), 1.0)
+		"lentil_field":
+			var color := Color(0.50, 0.38, 0.30)
+			if b["stock"] > 0:
+				color = Color(0.72, 0.50, 0.30)
+			elif b["sown"] > 0.0:
+				color = Color(0.50, 0.62, 0.36)
+			draw_colored_polygon(_inset(diamond, 0.92), color)
+			for k in 4:
+				var a := diamond[0].lerp(diamond[1], (k + 0.5) / 4.0)
+				draw_line(a, a + (diamond[3] - diamond[0]), color.darkened(0.2), 1.0)
+		"fig_orchard", "olive_grove", "vineyard":
+			var cell_mid := (diamond[0] + diamond[2]) * 0.5
+			var young: bool = world.years_to_bear(id) > 0
+			var fruit: bool = b["stock"] > 0
+			draw_colored_polygon(_inset(diamond, 0.92), Color(0.58, 0.56, 0.38))
+			if type == "vineyard":
+				# Ряды лоз на кольях.
+				for k in 3:
+					var a := diamond[3].lerp(diamond[0], (k + 0.5) / 3.0)
+					var e: Vector2 = a + (diamond[2] - diamond[3])
+					draw_line(a, e, Color(0.30, 0.50, 0.24) if not young else Color(0.52, 0.60, 0.36), 3.0 if not young else 1.5)
+					if fruit:
+						draw_circle(a.lerp(e, 0.5), 2.0, Color(0.45, 0.20, 0.50))
+			else:
+				var leaf := Color(0.45, 0.55, 0.40) if type == "olive_grove" else Color(0.30, 0.52, 0.26)
+				var r := 4.0 if young else 9.0
+				draw_line(cell_mid, cell_mid + Vector2(0, -r), Color(0.36, 0.26, 0.18), 2.0)
+				draw_circle(cell_mid + Vector2(0, -r - 3), r, leaf)
+				if fruit:
+					draw_circle(cell_mid + Vector2(-3, -r - 2), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
+					draw_circle(cell_mid + Vector2(3, -r - 5), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
+		"pasture":
+			var cell_mid := (diamond[0] + diamond[2]) * 0.5
+			draw_colored_polygon(_inset(diamond, 0.94), Color(0.66, 0.74, 0.44))
+			# Овцы — по одной на клетку, в шахматном порядке.
+			if (c.x + c.y) % 2 == 0:
+				draw_circle(cell_mid + Vector2(0, -3), 4.5, Color(0.95, 0.94, 0.90))
+				draw_circle(cell_mid + Vector2(5, -5), 2.2, Color(0.25, 0.22, 0.20))
+		"clay_pit":
+			draw_colored_polygon(diamond, Color(0.66, 0.50, 0.38))
 		"pool":
 			draw_colored_polygon(diamond, Color(0.62, 0.60, 0.56))
 		"garden":
@@ -256,9 +296,36 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			_draw_tree(mid + Vector2(-10, 4), 0.8)
 			_draw_tree(mid + Vector2(9, 0), 0.9)
 			draw_circle(mid + Vector2(0, 8), 2.5, Color(0.90, 0.40, 0.50))
+		"warehouse":
+			# Длинный склад с кувшинами у стены.
+			_draw_box(top, size * 0.84, 22.0, Color(0.74, 0.66, 0.52))
+			for dx in [-14.0, 0.0, 14.0]:
+				draw_circle(mid + Vector2(dx, 18), 4.0, Color(0.70, 0.42, 0.28))
+		"clay_pit":
+			var pit := _inset(_footprint_diamond(top, size), 0.70)
+			draw_colored_polygon(pit, Color(0.46, 0.32, 0.24))
+			draw_colored_polygon(_inset(pit, 0.55), Color(0.36, 0.24, 0.18))
+		"pottery":
+			_draw_box(top, 0.66, 16.0, Color(0.78, 0.52, 0.36))
+			draw_circle(mid + Vector2(-9, 4), 3.5, Color(0.70, 0.40, 0.26))
+			draw_circle(mid + Vector2(9, 4), 3.5, Color(0.70, 0.40, 0.26))
+		"oil_press":
+			_draw_box(top, 0.66, 14.0, Color(0.62, 0.64, 0.46))
+			draw_circle(mid + Vector2(0, -14), 6.0, Color(0.52, 0.50, 0.46))
+			draw_circle(mid + Vector2(0, -14), 2.5, Color(0.80, 0.74, 0.30))
+		"winery":
+			_draw_box(top, size * 0.80, 16.0, Color(0.60, 0.42, 0.50))
+			draw_circle(mid + Vector2(0, 14), 8.0, Color(0.40, 0.16, 0.36))
+		"spinnery":
+			_draw_box(top, 0.66, 18.0, Color(0.86, 0.84, 0.76))
+			draw_circle(mid + Vector2(0, -18), 4.0, Color(0.96, 0.95, 0.92))
+		"weaver":
+			_draw_box(top, 0.66, 18.0, Color(0.56, 0.50, 0.74))
+			for dx in [-6.0, 0.0, 6.0]:
+				draw_line(mid + Vector2(dx, -30), mid + Vector2(dx, -18), Color(0.90, 0.86, 0.60), 1.5)
 	if type == "garden":
 		return
-	if type != "field" and type != "pool":
+	if not (type in ["field", "pool", "lentil_field", "fig_orchard", "olive_grove", "vineyard", "pasture"]):
 		var need: int = Balance.BUILDINGS[type]["workers"]
 		if need > 0 and b["workers"] == 0:
 			draw_circle(mid + Vector2(0, -44), 5.0, Color(0.95, 0.80, 0.20))

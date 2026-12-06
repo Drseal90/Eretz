@@ -2,7 +2,8 @@ extends Node2D
 ## Слои-подсказки (ТЗ C16) и зона будущей постройки. Рисуется поверх карты.
 ## Слои: water — вода, bread — хлеб, services — услуги, troubles — беды.
 ## Зона: когда выбрана постройка с дальностью (колодец, водоём, пекарня, служба),
-## видно, до каких дорог и домов она достанет, ещё до постройки.
+## видно, до каких дорог и домов она достанет, ещё до постройки. У склада зона
+## показывает постройки с товаром и рынки, до которых дойдут носильщики и торговцы.
 
 const Iso = preload("res://view/iso.gd")
 const Balance = preload("res://data/balance.gd")
@@ -57,6 +58,8 @@ static func reach_of(type: String) -> int:
 		return Balance.WATER_FAR
 	if type == "bakery":
 		return Balance.BREAD_REACH
+	if type == "warehouse":
+		return Balance.GOODS_REACH
 	if Balance.BUILDINGS.has(type) and Balance.BUILDINGS[type].has("service"):
 		return Balance.SERVICE_REACH
 	return 0
@@ -152,6 +155,17 @@ func _draw_preview() -> void:
 	_tint_roads(dist, reach, Color(0.30, 1.0, 0.45, 0.40))
 	if _preview_type == "well" or _preview_type == "pool":
 		_tint_roads(dist, Balance.WATER_NEAR, Color(0.30, 1.0, 0.45, 0.45))
+	# Склад обслуживает не дома, а постройки с товаром и рынки.
+	if _preview_type == "warehouse":
+		for id in world.buildings:
+			var type: String = world.buildings[id]["type"]
+			if not (World.product_of(type) in Balance.GOODS) and Balance.BUILDINGS[type].get("service", "") != "trader":
+				continue
+			var d := Roads.nearest(dist, Roads.access(world, world.building_cells(id)))
+			if d >= 0 and d <= reach:
+				for c in world.building_cells(id):
+					_frame(c, GOOD)
+		return
 	for i in world.houses:
 		var d := Roads.nearest(dist, Roads.access(world, [world.cell_of(i)]))
 		if d >= 0 and d <= reach:

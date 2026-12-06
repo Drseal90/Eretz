@@ -7,7 +7,7 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
@@ -33,14 +33,18 @@ var levels := PackedByteArray()
 var roads := PackedByteArray()
 ## Номер клетки -> участок. Сохраняются: people, level, bread, cistern (кувшинов в
 ## цистерне), thirst и hunger (месяцев подряд без воды и хлеба), lack (потребность ->
-## месяцев подряд без неё). Пересчитываются каждый месяц: water (WATER_*), sources
+## месяцев подряд без неё), goods (товар -> сколько в доме).
+## Пересчитываются каждый месяц: used (товар -> израсходован ли в этом месяце),
+## why (товар -> ключ перевода с причиной, почему его не хватило), water (WATER_*), sources
 ## (дороги у источника воды), status (потребность -> есть ли она в этом месяце),
 ## bakery (пекарня рядом), water_ok (на пустой участок доходит вода),
 ## water_room (скольких новых жильцов дом ещё может напоить).
 var houses := {}
 ## Номер постройки -> type, x, y, stock (запас), sown (доля засеянного поля),
 ## grown (что засеяли в последний сев: помнится и после жатвы, до нового сева),
-## workers (сколько работников пришло в последний месяц).
+## workers (сколько работников пришло в последний месяц), goods (у склада:
+## товар -> сколько лежит), planted (год постройки: по нему считается, когда
+## сад, роща или виноградник начнут плодоносить).
 var buildings := {}
 ## Номер клетки -> номер постройки, 0 — пусто.
 var occupied := PackedInt32Array()
@@ -207,7 +211,7 @@ func check_house(c: Vector2i) -> String:
 static func new_house() -> Dictionary:
 	return {
 		"people": 0, "level": 1, "bread": 0, "cistern": 0,
-		"thirst": 0, "hunger": 0, "lack": {},
+		"thirst": 0, "hunger": 0, "lack": {}, "goods": {}, "used": {}, "why": {},
 		"water": WATER_NONE, "sources": PackedInt32Array(),
 		"status": {}, "bakery": false, "water_ok": false, "water_room": 0,
 	}
@@ -273,20 +277,78 @@ func place_building(type: String, origin: Vector2i) -> String:
 	if refusal == "":
 		var id := next_building_id
 		next_building_id += 1
-		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0}
+		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year}
 		for c in building_cells(id):
 			occupied[index_of(c)] = id
 		changed.emit()
 	return refusal
 
 
+## Ставит старую рощу или виноградник: посажены давно и плодоносят сразу.
+func place_old(type: String, origin: Vector2i) -> String:
+	var id := next_building_id
+	var refusal := place_building(type, origin)
+	if refusal == "":
+		buildings[id]["planted"] = year - Balance.OLD_GROVE_YEARS
+	return refusal
+
+
 ## Плодородие поля от 0.5 до 1: клетки пашни дают полный урожай, прочие — часть.
 func field_fertility(id: int) -> float:
+	return land_share(id, Terrain.FERTILE)
+
+
+## Доля от 0.5 до 1: клетки нужной земли считаются целиком, прочие — частью.
+func land_share(id: int, land: int) -> float:
 	var cells := building_cells(id)
 	var sum := 0.0
 	for c in cells:
-		sum += 1.0 if terrain_at(c) == Terrain.FERTILE else Balance.POOR_SOIL_SHARE
+		sum += 1.0 if terrain_at(c) == land else Balance.POOR_SOIL_SHARE
 	return sum / cells.size()
+
+
+## Какой товар даёт постройка этого вида; "" — никакого.
+static func product_of(type: String) -> String:
+	for table: Dictionary in [Balance.FIELDS, Balance.ORCHARDS, Balance.DIGS, Balance.WORKSHOPS]:
+		if table.has(type):
+			return table[type]["good"]
+	return ""
+
+
+## Сколько своего товара вмещает постройка.
+static func stock_cap(type: String) -> int:
+	return Balance.BUILDINGS[type].get("cap", Balance.WORKSHOP_STOCK)
+
+
+## Через сколько лет сад, роща или виноградник даст первый урожай; 0 — уже плодоносит.
+func years_to_bear(id: int) -> int:
+	var b: Dictionary = buildings[id]
+	if not Balance.ORCHARDS.has(b["type"]):
+		return 0
+	return maxi(0, int(b["planted"]) + Balance.ORCHARDS[b["type"]]["bears_year"] - 1 - year)
+
+
+## Сколько единиц товара дом с таким числом жильцов тратит в месяц: доля по числу
+## жильцов, округлённая до целого, но не меньше единицы.
+static func goods_use(good: String, people: int) -> int:
+	return maxi(1, roundi(people * Balance.GOODS_PER_PERSON[good]))
+
+
+## Какие товары берёт дом этого уровня: нужные ему и следующему уровню.
+static func wanted_goods(level: int) -> Array:
+	var list := []
+	for good: String in Balance.GOODS:
+		if level + 1 >= Balance.GOOD_FROM_LEVEL[good]:
+			list.append(good)
+	return list
+
+
+## Сколько товара лежит на всех складах.
+func goods_total(good: String) -> int:
+	var n := 0
+	for id in buildings:
+		n += buildings[id]["goods"].get(good, 0)
+	return n
 
 
 ## Скольких человек круглый год кормят поля города: считается только то, что
@@ -367,14 +429,17 @@ func to_dict() -> Dictionary:
 		house_list.append({
 			"cell": i, "people": hs["people"], "level": hs["level"], "bread": hs["bread"],
 			"cistern": hs["cistern"], "thirst": hs["thirst"], "hunger": hs["hunger"],
-			"lack": hs["lack"].duplicate(),
+			"lack": hs["lack"].duplicate(), "goods": hs["goods"].duplicate(),
 		})
 	var ids := buildings.keys()
 	ids.sort()
 	var building_list := []
 	for id in ids:
 		var b: Dictionary = buildings[id]
-		building_list.append({"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"], "grown": b["grown"]})
+		building_list.append({
+			"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"], "grown": b["grown"],
+			"goods": b["goods"].duplicate(), "planted": b["planted"],
+		})
 	return {
 		"version": SAVE_VERSION,
 		"width": width,
@@ -393,6 +458,7 @@ func to_dict() -> Dictionary:
 ## Возвращает мир или null, если данные не годятся.
 ## Сохранения этапа 0 (версия 1) читаются: участки в них пустые, календарь с начала.
 ## Сохранения этапа 1 (версия 2) читаются целиком.
+## Сохранения этапа 2 (версия 3) читаются целиком: товаров в них ещё нет.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
@@ -444,6 +510,11 @@ static func from_dict(d: Dictionary) -> RefCounted:
 					if not (need is String) or not _has_numbers(value["lack"], [need]) or int(value["lack"][need]) < 0:
 						return null
 					hs["lack"][need] = int(value["lack"][need])
+				if version >= 4:
+					var goods = _read_goods(value.get("goods"))
+					if goods == null:
+						return null
+					hs["goods"] = goods
 		else:
 			return null
 		if i < 0 or i >= w * h or world.houses.has(i) or world.check_house(world.cell_of(i)) != "":
@@ -478,11 +549,40 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		world.buildings[id]["stock"] = int(value["stock"])
 		world.buildings[id]["sown"] = sown
 		world.buildings[id]["grown"] = grown
+		if version >= 4:
+			var goods = _read_goods(value.get("goods"))
+			if goods == null or not _has_numbers(value, ["planted"]):
+				return null
+			if not goods.is_empty() and value["type"] != "warehouse":
+				return null
+			for good in goods:
+				if goods[good] > Balance.WAREHOUSE_PER_GOOD:
+					return null
+			world.buildings[id]["goods"] = goods
+			world.buildings[id]["planted"] = int(value["planted"])
 	world.month = int(d["month"])
 	world.year = int(d["year"])
 	if not Calendar.is_valid(world.month) or world.year < 1:
 		return null
+	for id in world.buildings:
+		var b: Dictionary = world.buildings[id]
+		if version < 4:
+			b["planted"] = world.year
+		if b["planted"] > world.year:
+			return null
 	return world
+
+
+## Товары из сохранения: словарь «товар -> неотрицательное число» или null.
+static func _read_goods(value):
+	if not (value is Dictionary):
+		return null
+	var goods := {}
+	for good in value:
+		if not (good is String) or not (good in Balance.GOODS) or not _has_numbers(value, [good]) or int(value[good]) < 0:
+			return null
+		goods[good] = int(value[good])
+	return goods
 
 
 static func _has_numbers(d: Dictionary, keys: Array) -> bool:

@@ -216,6 +216,19 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		else:
 			parts.append(tr("HOUSE_%d" % hs["level"]))
 			parts.append(tr("INFO_PEOPLE") % [hs["people"], world.house_capacity(hs["level"])])
+			# Причины: что пропало и чего не хватает для роста.
+			var fading := PackedStringArray()
+			for pair in Month.fading(hs):
+				fading.append(_need_text(hs, pair[0]))
+			if not fading.is_empty():
+				parts.append(tr("INFO_FADING") % ", ".join(fading))
+			elif hs["level"] >= Balance.MAX_HOUSE_LEVEL:
+				parts.append(tr("INFO_MAX_LEVEL"))
+			elif not hs["status"].is_empty():
+				var missing := PackedStringArray()
+				for need in Month.next_level_missing(hs):
+					missing.append(_need_text(hs, need))
+				parts.append(tr("INFO_NEXT") % ", ".join(missing))
 			if hs["people"] < world.house_capacity(hs["level"]) and hs["water_room"] == 0 and world.report.has("arrived"):
 				parts.append(tr("INFO_NO_WATER_ROOM"))
 			parts.append(tr(["INFO_WATER_NONE", "INFO_WATER_LOW", "INFO_WATER_FULL"][hs["water"]]))
@@ -224,19 +237,11 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 				parts.append(tr("INFO_CISTERN") % hs["cistern"])
 			if hs["level"] >= Balance.MAX_HOUSE_LEVEL - 1:
 				parts.append(tr("INFO_APPEAL") % [world.appeal_at(c), Balance.APPEAL_FOR_NOBLE])
-			# Причины: что пропало и чего не хватает для роста.
-			var fading := PackedStringArray()
-			for pair in Month.fading(hs):
-				fading.append(tr("NEED_" + pair[0].to_upper()))
-			if not fading.is_empty():
-				parts.append(tr("INFO_FADING") % ", ".join(fading))
-			elif hs["level"] >= Balance.MAX_HOUSE_LEVEL:
-				parts.append(tr("INFO_MAX_LEVEL"))
-			elif not hs["status"].is_empty():
-				var missing := PackedStringArray()
-				for need in Month.next_level_missing(hs):
-					missing.append(tr("NEED_" + need.to_upper()))
-				parts.append(tr("INFO_NEXT") % ", ".join(missing))
+			var in_house := PackedStringArray()
+			for good in World.wanted_goods(hs["level"]):
+				in_house.append("%s %d" % [tr("GOOD_" + good.to_upper()), hs["goods"].get(good, 0)])
+			if not in_house.is_empty():
+				parts.append(tr("INFO_HOUSE_GOODS") % ", ".join(in_house))
 	elif id != 0:
 		var b: Dictionary = world.buildings[id]
 		var type: String = b["type"]
@@ -256,7 +261,43 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 			"granary": parts.append(tr("INFO_GRANARY") % [b["stock"], Balance.GRANARY_CAPACITY])
 			"quern": parts.append(tr("INFO_FLOUR") % b["stock"])
 			"bakery": parts.append(tr("INFO_BREAD") % b["stock"])
+			"lentil_field":
+				parts.append(tr("INFO_SOWN") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100)])
+			"pasture":
+				parts.append(tr("INFO_PASTURE_LAND") % roundi(world.land_share(id, Terrain.PASTURE) * 100))
+			"warehouse":
+				var shelf := PackedStringArray()
+				for good in Balance.GOODS:
+					if b["goods"].get(good, 0) > 0:
+						shelf.append("%s %d" % [tr("GOOD_" + good.to_upper()), b["goods"][good]])
+				if shelf.is_empty():
+					parts.append(tr("INFO_WAREHOUSE_EMPTY") % Balance.GOODS_REACH)
+				else:
+					parts.append(tr("INFO_WAREHOUSE") % [", ".join(shelf), Balance.WAREHOUSE_PER_GOOD])
+		if Balance.ORCHARDS.has(type):
+			var wait: int = world.years_to_bear(id)
+			if wait == 0 and int(b["planted"]) + Balance.ORCHARDS[type]["bears_year"] - 1 == world.year and b["stock"] == 0 and Balance.ORCHARDS[type]["bears_year"] > 1:
+				parts.append(tr("INFO_YOUNG_SOON"))
+			elif wait == 0:
+				parts.append(tr("INFO_BEARS") % Balance.ORCHARDS[type]["harvest"])
+			else:
+				parts.append(tr("INFO_YOUNG") % wait)
+		if Balance.WORKSHOPS.has(type):
+			parts.append(tr("INFO_TAKES_FROM") % tr("BUILD_" + Balance.WORKSHOPS[type]["from"].to_upper()))
+		var product := World.product_of(type)
+		if product != "" and type != "field":
+			if Balance.FIELDS.has(type) or Balance.ORCHARDS.has(type):
+				parts.append("%s: %d" % [tr("GOOD_" + product.to_upper()), b["stock"]])
+			else:
+				parts.append(tr("INFO_PRODUCT") % [tr("GOOD_" + product.to_upper()), b["stock"], World.stock_cap(type)])
 	return parts
+
+
+## Название потребности, а для товара — ещё и причина, почему его нет.
+func _need_text(hs: Dictionary, need: String) -> String:
+	var text := tr("NEED_" + need.to_upper())
+	var why := Month.need_reason(hs, need)
+	return text if why == "" else "%s — %s" % [text, tr(why)]
 
 
 ## Обновляет панель: календарь, население, запасы, беды.
@@ -274,7 +315,10 @@ func _update_counts() -> void:
 	hud.set_population(tr("INFO_POPULATION") % [
 		people, world.free_housing(), world.fields_feed(), world.report.get("employed", 0), world.report.get("jobs", 0),
 	])
-	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")])
+	var goods := []
+	for good in Balance.GOODS:
+		goods.append(world.goods_total(good))
+	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")] + "\n" + tr("INFO_GOODS") % goods)
 	var lines := PackedStringArray()
 	for trouble in Month.troubles(world):
 		var text := tr(trouble[0])
@@ -325,6 +369,7 @@ func _on_action(action: String) -> void:
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
+# --info=<x,y>   напечатать строку сведений о клетке (то, что видно при наведении)
 # --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
 
@@ -346,9 +391,19 @@ func _run_debug_args() -> void:
 		elif arg.begins_with("--months="):
 			for i in int(arg.trim_prefix("--months=")):
 				var rep := Month.advance(world)
-				print("MONTH %d/%d people=%d feed=%d wheat=%d flour=%d bread=%d %s" % [world.month, world.year, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), rep])
+				var levels := [0, 0, 0, 0, 0, 0, 0]
+				for h in world.houses:
+					if world.houses[h]["people"] > 0:
+						levels[world.houses[h]["level"]] += 1
+				var goods := []
+				for good in Balance.GOODS:
+					goods.append(world.goods_total(good))
+				print("MONTH %d/%d people=%d feed=%d wheat=%d flour=%d bread=%d levels=%s goods=%s %s" % [world.month, world.year, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), levels.slice(1), goods, rep])
 			for i in 30:
 				walkers.spawn()
+		elif arg.begins_with("--info="):
+			var xy := arg.trim_prefix("--info=").split(",")
+			print("INFO %s: %s" % [arg.trim_prefix("--info="), " · ".join(_cell_info(Vector2i(int(xy[0]), int(xy[1]))))])
 		elif arg.begins_with("--layer="):
 			_on_action("layer_" + arg.trim_prefix("--layer="))
 		elif arg.begins_with("--zoom="):
@@ -403,26 +458,36 @@ func _fake_mouse(pos: Vector2, state: int) -> void:
 
 
 ## Продуманный город на ровной пашне: слева дома у садов (растут до знати), в середине
-## службы и хлеб, справа рабочая улица, поля вдоль дороги.
+## службы и хлеб, дальше рабочая улица и поля вдоль дороги, справа — хозяйство
+## части 3а: склад, мастерские, сады, старые рощи и виноградники.
 func _build_town() -> void:
 	var w := World.new()
-	w.setup(40, 24)
+	w.setup(80, 24)
 	w.terrain.fill(Terrain.FERTILE)
 	_use_world(w)
-	for x in 40:
+	for x in 80:
 		w.place_road(Vector2i(x, 10))
+	# Южная улица хозяйственного квартала и три переулка к ней.
+	for x in range(39, 80):
+		w.place_road(Vector2i(x, 15))
+	for x in [39, 68, 79]:
+		for y in range(11, 15):
+			w.place_road(Vector2i(x, y))
 	for x in [2, 12, 22, 36, 28, 34, 0]:
 		w.place_building("well", Vector2i(x, 9))
+	for x in [12, 13, 22, 23]:
+		w.place_building("well", Vector2i(x, 8))
 	for x in range(5, 7):
 		w.place_house(Vector2i(x, 9))
 	for x in range(4, 8):
 		w.place_building("garden", Vector2i(x, 8))
 	for x in range(14, 22):
 		w.place_house(Vector2i(x, 9))
+		w.place_house(Vector2i(x, 8))
 	for x in [0, 4, 8, 11, 32, 36]:
 		w.place_building("field", Vector2i(x, 11))
 	# Рабочая улица: здесь живут те, кто кормит город.
-	for c in [Vector2i(37, 9), Vector2i(38, 9), Vector2i(39, 9), Vector2i(23, 11), Vector2i(25, 11), Vector2i(27, 11), Vector2i(30, 11), Vector2i(31, 11), Vector2i(35, 11), Vector2i(39, 11)]:
+	for c in [Vector2i(37, 9), Vector2i(38, 9), Vector2i(39, 9), Vector2i(23, 11), Vector2i(25, 11), Vector2i(27, 11), Vector2i(30, 11), Vector2i(31, 11), Vector2i(35, 11)]:
 		w.place_house(c)
 	var plan := [
 		["market", 14, 11], ["altar", 17, 11], ["court", 19, 11], ["scribe_house", 22, 11],
@@ -433,6 +498,39 @@ func _build_town() -> void:
 	]
 	for entry in plan:
 		w.place_building(entry[0], Vector2i(entry[1], entry[2]))
+	# Хозяйство части 3а. Между улицами — склад, мастерские, поля чечевицы, пастбища
+	# и инжирные сады; над главной дорогой — старые рощи и виноградники (плодоносят
+	# сразу) и молодой виноградник; на южной улице живут работники.
+	var goods_plan := [
+		["warehouse", 40, 11], ["clay_pit", 42, 11], ["pottery", 44, 11], ["oil_press", 45, 11],
+		["spinnery", 46, 11], ["weaver", 47, 11], ["winery", 48, 11],
+		["lentil_field", 50, 11], ["lentil_field", 53, 11], ["lentil_field", 56, 11], ["lentil_field", 59, 11],
+		["pasture", 62, 11], ["pasture", 65, 11],
+		["fig_orchard", 69, 11], ["fig_orchard", 71, 11], ["fig_orchard", 73, 11],
+		["fig_orchard", 75, 11], ["fig_orchard", 73, 8], ["granary", 75, 8],
+		["well", 48, 9], ["well", 49, 9], ["well", 50, 9],
+		["bakery", 51, 9], ["quern", 52, 9], ["bakery", 53, 9], ["quern", 54, 9],
+		["vineyard", 55, 7],
+		["quern", 40, 16], ["bakery", 41, 16], ["quern", 42, 16], ["bakery", 43, 16], ["granary", 58, 16],
+		["quern", 51, 16], ["bakery", 52, 16],
+	]
+	# Под пастбищами — луг: на нём шерсти вдвое больше.
+	for cell in World.footprint(Vector2i(62, 11), 3) + World.footprint(Vector2i(65, 11), 3):
+		w.terrain[w.index_of(cell)] = Terrain.PASTURE
+	for entry in goods_plan:
+		w.place_building(entry[0], Vector2i(entry[1], entry[2]))
+	for x in [58, 61, 64, 67, 70]:
+		w.place_building("field", Vector2i(x, 7))
+	for x in [60, 63, 66, 69, 72]:
+		w.place_building("field", Vector2i(x, 16))
+	for entry in [["olive_grove", 40], ["olive_grove", 43], ["vineyard", 46], ["vineyard", 49]]:
+		w.place_old(entry[0], Vector2i(entry[1], 6))
+	for x in range(40, 48):
+		w.place_house(Vector2i(x, 9))
+	for x in range(44, 60):
+		w.place_house(Vector2i(x, 14))
+	for x in range(44, 50):
+		w.place_building("well", Vector2i(x, 16))
 
 
 func _build_demo() -> void:
@@ -446,7 +544,9 @@ func _build_demo() -> void:
 	# Постройки этапа 1: каждая ставится на первое годное место у дороги.
 	for type in ["well", "well", "well", "pool", "field", "field", "field", "field", "field",
 			"granary", "quern", "quern", "quern", "bakery", "bakery", "bakery",
-			"market", "altar", "court", "scribe_house", "healer_house", "guard_post"]:
+			"market", "altar", "court", "scribe_house", "healer_house", "guard_post",
+			"warehouse", "clay_pit", "pottery", "lentil_field", "fig_orchard", "fig_orchard",
+			"oil_press", "winery", "pasture", "spinnery", "weaver"]:
 		_demo_building(type, mid)
 	for d in range(-12, 13, 3):
 		world.place_building("garden", mid + Vector2i(d, 1))

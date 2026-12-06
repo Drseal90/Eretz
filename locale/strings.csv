@@ -1,6 +1,6 @@
 keys,ru
-TITLE,ERETZ — этап 2 «Услуги и рост домов»
-HELP,"Камера: WASD или стрелки, колесо — масштаб, средняя кнопка — тащить карту. Правая кнопка — убрать инструмент. Пробел — пауза. Наведите указатель на дом — внизу видно, чего ему не хватает."
+TITLE,ERETZ — этап 3а «Товары для домов»
+HELP,"Камера: WASD или стрелки, колесо — масштаб, средняя кнопка — тащить карту. Правая кнопка — убрать инструмент. Пробел — пауза. Наведите указатель на дом — внизу видно, чего ему не хватает и почему."
 TOOL_ROAD,Дорога
 TOOL_HOUSE,Жильё
 TOOL_WELL,Колодец
@@ -128,7 +128,7 @@ TROUBLE_LEFT_HUNGER,Ушло из-за голода: %d чел.
 TROUBLE_SHORT_STAFF,"Работников не хватает на %d мест — постройки работают вполсилы. Нужно больше жилья (знать не работает)"
 TROUBLE_NO_WORKERS,"Построек без работников: %d — рядом по дороге нет свободных жильцов"
 TROUBLE_FIELD_WAITING,"Полей с неубранным зерном: %d — рядом по дороге нет гумна с работниками или оно полно"
-TROUBLE_LOST_HARVEST,Пропало несобранного зерна: %d
+TROUBLE_LOST_HARVEST,Пропало несобранного урожая: %d
 TROUBLE_BREAD_LOW,"Хлеба мало: осталось %d, меньше чем на месяц. Нужны зернотёрка и пекарня на каждые 40 жителей"
 TROUBLE_NO_HOUSING,Свободного жилья нет — разметьте новые участки
 REFUSE_OUT,За краем карты
@@ -143,3 +143,61 @@ MSG_LOADED,Игра загружена
 MSG_NO_SAVE,Сохранения пока нет
 MSG_LOAD_FAILED,Файл сохранения повреждён
 MSG_NEW_MAP,Создана новая карта
+TOOL_WAREHOUSE,Склад
+TOOL_LENTIL_FIELD,Чечевица
+TOOL_FIG_ORCHARD,Инжир
+TOOL_CLAY_PIT,Карьер
+TOOL_POTTERY,Гончарная
+TOOL_OLIVE_GROVE,Оливы
+TOOL_OIL_PRESS,Маслодавильня
+TOOL_VINEYARD,Виноградник
+TOOL_WINERY,Давильня
+TOOL_PASTURE,Пастбище
+TOOL_SPINNERY,Прядильня
+TOOL_WEAVER,Ткацкая
+BUILD_WAREHOUSE,Склад
+BUILD_LENTIL_FIELD,Поле чечевицы
+BUILD_FIG_ORCHARD,Инжирный сад
+BUILD_CLAY_PIT,Глиняный карьер
+BUILD_POTTERY,Гончарная мастерская
+BUILD_OLIVE_GROVE,Оливковая роща
+BUILD_OIL_PRESS,Маслодавильня
+BUILD_VINEYARD,Виноградник
+BUILD_WINERY,Давильня с погребом
+BUILD_PASTURE,Пастбище
+BUILD_SPINNERY,Прядильня
+BUILD_WEAVER,Ткацкая мастерская
+NEED_POTTERY,глиняная посуда
+NEED_FOOD2,"второй вид пищи (чечевица или инжир)"
+NEED_FOOD3,"третий вид пищи (чечевица и инжир)"
+NEED_OIL,масло
+NEED_WINE,вино
+NEED_CLOTH,ткань
+GOOD_WHEAT,зерно
+GOOD_LENTILS,чечевица
+GOOD_FIGS,инжир
+GOOD_CLAY,глина
+GOOD_POTTERY,посуда
+GOOD_OLIVES,оливки
+GOOD_OIL,масло
+GOOD_GRAPES,виноград
+GOOD_WINE,вино
+GOOD_WOOL,шерсть
+GOOD_YARN,пряжа
+GOOD_CLOTH,ткань
+WHY_NO_TRADER,торговец с рынка сюда не доходит
+WHY_NO_WAREHOUSE,у рынка нет склада рядом
+WHY_NO_STOCK,на складах этого нет
+INFO_PRODUCT,%s: %d из %d
+INFO_HOUSE_GOODS,в доме: %s
+INFO_WAREHOUSE,"на складе: %s (каждого товара до %d)"
+INFO_WAREHOUSE_EMPTY,"склад пуст; носильщики забирают товары у построек на %d клеток вокруг"
+INFO_TAKES_FROM,сырьё берёт у: %s
+INFO_SOWN,"плодородие %d%%, засеяно %d%%"
+INFO_PASTURE_LAND,трава %d%%
+INFO_BEARS,"плодоносит, сбор в %d-й месяц"
+INFO_YOUNG,"молодые посадки: первый урожай через %d г."
+INFO_YOUNG_SOON,первый урожай в этом году
+INFO_GOODS,Склады — чечевица: %d · инжир: %d · посуда: %d · масло: %d · вино: %d · ткань: %d
+TROUBLE_GOODS_WAITING,"Построек с товаром, который некому забрать: %d — рядом по дороге нет склада с работниками"
+TROUBLE_MARKET_NO_WAREHOUSE,"Рынков без склада рядом: %d — торговцу нечего разносить по домам"

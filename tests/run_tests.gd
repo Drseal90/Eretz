@@ -46,6 +46,15 @@ func _init() -> void:
 	_test_appeal()
 	_test_save_stage2()
 	_test_feed_limit()
+	_test_goods_numbers()
+	_test_orchards()
+	_test_digs_and_workshops()
+	_test_warehouse()
+	_test_trade()
+	_test_goods_levels()
+	_test_hire_goods_last()
+	_test_save_stage3()
+	_test_old_groves()
 	_test_big_town()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -917,12 +926,18 @@ func _service_town() -> RefCounted:
 	for k in 18:
 		w.place_building("field", Vector2i(k * 3, 9))
 	w.set_meta("fed", true)
+	w.set_meta("stocked", true)
 	return w
 
 
 ## Месяц мира. В мире с пометкой fed поля всегда считаются засеянными, чтобы
-## проверки услуг не зависели от хлебного хозяйства.
+## проверки услуг не зависели от хлебного хозяйства; с пометкой stocked в каждом
+## доме всегда вдоволь товаров, чтобы они не зависели от складов и торговли.
 func _month(w: RefCounted) -> Dictionary:
+	if w.has_meta("stocked"):
+		for i in w.houses:
+			for good in Balance.GOODS:
+				w.houses[i]["goods"][good] = 100
 	if w.has_meta("fed"):
 		for id in w.buildings:
 			if w.buildings[id]["type"] == "field":
@@ -1202,15 +1217,513 @@ func _test_feed_limit() -> void:
 	_check(_building(town, Vector2i(0, 6))["workers"] == 2 and _building(town, Vector2i(3, 6))["workers"] == 1, "оставшийся работник идёт в службу")
 
 
+# ================= Этап 3а «Товары для домов» =================
+
+func _test_goods_numbers() -> void:
+	_check(Balance.LEVEL_NEEDS[3] == ["bread", "trader", "pottery"], "уровень 3: хлеб, торговец, посуда")
+	_check(Balance.LEVEL_NEEDS[4] == ["priest", "judge", "food2", "oil"], "уровень 4: священник, судья, два вида пищи, масло")
+	_check(Balance.LEVEL_NEEDS[5] == ["scribe", "healer", "food3", "wine", "cloth"], "уровень 5: писец, лекарь, три вида пищи, вино, ткань")
+	_check(Balance.LEVEL_NEEDS[6] == ["guard", "appeal"], "уровень 6: стражник и привлекательное место (привозные товары — в части 3в)")
+	var approved := {
+		"warehouse": [2, 2], "lentil_field": [3, 2], "fig_orchard": [2, 1], "clay_pit": [2, 2],
+		"pottery": [1, 2], "olive_grove": [3, 2], "oil_press": [1, 2], "vineyard": [3, 2],
+		"winery": [2, 2], "pasture": [3, 1], "spinnery": [1, 2], "weaver": [1, 2],
+	}
+	var same := true
+	for type in approved:
+		if not Balance.BUILDINGS.has(type) or Balance.BUILDINGS[type]["size"] != approved[type][0] or Balance.BUILDINGS[type]["workers"] != approved[type][1]:
+			same = false
+	_check(same, "размеры и работники 12 построек части 3а — как утверждено")
+	_check(World.goods_use("lentils", 4) == 1 and World.goods_use("lentils", 8) == 2 and World.goods_use("figs", 9) == 2 and World.goods_use("figs", 12) == 3, "пищи каждого вида — мера на 4 жильцов")
+	_check(World.goods_use("pottery", 6) == 1 and World.goods_use("oil", 10) == 1 and World.goods_use("wine", 12) == 1 and World.goods_use("cloth", 14) == 1 and World.goods_use("cloth", 15) == 2, "посуды, масла, вина, ткани — единица на 10 жильцов")
+	_check(World.goods_use("pottery", 1) == 1 and World.goods_use("lentils", 1) == 1, "даже маленькая семья тратит не меньше единицы товара в месяц")
+	_check(World.wanted_goods(1).is_empty(), "шатру товары не нужны")
+	_check(World.wanted_goods(2) == ["pottery"], "хижина берёт посуду — она нужна для дома с двором")
+	_check(World.wanted_goods(3) == ["lentils", "figs", "pottery", "oil"], "дом с двором берёт ещё пищу и масло")
+	_check(World.wanted_goods(4) == Balance.GOODS and World.wanted_goods(6) == Balance.GOODS, "с 4-го уровня дом берёт все товары")
+	_check(World.product_of("lentil_field") == "lentils" and World.product_of("weaver") == "cloth" and World.product_of("clay_pit") == "clay" and World.product_of("market") == "", "у каждой постройки свой товар, у рынка — никакого")
+	_check(World.stock_cap("winery") == 240 and World.stock_cap("pottery") == Balance.WORKSHOP_STOCK, "погреб давильни вмещает 240, мастерская — 80")
+	var csv := FileAccess.get_file_as_string("res://locale/strings.csv")
+	var missing := []
+	var wanted := ["WHY_NO_TRADER", "WHY_NO_WAREHOUSE", "WHY_NO_STOCK", "TROUBLE_GOODS_WAITING", "TROUBLE_MARKET_NO_WAREHOUSE", "INFO_GOODS"]
+	for type in Balance.BUILDINGS:
+		if World.product_of(type) != "":
+			wanted.append("GOOD_" + World.product_of(type).to_upper())
+	for key in wanted:
+		if not csv.contains("\n" + key + ","):
+			missing.append(key)
+	_check(missing.is_empty(), "у товаров и причин нехватки есть строки перевода (нет: %s)" % str(missing))
+
+
+## Улица с колодцами и домами работников: houses домов по 4 человека с запасом хлеба.
+func _work_world(houses: int) -> RefCounted:
+	var w := _road_world(60, 14, 5)
+	w.place_building("well", Vector2i(0, 4))
+	w.place_building("well", Vector2i(1, 4))
+	w.place_building("well", Vector2i(2, 4))
+	for k in houses:
+		_settle(w, Vector2i(4 + k, 4), 4)
+	return w
+
+
+func _test_orchards() -> void:
+	var w := _work_world(6)
+	w.place_building("vineyard", Vector2i(0, 6))
+	w.place_building("olive_grove", Vector2i(4, 6))
+	w.place_building("fig_orchard", Vector2i(8, 6))
+	w.place_old("vineyard", Vector2i(11, 6))
+	w.place_old("olive_grove", Vector2i(15, 6))
+	var young_vine: int = w.building_at(Vector2i(0, 6))
+	var young_olive: int = w.building_at(Vector2i(4, 6))
+	var old_vine: int = w.building_at(Vector2i(11, 6))
+	_check(w.years_to_bear(young_vine) == 3 and w.years_to_bear(young_olive) == 5, "новая лоза плодоносит на 4-й год, олива — на 6-й")
+	_check(w.years_to_bear(old_vine) == 0 and w.years_to_bear(w.building_at(Vector2i(15, 6))) == 0, "старые роща и виноградник плодоносят сразу")
+	_check(w.years_to_bear(w.building_at(Vector2i(8, 6))) == 0, "инжирный сад плодоносит с первого сбора")
+	w.month = 5
+	Month.advance(w)
+	_check(_building(w, Vector2i(11, 6))["stock"] == 0 and _building(w, Vector2i(8, 6))["stock"] == 0, "до месяца сбора урожая нет")
+	Month.advance(w)
+	_check(_building(w, Vector2i(11, 6))["stock"] == 240, "старый виноградник в 6-й месяц даёт 240 винограда")
+	_check(_building(w, Vector2i(8, 6))["stock"] == 160, "инжирный сад в 6-й месяц даёт 160 инжира")
+	_check(_building(w, Vector2i(0, 6))["stock"] == 0, "молодой виноградник урожая не даёт")
+	_check(_building(w, Vector2i(15, 6))["stock"] == 0, "оливки в 6-й месяц не собирают")
+	Month.advance(w)
+	Month.advance(w)
+	_check(_building(w, Vector2i(15, 6))["stock"] == 240 and _building(w, Vector2i(4, 6))["stock"] == 0, "старая роща в 8-й месяц даёт 240 оливок, молодая — ничего")
+	w.year = 3
+	w.month = 6
+	var rep := Month.advance(w)
+	_check(_building(w, Vector2i(0, 6))["stock"] == 0 and w.years_to_bear(young_vine) == 1, "на 3-й год лоза ещё не плодоносит")
+	_check(rep["lost_harvest"] == 400, "прошлогодний несобранный урожай сада и виноградника пропадает (пропало: %d)" % rep["lost_harvest"])
+	w.year = 4
+	w.month = 6
+	Month.advance(w)
+	_check(_building(w, Vector2i(0, 6))["stock"] == 240, "на 4-й год лоза даёт урожай")
+	w.year = 5
+	w.month = 8
+	Month.advance(w)
+	_check(_building(w, Vector2i(4, 6))["stock"] == 0, "на 5-й год олива ещё не плодоносит")
+	w.year = 6
+	w.month = 8
+	Month.advance(w)
+	_check(_building(w, Vector2i(4, 6))["stock"] == 240, "на 6-й год олива даёт урожай")
+
+	# Урожай — по числу работников в месяц сбора.
+	var few := _road_world(20, 14, 5)
+	few.place_building("well", Vector2i(0, 4))
+	few.place_old("vineyard", Vector2i(4, 6))
+	_settle(few, Vector2i(4, 4), 2)
+	few.month = 6
+	Month.advance(few)
+	_check(_building(few, Vector2i(4, 6))["workers"] == 1 and _building(few, Vector2i(4, 6))["stock"] == 120, "один работник из двух — половина урожая")
+	var nobody := _road_world(20, 14, 5)
+	nobody.place_old("vineyard", Vector2i(4, 6))
+	nobody.month = 6
+	Month.advance(nobody)
+	_check(_building(nobody, Vector2i(4, 6))["stock"] == 0, "без работников урожая нет")
+
+	# Поле чечевицы: сеют как пшеницу, жнут во 2-й месяц; в «поля кормят» не входит.
+	var farm := _work_world(4)
+	farm.place_building("lentil_field", Vector2i(0, 6))
+	for cell in farm.building_cells(farm.building_at(Vector2i(0, 6))):
+		farm.terrain[farm.index_of(cell)] = Terrain.FERTILE
+	farm.month = 9
+	Month.advance(farm)
+	_check(_building(farm, Vector2i(0, 6))["sown"] == 1.0, "поле чечевицы засевают в месяцы сева")
+	_check(farm.fields_feed() == 0, "чечевица не считается в «поля кормят»")
+	farm.month = 2
+	rep = Month.advance(farm)
+	_check(_building(farm, Vector2i(0, 6))["stock"] == 240 and rep["harvest"] == 0, "чечевицу жнут во 2-й месяц: 240 с поля на пашне")
+	farm.month = 9
+	rep = Month.advance(farm)
+	_check(rep["lost_harvest"] == 240 and _building(farm, Vector2i(0, 6))["stock"] == 0, "несобранная до нового сева чечевица пропадает")
+
+
+func _test_digs_and_workshops() -> void:
+	var w := _work_world(8)
+	w.place_building("clay_pit", Vector2i(0, 6))
+	w.place_building("pottery", Vector2i(3, 6))
+	w.place_building("pasture", Vector2i(5, 6))
+	w.place_building("pasture", Vector2i(9, 6))
+	for cell in w.building_cells(w.building_at(Vector2i(9, 6))):
+		w.terrain[w.index_of(cell)] = Terrain.PASTURE
+	var rep := Month.advance(w)
+	_check(_building(w, Vector2i(3, 6))["stock"] == 40 and _building(w, Vector2i(0, 6))["stock"] == 0, "карьер даёт 40 глины в месяц, гончарная делает из неё 40 посуды")
+	_check(_building(w, Vector2i(5, 6))["stock"] == 20 and _building(w, Vector2i(9, 6))["stock"] == 40, "пастбище на лугу даёт 40 шерсти в месяц, на прочей земле — половину")
+	_check(rep["goods_waiting"] == 1, "готовую посуду некому забрать — склада нет")
+	var keys := []
+	for trouble in Month.troubles(w):
+		keys.append(trouble[0])
+	_check("TROUBLE_GOODS_WAITING" in keys, "беда: товар некому забрать")
+	_months(w, 3)
+	_check(_building(w, Vector2i(3, 6))["stock"] == 80 and _building(w, Vector2i(0, 6))["stock"] == 80, "мастерская и карьер без сбыта заполняются до 80 и встают")
+	w.place_building("spinnery", Vector2i(13, 6))
+	w.place_building("weaver", Vector2i(14, 6))
+	_building(w, Vector2i(5, 6))["stock"] = 0
+	_building(w, Vector2i(9, 6))["stock"] = 0
+	Month.advance(w)
+	_check(_building(w, Vector2i(14, 6))["stock"] == 40 and _building(w, Vector2i(13, 6))["stock"] == 0, "шерсть -> пряжа -> ткань за месяц: 40 ткани")
+	_check(_building(w, Vector2i(5, 6))["stock"] + _building(w, Vector2i(9, 6))["stock"] == 20, "прядильня берёт шерсть с ближних пастбищ, лишнее остаётся")
+
+	# Давильни берут урожай у рощи и виноградника.
+	var press := _work_world(6)
+	press.place_old("olive_grove", Vector2i(0, 6))
+	press.place_old("vineyard", Vector2i(4, 6))
+	press.place_building("oil_press", Vector2i(8, 6))
+	press.place_building("winery", Vector2i(10, 6))
+	_building(press, Vector2i(0, 6))["stock"] = 240
+	_building(press, Vector2i(4, 6))["stock"] = 240
+	press.month = 9
+	Month.advance(press)
+	_check(_building(press, Vector2i(8, 6))["stock"] == 40 and _building(press, Vector2i(0, 6))["stock"] == 200, "маслодавильня делает 40 масла в месяц из оливок рощи")
+	_check(_building(press, Vector2i(10, 6))["stock"] == 40 and _building(press, Vector2i(4, 6))["stock"] == 200, "давильня делает 40 вина в месяц из винограда")
+	_months(press, 5)
+	_check(_building(press, Vector2i(8, 6))["stock"] == 80 and _building(press, Vector2i(10, 6))["stock"] == 240, "маслодавильня вмещает 80, погреб давильни — 240")
+
+	# Мастерская работает в меру работников.
+	var half := _road_world(20, 14, 5)
+	half.place_building("well", Vector2i(0, 4))
+	half.place_building("clay_pit", Vector2i(0, 6))
+	half.place_building("pottery", Vector2i(3, 6))
+	_settle(half, Vector2i(4, 4), 6)
+	_building(half, Vector2i(0, 6))["stock"] = 80
+	Month.advance(half)
+	_check(_building(half, Vector2i(3, 6))["workers"] == 1 and _building(half, Vector2i(3, 6))["stock"] == 20, "гончарная с одним работником из двух делает 20")
+
+
+func _test_warehouse() -> void:
+	var w := _work_world(4)
+	w.place_building("pottery", Vector2i(0, 6))
+	w.place_building("warehouse", Vector2i(10, 6))
+	w.place_building("lentil_field", Vector2i(13, 6))
+	w.place_building("clay_pit", Vector2i(17, 6))
+	_building(w, Vector2i(0, 6))["stock"] = 50
+	_building(w, Vector2i(13, 6))["stock"] = 100
+	_building(w, Vector2i(17, 6))["stock"] = 30
+	w.month = 4
+	var rep := Month.advance(w)
+	var store := _building(w, Vector2i(10, 6))
+	_check(store["workers"] == 2 and store["goods"].get("pottery", 0) == 80 and _building(w, Vector2i(0, 6))["stock"] == 0, "носильщики склада забирают из гончарной всю посуду: 50 старой и 30 новой")
+	_check(store["goods"].get("lentils", 0) == 100, "чечевицу склад забирает прямо с поля")
+	_check(not store["goods"].has("clay") and _building(w, Vector2i(17, 6))["stock"] >= 30, "глину склад не берёт — это сырьё")
+	_check(w.goods_total("pottery") == 80 and w.goods_total("lentils") == 100 and rep["goods_waiting"] == 0, "счёт товаров на складах")
+	store["goods"]["pottery"] = Balance.WAREHOUSE_PER_GOOD - 10
+	_building(w, Vector2i(0, 6))["stock"] = 50
+	Month.advance(w)
+	_check(store["goods"]["pottery"] == 400 and _building(w, Vector2i(0, 6))["stock"] == 70, "склад вмещает 400 единиц каждого товара — лишнее остаётся в мастерской")
+
+	# Дальность носильщиков и склад без работников.
+	var far := _work_world(4)
+	far.place_building("pottery", Vector2i(0, 6))
+	far.place_building("warehouse", Vector2i(40, 6))
+	_building(far, Vector2i(0, 6))["stock"] = 50
+	rep = Month.advance(far)
+	_check(_building(far, Vector2i(0, 6))["stock"] == 50 and rep["goods_waiting"] == 1, "склад дальше 30 клеток по дороге товар не забирает")
+	var idle := _road_world(30, 14, 5)
+	idle.place_building("pottery", Vector2i(0, 6))
+	idle.place_building("warehouse", Vector2i(5, 6))
+	_building(idle, Vector2i(0, 6))["stock"] = 50
+	rep = Month.advance(idle)
+	_check(_building(idle, Vector2i(0, 6))["stock"] == 50 and rep["goods_waiting"] == 1, "склад без работников товар не принимает")
+
+
+## Улица: колодцы, дом работников, рынок и склад с товарами; дома — по желанию.
+func _trade_world(with_warehouse: bool = true) -> RefCounted:
+	var w := _road_world(60, 14, 5)
+	for x in 4:
+		w.place_building("well", Vector2i(x, 4))
+	_settle(w, Vector2i(4, 4), 4)
+	_settle(w, Vector2i(5, 4), 4)
+	w.place_building("market", Vector2i(6, 6))
+	if with_warehouse:
+		w.place_building("warehouse", Vector2i(9, 6))
+		_building(w, Vector2i(9, 6))["goods"] = {"pottery": 100, "lentils": 100, "figs": 100, "oil": 100, "wine": 100, "cloth": 100}
+	return w
+
+
+func _test_trade() -> void:
+	var w := _trade_world()
+	var hut := _settle(w, Vector2i(8, 4), 6)
+	hut["level"] = 2
+	var tent := _settle(w, Vector2i(9, 4), 4)
+	var yard := _settle(w, Vector2i(10, 4), 8)
+	yard["level"] = 3
+	var far := _settle(w, Vector2i(40, 4), 6)
+	far["level"] = 2
+	w.place_building("well", Vector2i(41, 4))
+	Month.advance(w)
+	_check(hut["goods"].get("pottery", 0) == 1 and hut["used"].has("pottery"), "торговец принёс хижине посуды на два месяца, месячную долю она истратила")
+	_check(hut["goods"].size() == 1, "хижина берёт только посуду")
+	_check(tent["goods"].is_empty(), "шатру торговец товаров не носит")
+	_check(yard["goods"].get("lentils", 0) == 2 and yard["goods"].get("figs", 0) == 2 and yard["goods"].get("oil", 0) == 1 and not yard["goods"].has("wine"), "дом с двором берёт чечевицу, инжир, посуду и масло, но не вино")
+	_check(yard["status"]["food2"] and yard["status"]["food3"] and yard["status"]["oil"] and yard["status"]["pottery"], "истраченные товары засчитаны: посуда, масло, три вида пищи")
+	_check(_building(w, Vector2i(9, 6))["goods"]["pottery"] == 100 - 2 - 2, "со склада ушло столько посуды, сколько взяли хижина и дом с двором")
+	_check(not far["used"].has("pottery") and far["why"]["pottery"] == "WHY_NO_TRADER", "до дома дальше 25 клеток торговец не доходит — причина записана")
+	_check(Month.need_reason(far, "pottery") == "WHY_NO_TRADER" and Month.need_reason(far, "trader") == "", "причина есть у товара, у услуги её нет")
+	_check(not far["status"]["pottery"] and far["lack"]["pottery"] == 1, "без посуды потребность не закрыта")
+
+	# Товара мало: сначала каждому на месяц.
+	var scarce := _trade_world()
+	_building(scarce, Vector2i(9, 6))["goods"] = {"pottery": 3}
+	var first := _settle(scarce, Vector2i(8, 4), 6)
+	var second := _settle(scarce, Vector2i(12, 4), 6)
+	first["level"] = 2
+	second["level"] = 2
+	scarce.houses[scarce.index_of(Vector2i(4, 4))]["level"] = 1
+	scarce.houses[scarce.index_of(Vector2i(5, 4))]["level"] = 1
+	Month.advance(scarce)
+	_check(first["used"].has("pottery") and second["used"].has("pottery"), "когда товара мало, сначала каждый дом получает на месяц")
+	_check(scarce.goods_total("pottery") == 0, "остаток уходит про запас ближнему дому")
+	scarce.houses[scarce.index_of(Vector2i(4, 4))]["level"] = 1
+	scarce.houses[scarce.index_of(Vector2i(5, 4))]["level"] = 1
+	Month.advance(scarce)
+	Month.advance(scarce)
+	_check(second["why"].get("pottery", "") == "WHY_NO_STOCK", "торговец ходит, склад есть, но пуст — причина «на складах нет»")
+
+	# У рынка нет склада.
+	var bare := _trade_world(false)
+	var lone := _settle(bare, Vector2i(8, 4), 6)
+	lone["level"] = 2
+	var rep := Month.advance(bare)
+	_check(lone["why"]["pottery"] == "WHY_NO_WAREHOUSE" and rep["markets_no_warehouse"] == 1, "рынок без склада рядом: причина записана, итоги месяца считают такие рынки")
+	var keys := []
+	for trouble in Month.troubles(bare):
+		keys.append(trouble[0])
+	_check("TROUBLE_MARKET_NO_WAREHOUSE" in keys, "беда: рынок без склада")
+	bare.place_building("warehouse", Vector2i(45, 6))
+	rep = Month.advance(bare)
+	_check(rep["markets_no_warehouse"] == 1, "склад дальше 30 клеток от рынка не считается")
+
+	# Рынок без работников товары не разносит.
+	var closed := _road_world(30, 14, 5)
+	closed.place_building("well", Vector2i(0, 4))
+	closed.place_building("market", Vector2i(6, 6))
+	closed.place_building("warehouse", Vector2i(9, 6))
+	_building(closed, Vector2i(9, 6))["goods"] = {"pottery": 100}
+	var alone := _settle(closed, Vector2i(8, 4), 1)
+	alone["level"] = 2
+	Month.advance(closed)
+	_check(_building(closed, Vector2i(6, 6))["workers"] == 0 and alone["goods"].is_empty() and alone["why"]["pottery"] == "WHY_NO_TRADER", "рынок без работников товары не разносит")
+
+
+func _test_goods_levels() -> void:
+	var w := _service_town()
+	w.remove_meta("stocked")
+	for entry in [["bakery", Vector2i(10, 4)], ["market", Vector2i(9, 6)], ["altar", Vector2i(13, 6)], ["court", Vector2i(15, 6)],
+			["scribe_house", Vector2i(12, 4)], ["healer_house", Vector2i(13, 4)], ["guard_post", Vector2i(14, 4)],
+			["garden", Vector2i(4, 4)], ["garden", Vector2i(6, 4)]]:
+		w.place_building(entry[0], entry[1])
+	var hs := _settle(w, Vector2i(5, 4))
+	_months(w, 4)
+	_check(hs["level"] == 2 and Month.next_level_missing(hs) == ["pottery"], "все услуги есть, посуды нет — дом остаётся хижиной")
+	_check(Month.need_reason(hs, "pottery") == "WHY_NO_WAREHOUSE", "причина нехватки посуды: у рынка нет склада")
+	hs["goods"]["pottery"] = 100
+	_month(w)
+	_check(hs["level"] == 3, "посуда появилась — дом с двором")
+	_month(w)
+	_check(hs["level"] == 3 and Month.next_level_missing(hs) == ["food2", "oil"], "для четвёртого уровня нужны второй вид пищи и масло")
+	hs["goods"]["figs"] = 100
+	_month(w)
+	_check(hs["level"] == 3 and Month.next_level_missing(hs) == ["oil"], "инжир — второй вид пищи; масла всё ещё нет")
+	hs["goods"]["oil"] = 100
+	_month(w)
+	_check(hs["level"] == 4, "два вида пищи и масло — четырёхкомнатный дом")
+	_month(w)
+	_check(hs["level"] == 4 and Month.next_level_missing(hs) == ["food3", "wine", "cloth"], "для пятого уровня нужны третий вид пищи, вино и ткань")
+	_check(Month.need_reason(hs, "food3") == "WHY_NO_WAREHOUSE", "у вида пищи тоже видна причина нехватки")
+	hs["goods"]["lentils"] = 100
+	hs["goods"]["wine"] = 100
+	_month(w)
+	_check(hs["level"] == 4 and Month.next_level_missing(hs) == ["cloth"], "без ткани дом не растёт")
+	hs["goods"]["cloth"] = 100
+	_month(w)
+	_check(hs["level"] == 5, "три вида пищи, вино и ткань — двухэтажный дом")
+	_month(w)
+	_check(hs["level"] == 6, "до части 3в дом знати получается без привозных товаров")
+	_months(w, 2)
+
+	# Товар кончился: дом держится месяц и опускается на втором.
+	hs["goods"]["wine"] = 0
+	var rep := _month(w)
+	_check(hs["level"] == 6 and Month.fading(hs) == [["wine", 1]], "первый месяц без вина дом держится и знает причину")
+	rep = _month(w)
+	_check(hs["level"] == 5 and rep["houses_downgraded"] == 1, "на второй месяц без вина дом опускается")
+	_months(w, 3)
+	_check(hs["level"] == 4, "без вина дом опускается до четвёртого уровня и там остаётся")
+	hs["goods"]["lentils"] = 0
+	_months(w, 3)
+	_check(hs["level"] == 4, "двух видов пищи (хлеб и инжир) четвёртому уровню хватает")
+	hs["goods"]["figs"] = 0
+	_months(w, 2)
+	_check(hs["level"] == 3, "остался один хлеб — дом опускается до дома с двором")
+	hs["goods"]["pottery"] = 0
+	_months(w, 2)
+	_check(hs["level"] == 2, "без посуды дом опускается до хижины")
+
+
+func _test_hire_goods_last() -> void:
+	var town := _road_world(40, 12, 5)
+	town.place_building("well", Vector2i(4, 4))
+	town.place_building("market", Vector2i(0, 6))
+	town.place_building("pottery", Vector2i(3, 6))
+	town.place_building("field", Vector2i(8, 6))
+	var hs := _settle(town, Vector2i(6, 4), 4)
+	var expected := {4: [1, 1, 0], 6: [2, 1, 0], 8: [2, 1, 1], 10: [2, 1, 2], 12: [2, 2, 2]}
+	var texts := {
+		4: "двое работников: по одному полю и рынку, гончарной — никого",
+		6: "трое: поле набрано полностью, гончарная ждёт",
+		8: "четверо: когда хлеб обеспечен людьми, работник идёт в гончарную",
+		10: "пятеро: гончарная набрана раньше, чем рынок берёт второго",
+		12: "шестеро: рынок добирает людей последним",
+	}
+	for people in expected:
+		hs["people"] = people
+		hs["thirst"] = 0
+		Month.advance(town)
+		var got := [_building(town, Vector2i(8, 6))["workers"], _building(town, Vector2i(0, 6))["workers"], _building(town, Vector2i(3, 6))["workers"]]
+		_check(got == expected[people], texts[people] + " (поле, рынок, гончарная: %s)" % str(got))
+
+
+func _test_save_stage3() -> void:
+	var w := _trade_world()
+	var hs := _settle(w, Vector2i(8, 4), 6)
+	hs["level"] = 2
+	w.place_old("olive_grove", Vector2i(13, 6))
+	w.place_building("vineyard", Vector2i(17, 6))
+	w.place_building("winery", Vector2i(21, 6))
+	_building(w, Vector2i(21, 6))["stock"] = 200
+	w.year = 3
+	w.month = 5
+	_months(w, 3)
+	_check(hs["goods"].get("pottery", 0) > 0 and w.goods_total("wine") > 0, "перед сохранением: в доме посуда, на складе вино")
+	var copy: RefCounted = World.from_dict(w.to_dict())
+	_check(copy != null and copy.to_dict() == w.to_dict(), "мир части 3а восстанавливается из словаря")
+	if copy != null:
+		_check(copy.houses[copy.index_of(Vector2i(8, 4))]["goods"] == hs["goods"], "товары в доме сохранены")
+		_check(_building(copy, Vector2i(9, 6))["goods"] == _building(w, Vector2i(9, 6))["goods"], "товары на складе сохранены")
+		_check(copy.years_to_bear(copy.building_at(Vector2i(13, 6))) == 0 and copy.years_to_bear(copy.building_at(Vector2i(17, 6))) == w.years_to_bear(w.building_at(Vector2i(17, 6))), "возраст рощи и виноградника сохранён")
+		_months(copy, 3)
+		_months(w, 3)
+		_check(copy.to_dict() == w.to_dict(), "загруженный мир части 3а живёт дальше так же")
+	var path := "user://tests/stage3.json"
+	_check(SaveGame.save(w, path) and SaveGame.load_world(path) != null and SaveGame.load_world(path).to_dict() == w.to_dict(), "сохранение части 3а пишется и читается с диска")
+	DirAccess.remove_absolute(path)
+
+	var good: Dictionary = w.to_dict()
+	var store := -1
+	var grove := -1
+	for k in good["buildings"].size():
+		if good["buildings"][k]["type"] == "warehouse":
+			store = k
+		if good["buildings"][k]["type"] == "olive_grove":
+			grove = k
+	var d: Dictionary = good.duplicate(true)
+	d["buildings"][store]["goods"]["pottery"] = -1
+	_check(World.from_dict(d) == null, "отрицательный запас на складе — отвергается")
+	d = good.duplicate(true)
+	d["buildings"][store]["goods"]["gold"] = 5
+	_check(World.from_dict(d) == null, "неизвестный товар — отвергается")
+	d = good.duplicate(true)
+	d["buildings"][store]["goods"]["pottery"] = Balance.WAREHOUSE_PER_GOOD + 1
+	_check(World.from_dict(d) == null, "на складе больше, чем он вмещает, — отвергается")
+	d = good.duplicate(true)
+	d["buildings"][grove]["goods"] = {"pottery": 5}
+	_check(World.from_dict(d) == null, "товары склада не у склада — отвергается")
+	d = good.duplicate(true)
+	d["buildings"][grove]["planted"] = d["year"] + 1
+	_check(World.from_dict(d) == null, "роща, посаженная в будущем, — отвергается")
+	d = good.duplicate(true)
+	d["buildings"][grove].erase("planted")
+	_check(World.from_dict(d) == null, "постройка без года посадки — отвергается")
+	d = good.duplicate(true)
+	d["houses"][0].erase("goods")
+	_check(World.from_dict(d) == null, "дом без списка товаров — отвергается")
+	d = good.duplicate(true)
+	d["houses"][0]["goods"] = {"wine": -3}
+	_check(World.from_dict(d) == null, "отрицательный запас в доме — отвергается")
+
+	# Сохранение этапа 2 (версия 3) читается: товаров в нём нет.
+	var old_world := _service_town()
+	old_world.place_building("bakery", Vector2i(10, 4))
+	_settle(old_world, Vector2i(5, 4))
+	_months(old_world, 2)
+	var v3: Dictionary = old_world.to_dict()
+	v3["version"] = 3
+	for record in v3["houses"]:
+		record.erase("goods")
+	for record in v3["buildings"]:
+		record.erase("goods")
+		record.erase("planted")
+	var old: RefCounted = World.from_dict(v3)
+	_check(old != null and old.population() == old_world.population() and old.buildings.size() == old_world.buildings.size(), "сохранение этапа 2 читается вместе с жителями и постройками")
+	if old != null:
+		_check(old.houses[old.index_of(Vector2i(5, 4))]["goods"].is_empty(), "в старом сохранении товаров в домах нет")
+		Month.advance(old)
+		_check(old.population() > 0, "город из старого сохранения живёт дальше")
+
+
+func _test_old_groves() -> void:
+	var a := World.new()
+	var b := World.new()
+	MapGen.generate(a, 80, 80, 1020)
+	MapGen.generate(b, 80, 80, 1020)
+	var count := {}
+	var ready := true
+	var off_fertile := true
+	for id in a.buildings:
+		var type: String = a.buildings[id]["type"]
+		count[type] = count.get(type, 0) + 1
+		if a.years_to_bear(id) != 0:
+			ready = false
+		for cell in a.building_cells(id):
+			if a.terrain_at(cell) == Terrain.FERTILE:
+				off_fertile = false
+	_check(count == {"olive_grove": 2, "vineyard": 2}, "на пробной карте две старые рощи и два старых виноградника (есть: %s)" % str(count))
+	_check(ready, "старые посадки на карте плодоносят сразу")
+	_check(off_fertile, "старые посадки не занимают пашню")
+	_check(a.to_dict() == b.to_dict(), "одно зерно — те же рощи на тех же местах")
+	var mid := Vector2i(40, 40)
+	var apart := true
+	for id in a.buildings:
+		if (Vector2i(a.buildings[id]["x"], a.buildings[id]["y"]) - mid).length() < 14:
+			apart = false
+	_check(apart, "старые посадки стоят в стороне от середины карты")
+	_check(World.from_dict(a.to_dict()) != null and World.from_dict(a.to_dict()).to_dict() == a.to_dict(), "карта со старыми рощами сохраняется и загружается")
+
+
 ## Большой город, который игрок расширяет с умом: поля — на шаг впереди жителей,
 ## гумно на каждые три поля, зернотёрка с пекарней на каждые 40 едоков, все службы.
 ## Должен вырасти до двухэтажных домов и кормить себя без голода.
 func _test_big_town() -> void:
 	var w := World.new()
-	w.setup(60, 20)
+	w.setup(60, 24)
 	w.terrain.fill(Terrain.FERTILE)
 	for x in 60:
 		w.place_road(Vector2i(x, 10))
+		w.place_road(Vector2i(x, 16))
+	for x in [23, 27]:
+		for y in range(11, 16):
+			w.place_road(Vector2i(x, y))
+	# Старые рощи и виноградники стоят здесь с самого начала, как на карте.
+	for entry in [["olive_grove", 12], ["olive_grove", 15], ["vineyard", 18], ["vineyard", 30]]:
+		w.place_old(entry[0], Vector2i(entry[1], 13))
+	# Хозяйство части 3а игрок строит по мере роста города: [с какого числа жителей, что, где].
+	var goods_plan := [
+		[40, "warehouse", 24], [40, "clay_pit", 26], [40, "pottery", 28],
+		[60, "lentil_field", 12], [60, "fig_orchard", 37], [60, "oil_press", 29],
+		[80, "winery", 32], [80, "pasture", 34], [80, "spinnery", 30], [80, "weaver", 31],
+		[80, "fig_orchard", 39], [100, "lentil_field", 15], [100, "fig_orchard", 41],
+		[140, "lentil_field", 18], [140, "fig_orchard", 43], [160, "fig_orchard", 45],
+	]
+	# Под пастбищем — луг; рядом с хозяйством — улица работников с колодцами.
+	for cell in World.footprint(Vector2i(34, 17), 3):
+		w.terrain[w.index_of(cell)] = Terrain.PASTURE
+	for hx in range(33, 41):
+		w.place_house(Vector2i(hx, 15))
+	for wx in [41, 42, 43]:
+		w.place_building("well", Vector2i(wx, 15))
+	var goods_built := 0
+	var downgraded_late := 0
 	for x in range(12, 28):
 		w.place_house(Vector2i(x, 9))
 	for k in 5:
@@ -1244,12 +1757,17 @@ func _test_big_town() -> void:
 			w.place_building("quern", Vector2i(28 + mills, 11))
 			w.place_building("bakery", Vector2i(28 + mills, 9))
 			mills += 1
+		while goods_built < goods_plan.size() and people >= goods_plan[goods_built][0]:
+			w.place_building(goods_plan[goods_built][1], Vector2i(goods_plan[goods_built][2], 17))
+			goods_built += 1
 		var rep := Month.advance(w)
 		if i >= 60:
 			left_late += rep["left_hunger"] + rep["left_thirst"]
 			hungry_late += rep["houses_hungry"]
+		if i >= 84:
+			downgraded_late += rep["houses_downgraded"]
 		if OS.has_environment("ERETZ_TRACE"):
-			print("TRACE m%d pop=%d feed=%d f=%d q=%d wheat=%d flour=%d bread=%d harv=%d lost=%d emp=%d/%d hungry=%d thirsty=%d left=%d/%d arr=%d down=%d" % [w.month, w.population(), w.fields_feed(), fields, mills, w.wheat_total(), w.flour_total(), w.bread_total(), rep["harvest"], rep["lost_harvest"], rep["employed"], rep["jobs"], rep["houses_hungry"], rep["houses_thirsty"], rep["left_hunger"], rep["left_thirst"], rep["arrived"], rep["houses_downgraded"]])
+			print("TRACE goods=%s " % str(Balance.GOODS.map(func(g): return w.goods_total(g))) + "m%d pop=%d feed=%d f=%d q=%d wheat=%d flour=%d bread=%d harv=%d lost=%d emp=%d/%d hungry=%d thirsty=%d left=%d/%d arr=%d down=%d" % [w.month, w.population(), w.fields_feed(), fields, mills, w.wheat_total(), w.flour_total(), w.bread_total(), rep["harvest"], rep["lost_harvest"], rep["employed"], rep["jobs"], rep["houses_hungry"], rep["houses_thirsty"], rep["left_hunger"], rep["left_thirst"], rep["arrived"], rep["houses_downgraded"]])
 		if i % 12 == 11:
 			line += " %d" % w.population()
 	var level_5 := 0
@@ -1258,5 +1776,8 @@ func _test_big_town() -> void:
 			level_5 += 1
 	print("Большой город, жителей по годам:" + line + "; домов 5-го уровня: %d; работают %d из %d" % [level_5, w.report["employed"], w.report["jobs"]])
 	_check(w.population() >= 150, "большой город за 10 лет вырос (жителей: %d, полей: %d)" % [w.population(), fields])
-	_check(level_5 >= 12, "почти все дома — двухэтажные (%d из 16)" % level_5)
+	_check(level_5 >= 12, "дома богатой улицы и часть рабочей — двухэтажные (%d из 24)" % level_5)
+	_check(goods_built == goods_plan.size(), "всё хозяйство части 3а построено (%d из %d)" % [goods_built, goods_plan.size()])
+	_check(left_late == 0 and hungry_late == 0, "во второй половине срока никто не голодает и не уходит (голодных домов: %d, ушло: %d)" % [hungry_late, left_late])
+	_check(downgraded_late == 0, "в последние три года ни один дом не опустился (опустилось: %d)" % downgraded_late)
 	_check(left_late == 0 and hungry_late == 0, "в последние 5 лет никто не голодал и не ушёл (голодных домов: %d, ушло: %d)" % [hungry_late, left_late])
