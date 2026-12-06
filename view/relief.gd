@@ -4,8 +4,14 @@ extends RefCounted
 ## получаются высоты углов клеток: уровни сглаживаются, и соседние клетки сходятся
 ## в общих углах. На правила это не влияет — только на то, где что нарисовано
 ## и в какую клетку попадает указатель.
+##
+## Горы — тоже часть земли, а не картинки поверх неё: каменные клетки поднимаются
+## над землёй тем выше, чем дальше они от края камня. Широкая полоса камня даёт
+## хребет с гребнем посередине, одинокая клетка — невысокий останец. У края камня
+## высота нулевая, поэтому гора вырастает из земли без шва.
 
 const Iso = preload("res://view/iso.gd")
+const Terrain = preload("res://sim/terrain.gd")
 
 ## Во сколько раз холм на экране выше, чем дала бы «ступенька» правил.
 const RISE := 1.5
@@ -13,41 +19,119 @@ const RISE := 1.5
 const SMOOTH_PASSES := 1
 const PICK_STEP := 0.125
 
+## На сколько частей делится сторона каменной клетки (у горы своя мелкая сетка высот).
+const ROCK_SUB := 5
+## Гора в разрезе: у подножия отвесная стена высотой ROCK_WALL уровней (набирается
+## тем быстрее, чем больше ROCK_WALL_RATE), выше — склон к гребню, ROCK_SLOPE уровней
+## на клетку.
+const ROCK_WALL := 1.8
+const ROCK_WALL_RATE := 3.0
+const ROCK_SLOPE := 2.4
+## Дальше этого числа клеток от края камня гора уже не растёт.
+const ROCK_REACH := 4
+## Подножие: контур горы скруглён (без «кирпичиков» по клеткам) и слегка гуляет;
+## на этой доле клетки гора набирает полную высоту от нуля.
+const FOOT_WIDTH := 0.34
+const FOOT_WOBBLE := 0.12
+## Самая высокая гора над землёй, в уровнях (для раскраски от подножия к вершине).
+const ROCK_TOP := ROCK_WALL + ROCK_SLOPE * ROCK_REACH
+
 var _w := 0
 var _h := 0
+## Высоты углов клеток без гор и с горами.
+var _base := PackedFloat32Array()
 var _corners := PackedFloat32Array()
+## Номер каменной клетки -> высоты горы над землёй в узлах её мелкой сетки.
+var _rock := {}
+var _rock_mask := PackedByteArray()
+var _rock_w := 0
 var _key := 0
+var _terrain_key := 0
 var _built := false
 var _top := 0.0
+var _massif := FastNoiseLite.new()
+var _crags := FastNoiseLite.new()
+var _foot := FastNoiseLite.new()
 
 
-## Пересчитывает высоты, если карта высот изменилась. Возвращает true, если пересчитал.
+func _init() -> void:
+	# Крупные вершины и седловины, гребни и расщелины.
+	_massif.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_massif.seed = 4071
+	_massif.frequency = 0.13
+	_massif.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_crags.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_crags.seed = 977
+	_crags.frequency = 0.42
+	_crags.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_crags.fractal_octaves = 2
+	_foot.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_foot.seed = 31
+	_foot.frequency = 0.8
+	_foot.fractal_type = FastNoiseLite.FRACTAL_NONE
+
+
+## Пересчитывает высоты, если изменились уровни клеток или камень на карте.
+## Возвращает true, если пересчитал.
 func update(world: RefCounted) -> bool:
 	var key := hash([world.width, world.height, world.levels])
-	if _built and key == _key:
+	var terrain_key := hash(world.terrain)
+	if _built and key == _key and terrain_key == _terrain_key:
 		return false
+	var levels_changed := not _built or key != _key
 	_key = key
+	_terrain_key = terrain_key
 	_built = true
 	_w = world.width
 	_h = world.height
+	# Покров мог измениться и без камня (трава, лес) — тогда горы те же.
+	var mask := PackedByteArray()
+	mask.resize(_w * _h)
+	for i in _w * _h:
+		mask[i] = 1 if world.terrain[i] == Terrain.ROCK else 0
+	if not levels_changed and mask == _rock_mask:
+		return false
+	if levels_changed:
+		_build_base(world)
+	if mask != _rock_mask or _rock_w != _w:
+		var old := _rock_mask if _rock_w == _w and _rock_mask.size() == mask.size() else PackedByteArray()
+		_rock_mask = mask
+		_rock_w = _w
+		_build_rock(old)
+	_corners = _base.duplicate()
+	_top = 0.0
+	var n := ROCK_SUB + 1
+	for cell: int in _rock:
+		var vals: PackedFloat32Array = _rock[cell]
+		var row: int = (cell / _w) * (_w + 1) + cell % _w
+		_corners[row] = _base[row] + vals[0]
+		_corners[row + 1] = _base[row + 1] + vals[ROCK_SUB]
+		_corners[row + _w + 1] = _base[row + _w + 1] + vals[ROCK_SUB * n]
+		_corners[row + _w + 2] = _base[row + _w + 2] + vals[n * n - 1]
+		var cell_top := 0.0
+		for v in vals:
+			cell_top = maxf(cell_top, v)
+		_top = maxf(_top, cell_top + maxf(maxf(_base[row], _base[row + 1]), maxf(_base[row + _w + 1], _base[row + _w + 2])))
+	for v in _base:
+		_top = maxf(_top, v)
+	return true
+
+
+func _build_base(world: RefCounted) -> void:
 	var cells := PackedFloat32Array()
 	cells.resize(_w * _h)
 	for i in _w * _h:
 		cells[i] = world.levels[i] * RISE
 	for pass_no in SMOOTH_PASSES:
 		cells = _blur(_blur(cells, 1, 0), 0, 1)
-	_corners.resize((_w + 1) * (_h + 1))
-	_top = 0.0
+	_base.resize((_w + 1) * (_h + 1))
 	for y in _h + 1:
 		var y0 := maxi(y - 1, 0) * _w
 		var y1 := mini(y, _h - 1) * _w
 		for x in _w + 1:
 			var x0 := maxi(x - 1, 0)
 			var x1 := mini(x, _w - 1)
-			var v := (cells[y0 + x0] + cells[y0 + x1] + cells[y1 + x0] + cells[y1 + x1]) * 0.25
-			_corners[y * (_w + 1) + x] = v
-			_top = maxf(_top, v)
-	return true
+			_base[y * (_w + 1) + x] = (cells[y0 + x0] + cells[y0 + x1] + cells[y1 + x0] + cells[y1 + x1]) * 0.25
 
 
 ## Среднее из трёх соседних клеток вдоль одной оси; за краем карты — крайняя клетка.
@@ -62,25 +146,156 @@ func _blur(src: PackedFloat32Array, dx: int, dy: int) -> PackedFloat32Array:
 	return out
 
 
+## Горы: для каждого узла мелкой сетки каменной клетки — насколько он в глубине
+## камня, и по этому высота. old — каким камень был раньше (пусто — считать всё):
+## пересчитываются только клетки рядом с изменением, чтобы редактор не дёргался.
+func _build_rock(old: PackedByteArray) -> void:
+	var n := ROCK_SUB + 1
+	var reach := ROCK_REACH + 3
+	var dirty := PackedByteArray()
+	if old.is_empty():
+		_rock.clear()
+	else:
+		dirty.resize(_w * _h)
+		for i in _w * _h:
+			if old[i] == _rock_mask[i]:
+				continue
+			_rock.erase(i)
+			var cx := i % _w
+			var cy := i / _w
+			for y in range(maxi(0, cy - reach), mini(_h - 1, cy + reach) + 1):
+				for x in range(maxi(0, cx - reach), mini(_w - 1, cx + reach) + 1):
+					dirty[y * _w + x] = 1
+	for y in _h:
+		for x in _w:
+			var at := y * _w + x
+			if _rock_mask[at] == 0 or (not dirty.is_empty() and dirty[at] == 0 and _rock.has(at)):
+				continue
+			# Ближние некаменные клетки: кольцо, где встретилась первая, и два следующих.
+			var edge := PackedVector2Array()
+			var found := -1
+			for r in range(1, reach + 1):
+				if found >= 0 and r > found + 2:
+					break
+				for k in range(-r, r + 1):
+					for side in 4:
+						if (side >= 2) and (k == -r or k == r):
+							continue
+						var cx := x + (k if side < 2 else (-r if side == 2 else r))
+						var cy := y + ((-r if side == 0 else r) if side < 2 else k)
+						if cx < 0 or cy < 0 or cx >= _w or cy >= _h or _rock_mask[cy * _w + cx] == 0:
+							edge.append(Vector2(cx, cy))
+							if found < 0:
+								found = r
+			var vals := PackedFloat32Array()
+			vals.resize(n * n)
+			for j in n:
+				for i in n:
+					var g := Vector2(x + float(i) / ROCK_SUB, y + float(j) / ROCK_SUB)
+					# До края ближайшей некаменной клетки и до её середины (в квадрате).
+					var to_side := 1000.0
+					var to_mid := 1000.0
+					for cell in edge:
+						var dx := maxf(maxf(cell.x - g.x, g.x - cell.x - 1.0), 0.0)
+						var dy := maxf(maxf(cell.y - g.y, g.y - cell.y - 1.0), 0.0)
+						to_side = minf(to_side, dx * dx + dy * dy)
+						to_mid = minf(to_mid, (cell.x + 0.5 - g.x) * (cell.x + 0.5 - g.x) + (cell.y + 0.5 - g.y) * (cell.y + 0.5 - g.y))
+					# Глубина в камне: по серединам соседей — тогда косой край хребта
+					# выходит ровной линией, а не лесенкой.
+					var deep := minf(sqrt(to_mid) - 0.5, ROCK_REACH)
+					# Подножие: скруглённый контур камня (плавная доля камня вокруг точки)
+					# и ноль ровно на границе с соседней клеткой.
+					var share := _rock_share(g) - 0.5 - FOOT_WOBBLE * (_foot.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
+					var foot := smoothstep(0.0, FOOT_WIDTH, share) * minf(sqrt(to_side) * 3.0, 1.0)
+					vals[j * n + i] = rock_rise(g, deep * foot)
+			_rock[at] = vals
+
+
+## Доля камня вокруг точки: 1 в середине каменной клетки, 0 в середине некаменной,
+## между ними плавно. Линия «половина» — скруглённый контур камня.
+func _rock_share(g: Vector2) -> float:
+	var fx := g.x - 0.5
+	var fy := g.y - 0.5
+	var x := floori(fx)
+	var y := floori(fy)
+	var tx := fx - x
+	var ty := fy - y
+	return lerpf(lerpf(_mask_at(x, y), _mask_at(x + 1, y), tx), lerpf(_mask_at(x, y + 1), _mask_at(x + 1, y + 1), tx), ty)
+
+
+func _mask_at(x: int, y: int) -> float:
+	if x < 0 or y < 0 or x >= _w or y >= _h:
+		return 0.0
+	return float(_rock_mask[y * _w + x])
+
+
+## Высота горы над землёй в точке карты g, если она на d клеток в глубине камня.
+## У самого края — ноль; дальше отвесная стена и склон к гребню. Сверху — вершины
+## и седловины, гребни и расщелины.
+func rock_rise(g: Vector2, d: float) -> float:
+	if d <= 0.0:
+		return 0.0
+	var body := ROCK_WALL * (1.0 - exp(-d * ROCK_WALL_RATE)) + ROCK_SLOPE * minf(d, ROCK_REACH)
+	var massif := 0.50 + 0.66 * (_massif.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
+	var crags := 0.80 + 0.30 * (_crags.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
+	return body * massif * crags
+
+
+## Каменная ли клетка (гора): у неё своя мелкая сетка высот.
+func is_rock(c: Vector2i) -> bool:
+	return _rock.has(c.y * _w + c.x)
+
+
+## Высота горы над землёй в узле мелкой сетки каменной клетки (i, j: 0…ROCK_SUB).
+func rock_node(c: Vector2i, i: int, j: int) -> float:
+	return _rock[c.y * _w + c.x][j * (ROCK_SUB + 1) + i]
+
+
+## Высота земли без горы в точке карты.
+func base_at(g: Vector2) -> float:
+	var x := clampi(floori(g.x), 0, _w - 1)
+	var y := clampi(floori(g.y), 0, _h - 1)
+	var tx := clampf(g.x - x, 0.0, 1.0)
+	var ty := clampf(g.y - y, 0.0, 1.0)
+	var row := y * (_w + 1) + x
+	var near: float = lerp(_base[row], _base[row + 1], tx)
+	var far: float = lerp(_base[row + _w + 1], _base[row + _w + 2], tx)
+	return lerp(near, far, ty)
+
+
 ## Высота угла сетки (x: 0…ширина, y: 0…высота); за краем — как на краю.
 func corner(x: int, y: int) -> float:
 	return _corners[clampi(y, 0, _h) * (_w + 1) + clampi(x, 0, _w)]
 
 
-## Высота земли в произвольной точке карты (в клетках).
+## Высота земли в произвольной точке карты (в клетках), вместе с горой.
 func height_at(g: Vector2) -> float:
 	var x := clampi(floori(g.x), 0, _w - 1)
 	var y := clampi(floori(g.y), 0, _h - 1)
 	var tx := clampf(g.x - x, 0.0, 1.0)
 	var ty := clampf(g.y - y, 0.0, 1.0)
 	var row := y * (_w + 1) + x
-	var near: float = lerp(_corners[row], _corners[row + 1], tx)
-	var far: float = lerp(_corners[row + _w + 1], _corners[row + _w + 2], tx)
-	return lerp(near, far, ty)
+	if not _rock.has(y * _w + x):
+		var near: float = lerp(_corners[row], _corners[row + 1], tx)
+		var far: float = lerp(_corners[row + _w + 1], _corners[row + _w + 2], tx)
+		return lerp(near, far, ty)
+	var low: float = lerp(lerp(_base[row], _base[row + 1], tx), lerp(_base[row + _w + 1], _base[row + _w + 2], tx), ty)
+	var vals: PackedFloat32Array = _rock[y * _w + x]
+	var n := ROCK_SUB + 1
+	var fx := tx * ROCK_SUB
+	var fy := ty * ROCK_SUB
+	var i := mini(int(fx), ROCK_SUB - 1)
+	var j := mini(int(fy), ROCK_SUB - 1)
+	var at := j * n + i
+	var a: float = lerp(vals[at], vals[at + 1], fx - i)
+	var b: float = lerp(vals[at + n], vals[at + n + 1], fx - i)
+	return low + lerp(a, b, fy - j)
 
 
 ## Высота середины клетки.
 func cell_height(c: Vector2i) -> float:
+	if _rock.has(c.y * _w + c.x):
+		return height_at(Vector2(c) + Vector2(0.5, 0.5))
 	var row := c.y * (_w + 1) + c.x
 	return (_corners[row] + _corners[row + 1] + _corners[row + _w + 1] + _corners[row + _w + 2]) * 0.25
 
@@ -88,6 +303,23 @@ func cell_height(c: Vector2i) -> float:
 ## Уклон в углу сетки: на сколько растёт высота на одну клетку по x и по y.
 func slope(x: int, y: int) -> Vector2:
 	return Vector2(corner(x + 1, y) - corner(x - 1, y), corner(x, y + 1) - corner(x, y - 1)) * 0.5
+
+
+## Уклон одной только горы в углу сетки (без холмов под ней).
+func rock_slope(x: int, y: int) -> Vector2:
+	return Vector2(_rock_corner(x + 1, y) - _rock_corner(x - 1, y), _rock_corner(x, y + 1) - _rock_corner(x, y - 1)) * 0.5
+
+
+func _rock_corner(x: int, y: int) -> float:
+	var at := clampi(y, 0, _h) * (_w + 1) + clampi(x, 0, _w)
+	return _corners[at] - _base[at]
+
+
+## Уклон в произвольной точке карты (по малому шагу) — для света на горах.
+func slope_at(g: Vector2, step: float) -> Vector2:
+	return Vector2(
+		height_at(g + Vector2(step, 0)) - height_at(g - Vector2(step, 0)),
+		height_at(g + Vector2(0, step)) - height_at(g - Vector2(0, step))) / (2.0 * step)
 
 
 ## Крутизна клетки: наибольший перепад между её углами.

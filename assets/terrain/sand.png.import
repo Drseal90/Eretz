@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cg4yd6brd4kbk"
-path="res://.godot/imported/crag2_1.png-d21df9d5ab3ebab1be71ce940cb11279.ctex"
+uid="uid://25h2i3f5d1n7"
+path="res://.godot/imported/sand.png-abf2cd13c44ffd52a99db7340aba6637.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/objects/crag2_1.png"
-dest_files=["res://.godot/imported/crag2_1.png-d21df9d5ab3ebab1be71ce940cb11279.ctex"]
+source_file="res://assets/terrain/sand.png"
+dest_files=["res://.godot/imported/sand.png-abf2cd13c44ffd52a99db7340aba6637.ctex"]
 
 [params]
 

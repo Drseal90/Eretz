@@ -35,8 +35,10 @@ static func classify(r: int, g: int, b: int) -> int:
 
 ## options: flip_plan, flip_height — отразить рисунок слева направо;
 ## no_water — убрать с карты родники и пресную воду (на их месте равнина);
-## two_grounds — оставить два вида земли: пастбище становится плодородной землёй,
-## кустарник, песок и вади — равниной (скала и лес остаются).
+## two_grounds — оставить два вида земли: зелёной остаётся только плодородная земля,
+## а пастбище, кустарник, песок и вади становятся равниной (скала и лес остаются);
+## green_zones — сколько зелёных зон оставить на карте (самые большие), остальные
+## становятся равниной.
 ## Возвращает мир size×size с дорогами, родниками, входом и выходом; null — рисунки не годятся.
 static func convert(plan: Image, heights: Image, size: int, options: Dictionary = {}) -> RefCounted:
 	if plan == null or heights == null or size < 1 or size > World.MAX_SIZE:
@@ -129,11 +131,52 @@ static func convert(plan: Image, heights: Image, size: int, options: Dictionary 
 	if options.get("two_grounds", false):
 		for i in size * size:
 			var t := world.terrain[i]
-			if t == Terrain.PASTURE:
-				world.terrain[i] = Terrain.FERTILE
-			elif t == Terrain.SCRUB or t == Terrain.SAND or t == Terrain.WADI:
+			if t == Terrain.PASTURE or t == Terrain.SCRUB or t == Terrain.SAND or t == Terrain.WADI:
 				world.terrain[i] = Terrain.PLAIN
+	if options.has("green_zones"):
+		keep_green_zones(world, int(options["green_zones"]))
 	return world
+
+
+## Оставляет на карте не больше count зелёных зон — самые большие; остальная зелёная
+## земля становится равниной. Зона — зелёные клетки, соединённые сторонами.
+## Возвращает, сколько клеток перестало быть зелёными.
+static func keep_green_zones(world: RefCounted, count: int) -> int:
+	var zones := green_zones(world)
+	var removed := 0
+	for k in range(maxi(count, 0), zones.size()):
+		for i: int in zones[k]:
+			world.terrain[i] = Terrain.PLAIN
+			removed += 1
+	return removed
+
+
+## Зелёные зоны карты, от большой к малой: у каждой — номера её клеток.
+static func green_zones(world: RefCounted) -> Array:
+	var w: int = world.width
+	var total: int = world.terrain.size()
+	var seen := PackedByteArray()
+	seen.resize(total)
+	var zones := []
+	for start in total:
+		if seen[start] != 0 or not Terrain.is_green(world.terrain[start]):
+			continue
+		var zone := PackedInt32Array([start])
+		seen[start] = 1
+		var at := 0
+		while at < zone.size():
+			var i := zone[at]
+			at += 1
+			for step in [1, -1, w, -w]:
+				var n: int = i + step
+				if n < 0 or n >= total or (absi(step) == 1 and n / w != i / w):
+					continue
+				if seen[n] == 0 and Terrain.is_green(world.terrain[n]):
+					seen[n] = 1
+					zone.append(n)
+		zones.append(zone)
+	zones.sort_custom(func(a: PackedInt32Array, b: PackedInt32Array) -> bool: return a.size() > b.size())
+	return zones
 
 
 ## Считает по клеткам, сколько точек какого вида в неё попало.

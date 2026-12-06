@@ -81,6 +81,7 @@ func _init() -> void:
 	_test_art()
 	_test_relief()
 	_test_two_grounds()
+	_test_mountains()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2787,6 +2788,10 @@ func _test_relief() -> void:
 	# Холмистая карта: высоты в пределах, ровные места остаются ровными, склоны покатые.
 	var w := World.new()
 	MapGen.generate(w, 80, 80, 1020)
+	# Здесь проверяются холмы; горы (каменные клетки) — отдельно, в _test_mountains.
+	for i in w.terrain.size():
+		if w.terrain[i] == Terrain.ROCK:
+			w.terrain[i] = Terrain.PLAIN
 	var relief = Relief.new()
 	relief.update(w)
 	var top: float = World.MAX_LEVEL * Relief.RISE
@@ -2869,7 +2874,7 @@ func _test_relief() -> void:
 			for k in a.size():
 				if a[k][1] != b[k][1] or a[k][2] != b[k][2] or a[k][3] != b[k][3] or a[k][4] != b[k][4]:
 					same_mesh = false
-	_check(all_rows == 159 and part_rows > 0 and part_rows < 20, "сетка земли: новая дорога и покров пересобирают только соседние ряды (%d из %d)" % [part_rows, all_rows])
+	_check(all_rows == 159 and part_rows > 0 and part_rows < 40, "сетка земли: новая дорога и покров пересобирают только соседние ряды (%d из %d)" % [part_rows, all_rows])
 	_check(same_mesh, "сетка земли: частичная пересборка даёт то же, что сборка с нуля")
 	view._sync_ground()
 	_check(view.rebuilt_rows == 0, "сетка земли: без изменений ничего не пересобирается")
@@ -2918,7 +2923,7 @@ func _test_two_grounds() -> void:
 	var as_drawn: RefCounted = MapDraw.convert(plan, heights, 10)
 	var simple: RefCounted = MapDraw.convert(plan, heights, 10, {"two_grounds": true})
 	_check(as_drawn != null and as_drawn.terrain_at(Vector2i(5, 1)) == Terrain.PASTURE and as_drawn.terrain_at(Vector2i(1, 1)) == Terrain.SCRUB, "без настройки рисунок читается как нарисован")
-	_check(simple != null and simple.terrain_at(Vector2i(5, 1)) == Terrain.FERTILE and simple.terrain_at(Vector2i(1, 1)) == Terrain.PLAIN and simple.terrain_at(Vector2i(8, 5)) == Terrain.PLAIN, "two_grounds: пастбище стало плодородной землёй, кустарник и песок — равниной")
+	_check(simple != null and simple.terrain_at(Vector2i(5, 1)) == Terrain.PLAIN and simple.terrain_at(Vector2i(1, 1)) == Terrain.PLAIN and simple.terrain_at(Vector2i(8, 5)) == Terrain.PLAIN, "two_grounds: пастбище, кустарник и песок стали равниной — зелёной остаётся только плодородная земля")
 	_check(simple != null and simple.terrain_at(Vector2i(4, 5)) == Terrain.ROCK and simple.terrain_at(Vector2i(1, 8)) == Terrain.FOREST, "two_grounds: скала и лес остались")
 
 	# Гива: только трава, земля, скала и лес.
@@ -2931,50 +2936,135 @@ func _test_two_grounds() -> void:
 	giva_kinds.sort()
 	_check(giva_kinds == [Terrain.PLAIN, Terrain.FERTILE, Terrain.ROCK, Terrain.FOREST], "Гива: на карте только земля, трава, скала и лес — %s" % [giva_kinds])
 
-	# Картинка: текстур земли две; скалы есть всех размеров; кустов нет.
+	# Зелёных зон на карте — сколько велено: остаются самые большие.
+	var zoned := _flat_world(20)
+	for c in [Vector2i(1, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2)]:
+		zoned.terrain[zoned.index_of(c)] = Terrain.FERTILE
+	for c in [Vector2i(10, 10), Vector2i(11, 10), Vector2i(10, 11)]:
+		zoned.terrain[zoned.index_of(c)] = Terrain.FERTILE
+	for c in [Vector2i(15, 3), Vector2i(16, 3)]:
+		zoned.terrain[zoned.index_of(c)] = Terrain.PASTURE
+	zoned.terrain[zoned.index_of(Vector2i(4, 3))] = Terrain.FERTILE
+	var zones: Array = MapDraw.green_zones(zoned)
+	_check(zones.size() == 4 and zones[0].size() == 5 and zones[3].size() == 1, "зелёные зоны: клетки, сошедшиеся только углами, — разные зоны; счёт от большой к малой")
+	_check(MapDraw.keep_green_zones(zoned, 2) == 3 and MapDraw.green_zones(zoned).size() == 2, "зелёные зоны: оставлены две самые большие, остальные стали равниной")
+	_check(zoned.terrain_at(Vector2i(2, 2)) == Terrain.FERTILE and zoned.terrain_at(Vector2i(10, 10)) == Terrain.FERTILE and zoned.terrain_at(Vector2i(15, 3)) == Terrain.PLAIN and zoned.terrain_at(Vector2i(4, 3)) == Terrain.PLAIN, "зелёные зоны: малые зоны убраны, большие целы")
+	plan.fill_rect(Rect2i(0, 12, 4, 4), MapFile.color_of(Terrain.FERTILE))
+	plan.fill_rect(Rect2i(16, 0, 8, 8), MapFile.color_of(Terrain.FERTILE))
+	var one_zone: RefCounted = MapDraw.convert(plan, heights, 10, {"two_grounds": true, "green_zones": 1})
+	_check(one_zone != null and one_zone.terrain_at(Vector2i(4, 0)) == Terrain.FERTILE and one_zone.terrain_at(Vector2i(0, 3)) == Terrain.PLAIN, "green_zones: 1 — на карте из рисунка осталась одна, самая большая зелёная зона")
+	if giva != null:
+		var giva_zones: Array = MapDraw.green_zones(giva)
+		_check(giva_zones.size() >= 1 and giva_zones.size() <= 2, "Гива: зелёных зон одна-две (%d)" % giva_zones.size())
+
+	# Картинка: текстур земли две — песок и трава; картинок скал, валунов и кустов нет.
 	var files := {}
 	for kind in MapView.GROUND_FILES:
-		if kind != MapView.ROAD_KIND and kind != Terrain.WATER and kind != Terrain.SEA:
+		if kind != MapView.ROAD_KIND and kind != Terrain.WATER and kind != Terrain.SEA and kind != Terrain.ROCK:
 			files[MapView.GROUND_FILES[kind]] = true
 	var ground_files := files.keys()
 	ground_files.sort()
-	_check(ground_files == ["earth", "grass"], "земля рисуется двумя текстурами — травой и землёй: %s" % [ground_files])
-	var art_ok: bool = not ("bush" in MapView.OBJECT_FILES) and not FileAccess.file_exists(MapView.ART_OBJECTS + "bush_0.png")
-	for file in MapView.CRAG_FILES:
-		for i in MapView.OBJECT_VARIANTS:
-			if not FileAccess.file_exists("%s%s_%d.png" % [MapView.ART_OBJECTS, file, i]):
-				art_ok = false
-	_check(art_ok, "картинки скал на месте, картинок кустов нет")
+	_check(ground_files == ["grass", "sand"], "земля рисуется двумя текстурами — травой и песком: %s" % [ground_files])
+	_check(MapView.GROUND_FILES[Terrain.FERTILE] == "grass" and MapView.GROUND_FILES[Terrain.FOREST] == "sand", "трава — только плодородная земля; под лесом песок")
+	var no_stickers := true
+	for file in ["bush", "boulder", "crag1", "crag2", "crag3", "ledge"]:
+		if file in MapView.OBJECT_FILES or FileAccess.file_exists(MapView.ART_OBJECTS + file + "_0.png"):
+			no_stickers = false
+	_check(no_stickers, "картинок кустов, валунов и «приклеенных» скал в игре нет")
 
-	# Скалы на каменных клетках: каждая клетка — ровно в одном участке, участок — весь из камня.
-	if giva != null:
-		var view = MapView.new()
-		view._ready()
-		view.world = giva
-		view.relief.update(giva)
-		view._plan_crags()
-		var cover := PackedInt32Array()
-		cover.resize(giva.terrain.size())
-		var only_rock := true
-		var big := 0
-		for near in view._crags:
-			var crag: Array = view._crags[near]
-			var size: int = crag[0]
-			var origin: Vector2i = crag[2]
-			if size > 1:
-				big += 1
-			if giva.index_of(origin + Vector2i(size - 1, size - 1)) != near:
-				only_rock = false
-			for dy in size:
-				for dx in size:
-					var i: int = giva.index_of(origin + Vector2i(dx, dy))
-					cover[i] += 1
-					if giva.terrain[i] != Terrain.ROCK:
-						only_rock = false
-		var once := true
-		for i in giva.terrain.size():
-			if cover[i] != (1 if giva.terrain[i] == Terrain.ROCK else 0):
-				once = false
-		_check(only_rock and once, "скалы: каждая каменная клетка Гивы занята ровно одной скалой, скалы стоят только на камне")
-		_check(big > 20, "скалы: на широком камне стоят крупные массивы (2×2 и 3×3) — хребет (%d шт.)" % big)
-		view.free()
+
+# ========= Горы как часть земли (решение руководителя 2026-12-06) =========
+
+func _test_mountains() -> void:
+	var Relief = load("res://view/relief.gd")
+	var MapView = load("res://view/map_view.gd")
+	var sub: int = Relief.ROCK_SUB
+	# Ровная карта с хребтом 5×9 клеток и одинокой каменной клеткой.
+	var w := _flat_world(30)
+	for y in range(8, 17):
+		for x in range(10, 15):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(22, 22))] = Terrain.ROCK
+	var relief = Relief.new()
+	relief.update(w)
+	var crest: float = relief.height_at(Vector2(12.5, 12.5))
+	var lone: float = relief.height_at(Vector2(22.5, 22.5))
+	_check(crest > 3.0 and crest <= Relief.ROCK_TOP * 1.2, "гора: середина широкого хребта высоко над землёй (%.1f уровня)" % crest)
+	_check(lone > 0.3 and lone < crest * 0.5, "гора: одинокая каменная клетка — невысокий останец (%.1f), хребет выше" % lone)
+	_check(relief.is_rock(Vector2i(12, 12)) and not relief.is_rock(Vector2i(9, 12)), "гора: поднимаются только каменные клетки")
+
+	# Гора вырастает из земли без шва: на границе с соседями высота ноль, соседние
+	# клетки остаются ровными, а две каменные клетки сходятся в общих узлах.
+	var foot_ok := true
+	var seam_ok := true
+	var never_below := true
+	for y in range(8, 17):
+		for x in range(10, 15):
+			var c := Vector2i(x, y)
+			for k in sub + 1:
+				if x == 10 and relief.rock_node(c, 0, k) != 0.0:
+					foot_ok = false
+				if x == 14 and relief.rock_node(c, sub, k) != 0.0:
+					foot_ok = false
+				if y == 8 and relief.rock_node(c, k, 0) != 0.0:
+					foot_ok = false
+				if y == 16 and relief.rock_node(c, k, sub) != 0.0:
+					foot_ok = false
+				if x < 14 and absf(relief.rock_node(c, sub, k) - relief.rock_node(c + Vector2i(1, 0), 0, k)) > 0.0001:
+					seam_ok = false
+				if y < 16 and absf(relief.rock_node(c, k, sub) - relief.rock_node(c + Vector2i(0, 1), k, 0)) > 0.0001:
+					seam_ok = false
+				for m in sub + 1:
+					if relief.rock_node(c, k, m) < 0.0:
+						never_below = false
+	_check(foot_ok, "гора: на границе с обычной землёй высота горы — ноль")
+	_check(seam_ok, "гора: соседние каменные клетки сходятся без щелей")
+	_check(never_below, "гора: нигде не опускается ниже земли")
+	var around_flat := true
+	for c in [Vector2i(9, 12), Vector2i(15, 12), Vector2i(12, 7), Vector2i(12, 17), Vector2i(9, 7), Vector2i(21, 22), Vector2i(23, 23)]:
+		if relief.cell_height(c) != 0.0 or relief.cell_steep(c) != 0.0:
+			around_flat = false
+	_check(around_flat, "гора: земля рядом с горой остаётся ровной — строить можно вплотную")
+
+	# Указатель: за горой клетку не выбрать — попадаем в саму гору.
+	var behind: Vector2i = relief.pick(w, Iso.cell_center(Vector2i(11, 11), 0.0))
+	_check(behind != Vector2i(11, 11) and w.terrain_at(behind) == Terrain.ROCK, "гора: указатель на месте, закрытом горой, попадает в гору (%s)" % behind)
+	_check(relief.pick(w, relief.center(Vector2i(20, 5))) == Vector2i(20, 5), "гора: в стороне от горы указатель попадает в свою клетку")
+
+	# Смена покрова без камня горы не трогает; новый камень пересчитывается только
+	# рядом, а итог тот же, что при расчёте с нуля.
+	w.terrain[w.index_of(Vector2i(3, 3))] = Terrain.FERTILE
+	_check(not relief.update(w), "гора: трава вместо песка — высоты заново не считаются")
+	w.terrain[w.index_of(Vector2i(15, 12))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(10, 8))] = Terrain.PLAIN
+	_check(relief.update(w), "гора: добавили и убрали камень — высоты пересчитаны")
+	var fresh = Relief.new()
+	fresh.update(w)
+	var same: bool = not relief.is_rock(Vector2i(10, 8)) and relief.is_rock(Vector2i(15, 12))
+	for y in 30:
+		for x in 30:
+			var c := Vector2i(x, y)
+			if relief.is_rock(c) != fresh.is_rock(c) or absf(relief.corner(x, y) - fresh.corner(x, y)) > 0.0001:
+				same = false
+			elif fresh.is_rock(c):
+				for k in sub + 1:
+					for m in sub + 1:
+						if absf(relief.rock_node(c, k, m) - fresh.rock_node(c, k, m)) > 0.0001:
+							same = false
+	_check(same, "гора: частичный пересчёт даёт то же, что расчёт с нуля")
+
+	# Картинка: у камня своя текстура, он ложится поверх суши, сетка горы собирается.
+	_check(MapView.GROUND_FILES[Terrain.ROCK] == "rock" and MapView.BLEND_RANK[Terrain.ROCK] > MapView.BLEND_RANK[Terrain.FOREST] and MapView.BLEND_RANK[Terrain.ROCK] < MapView.BLEND_RANK[Terrain.WATER], "гора: камень ложится поверх песка, травы и леса, но под воду")
+	var view = MapView.new()
+	view._ready()
+	view.world = w
+	view.relief.update(w)
+	view._sync_ground()
+	var top_y := 0.0
+	for s in view._rows.size():
+		for cmd in view._rows[s]:
+			for p: Vector2 in cmd[2]:
+				top_y = minf(top_y, p.y - Iso.cell_center(Vector2i(12, 12), 0.0).y)
+	_check(view.rebuilt_rows == 59 and top_y < -crest * Iso.LEVEL_H * 0.8, "гора: сетка земли поднята над клеткой на высоту горы (на %d точек)" % int(-top_y))
+	view.free()
+

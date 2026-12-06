@@ -10,12 +10,15 @@ extends SceneTree
 const SRC := "res://assets/source/"
 const OUT_GROUND := "res://assets/terrain/"
 const OUT_OBJECTS := "res://assets/objects/"
-## Земли две: желтоватая земля и зелёная трава; ещё вода и дорога.
-const GROUND := ["earth", "grass", "water", "road"]
+## Земли две: песок и зелёная трава; ещё камень гор, вода и дорога.
+const GROUND := ["sand", "grass", "rock", "water", "road"]
+## Поправка тона: яркость, контраст, насыщенность. Камень гор светлее и серее
+## исходной картинки — иначе рядом с песком он выглядит грязным.
+const TONE := {"rock": [1.22, 1.05, 0.70], "cliff": [1.12, 1.08, 0.72]}
 const GROUND_SIZE := 1024
 const CLIFF_SIZE := Vector2i(768, 256)
 ## Лист объектов -> наибольшая сторона готовой картинки в точках.
-const SHEETS := {"oak": 160, "olive": 128, "boulder": 96, "spring": 128}
+const SHEETS := {"oak": 160, "olive": 128, "spring": 128}
 ## Листы, которых может не быть: появятся — будут взяты (породы деревьев для леса).
 const OPTIONAL_SHEETS := {"pine": 160, "cypress": 160, "terebinth": 160}
 const BLEND_MARGIN := 0.18
@@ -42,15 +45,18 @@ func _run(sheet_path: String) -> int:
 		img = _seamless(_seamless(img, true), false)
 		img.resize(GROUND_SIZE, GROUND_SIZE, Image.INTERPOLATE_LANCZOS)
 		img.convert(Image.FORMAT_RGB8)
+		if TONE.has(ground_name):
+			img.adjust_bcs(TONE[ground_name][0], TONE[ground_name][1], TONE[ground_name][2])
 		img.save_png(OUT_GROUND + ground_name + ".png")
 		grounds.append(img)
 		print("текстура %s готова" % ground_name)
 	var cliff := _load("cliff")
 	if cliff == null:
 		return 1
-	cliff = _seamless(cliff, true)
+	cliff = _seamless(_seamless(cliff, true), false)
 	cliff.resize(CLIFF_SIZE.x, CLIFF_SIZE.y, Image.INTERPOLATE_LANCZOS)
 	cliff.convert(Image.FORMAT_RGB8)
+	cliff.adjust_bcs(TONE["cliff"][0], TONE["cliff"][1], TONE["cliff"][2])
 	cliff.save_png(OUT_GROUND + "cliff.png")
 	print("текстура cliff готова")
 	for sheet_name in SHEETS:
