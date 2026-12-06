@@ -78,6 +78,7 @@ func _init() -> void:
 	_test_map_check()
 	_test_map_edit()
 	_test_giva_map()
+	_test_art()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2704,3 +2705,25 @@ func _test_giva_map() -> void:
 	for i in 3:
 		Month.advance(giva)
 	_check(giva.population() > 0, "Гива: у дороги с колодцем селятся переселенцы")
+
+
+## Графика местности: у каждого покрова, обрыва и объекта есть готовая картинка.
+func _test_art() -> void:
+	var MapView = load("res://view/map_view.gd")
+	var missing := []
+	for kind in MapView.GROUND_FILES:
+		var path: String = MapView.ART_GROUND + MapView.GROUND_FILES[kind] + ".png"
+		if not FileAccess.file_exists(path):
+			missing.append(path)
+	if not FileAccess.file_exists(MapView.ART_GROUND + "cliff.png"):
+		missing.append("cliff.png")
+	for file in MapView.OBJECT_FILES:
+		for i in MapView.OBJECT_VARIANTS:
+			var path := "%s%s_%d.png" % [MapView.ART_OBJECTS, file, i]
+			if not FileAccess.file_exists(path):
+				missing.append(path)
+	_check(missing.is_empty(), "графика местности: все картинки на месте: %s" % [missing])
+	var kinds_ok := true
+	for t in Terrain.COUNT:
+		kinds_ok = kinds_ok and MapView.GROUND_FILES.has(t) and MapView.BLEND_RANK.has(t)
+	_check(kinds_ok and MapView.BLEND_RANK.has(MapView.ROAD_KIND), "графика местности: у каждого покрова и у дороги есть текстура и порядок наложения")

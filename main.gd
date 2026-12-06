@@ -545,6 +545,8 @@ func _run_debug_args() -> void:
 			_on_action("trade")
 		elif arg == "--grid":
 			map_view.show_grid = true
+		elif arg == "--no-hud":
+			hud.visible = false
 		elif arg.begins_with("--months="):
 			for i in int(arg.trim_prefix("--months=")):
 				var rep := Month.advance(world)
