@@ -3,6 +3,10 @@ extends SceneTree
 ##   Godot_Console.exe --headless --path . --script res://tools/draw_to_map.gd -- --mission=giva
 ## Читает missions/<имя>/source/draw.json: {"plan": файл плана, "height": файл высот,
 ## "size": сторона карты в клетках, "flip_plan", "flip_height": отразить слева направо}.
+## Вместо рисунков может быть готовая карта, снятая с 3D-модели местности:
+## {"model": папка внутри source с terrain.png, height.png и objects.json} — тогда
+## карта берётся оттуда (с дорогами, входом и выходом) и приводится к принятому виду
+## теми же настройками no_water, two_grounds, green_zones.
 ## Пишет в папку миссии terrain.png, height.png, objects.json и preview.png
 ## (вид сверху с сеткой), печатает итоги и результат проверки карты.
 
@@ -28,15 +32,23 @@ func _run(mission: String) -> int:
 		print("ОШИБКА: нет файла %s/source/draw.json или он испорчен" % dir)
 		return 1
 	var cfg: Dictionary = json.data
-	var plan := Image.new()
-	var heights := Image.new()
-	if plan.load(dir.path_join("source").path_join(cfg.get("plan", ""))) != OK or heights.load(dir.path_join("source").path_join(cfg.get("height", ""))) != OK:
-		print("ОШИБКА: не читаются рисунки плана или высот")
-		return 1
-	var world := MapDraw.convert(plan, heights, int(cfg.get("size", 0)), cfg)
-	if world == null:
-		print("ОШИБКА: рисунки не годятся (размер карты, размер рисунков)")
-		return 1
+	var world: RefCounted
+	if cfg.has("model"):
+		world = MapFile.load_map(dir.path_join("source").path_join(cfg["model"]))
+		if world == null:
+			print("ОШИБКА: не читается карта модели в %s/source/%s" % [dir, cfg["model"]])
+			return 1
+		MapDraw.simplify(world, cfg)
+	else:
+		var plan := Image.new()
+		var heights := Image.new()
+		if plan.load(dir.path_join("source").path_join(cfg.get("plan", ""))) != OK or heights.load(dir.path_join("source").path_join(cfg.get("height", ""))) != OK:
+			print("ОШИБКА: не читаются рисунки плана или высот")
+			return 1
+		world = MapDraw.convert(plan, heights, int(cfg.get("size", 0)), cfg)
+		if world == null:
+			print("ОШИБКА: рисунки не годятся (размер карты, размер рисунков)")
+			return 1
 	world.map_name = mission
 	if not MapFile.save(world, dir):
 		print("ОШИБКА: не удалось записать файлы карты в %s" % dir)

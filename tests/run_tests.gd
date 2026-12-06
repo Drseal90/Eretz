@@ -82,6 +82,8 @@ func _init() -> void:
 	_test_relief()
 	_test_two_grounds()
 	_test_mountains()
+	_test_terraces()
+	_test_giva_relief()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2874,7 +2876,7 @@ func _test_relief() -> void:
 			for k in a.size():
 				if a[k][1] != b[k][1] or a[k][2] != b[k][2] or a[k][3] != b[k][3] or a[k][4] != b[k][4]:
 					same_mesh = false
-	_check(all_rows == 159 and part_rows > 0 and part_rows < 40, "сетка земли: новая дорога и покров пересобирают только соседние ряды (%d из %d)" % [part_rows, all_rows])
+	_check(all_rows == 159 and part_rows > 0 and part_rows < 60, "сетка земли: новая дорога и покров пересобирают только соседние ряды (%d из %d)" % [part_rows, all_rows])
 	_check(same_mesh, "сетка земли: частичная пересборка даёт то же, что сборка с нуля")
 	view._sync_ground()
 	_check(view.rebuilt_rows == 0, "сетка земли: без изменений ничего не пересобирается")
@@ -3068,3 +3070,172 @@ func _test_mountains() -> void:
 	_check(view.rebuilt_rows == 59 and top_y < -crest * Iso.LEVEL_H * 0.8, "гора: сетка земли поднята над клеткой на высоту горы (на %d точек)" % int(-top_y))
 	view.free()
 
+
+## Камень на склоне холма — уступы-террасы, а не гора: вершина холма остаётся вершиной.
+func _test_terraces() -> void:
+	var Relief = load("res://view/relief.gd")
+	var sub: int = Relief.ROCK_SUB
+	# Холм: слева низина, дальше уровни 1 и 2. Полоса камня идёт поперёк склона,
+	# а на ровном верху далеко от склона — отдельное каменное пятно.
+	var w := _flat_world(40)
+	for y in 40:
+		for x in 40:
+			w.levels[w.index_of(Vector2i(x, y))] = 0 if x < 10 else (1 if x < 15 else 2)
+	for y in range(10, 17):
+		for x in range(7, 19):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+	for y in range(26, 31):
+		for x in range(30, 35):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+	var relief = Relief.new()
+	relief.update(w)
+	var top: float = 2.0 * Relief.RISE
+	var highest := 0.0
+	var lowest := 0.0
+	var foot_ok := true
+	var seam_ok := true
+	for y in range(10, 17):
+		for x in range(7, 19):
+			var c := Vector2i(x, y)
+			for k in sub + 1:
+				if (x == 7 and relief.rock_node(c, 0, k) != 0.0) or (x == 18 and relief.rock_node(c, sub, k) != 0.0):
+					foot_ok = false
+				if (y == 10 and relief.rock_node(c, k, 0) != 0.0) or (y == 16 and relief.rock_node(c, k, sub) != 0.0):
+					foot_ok = false
+				if x < 18 and absf(relief.rock_node(c, sub, k) - relief.rock_node(c + Vector2i(1, 0), 0, k)) > 0.0001:
+					seam_ok = false
+				for m in sub + 1:
+					lowest = minf(lowest, relief.rock_node(c, k, m))
+					highest = maxf(highest, relief.base_at(Vector2(c) + Vector2(k, m) / sub) + relief.rock_node(c, k, m))
+	_check(highest <= top + Relief.TERRACE_CRAGS + 0.001, "уступы: камень на склоне не выше вершины холма (%.2f при вершине %.2f)" % [highest, top])
+	_check(lowest >= 0.0, "уступы: камень нигде не опускается ниже склона")
+	_check(foot_ok and seam_ok, "уступы: на границе камня высота ноль, каменные клетки сходятся без щелей")
+	# Стенка: вдоль склона высота в одном месте прыгает почти на целый уровень.
+	var jump := 0.0
+	var steps := 0
+	var before: float = relief.height_at(Vector2(8.0, 13.5))
+	for k in range(1, 91):
+		var here: float = relief.height_at(Vector2(8.0 + k * 0.1, 13.5))
+		jump = maxf(jump, here - before)
+		if here - before > 0.25 * Relief.RISE:
+			steps += 1
+		before = here
+	_check(jump > 0.3 * Relief.RISE and steps >= 2, "уступы: склон идёт ступенями с крутыми стенками (ступеней %d, самый крутой шаг %.2f уровня)" % [steps, jump])
+	# Площадка террасы ровнее покатого склона рядом с ней.
+	var tread: float = absf(relief.height_at(Vector2(15.0, 13.5)) - relief.height_at(Vector2(14.2, 13.5)))
+	var bare: float = absf(relief.base_at(Vector2(15.0, 13.5)) - relief.base_at(Vector2(14.2, 13.5)))
+	_check(tread < bare, "уступы: площадка террасы ровнее покатого склона (%.2f против %.2f)" % [tread, bare])
+	# Камень на ровном месте вдали от склона — по-прежнему гора.
+	var mount: float = relief.height_at(Vector2(32.5, 28.5)) - top
+	_check(mount > 2.0, "уступы: камень на ровном месте вдали от склона остаётся горой (%.1f уровня)" % mount)
+	# Изменили уровень рядом с камнем — частичный пересчёт равен расчёту с нуля.
+	for y in range(10, 17):
+		w.levels[w.index_of(Vector2i(20, y))] = 3
+	relief.update(w)
+	var fresh = Relief.new()
+	fresh.update(w)
+	var same := true
+	for y in 40:
+		for x in 40:
+			var c := Vector2i(x, y)
+			if absf(relief.corner(x, y) - fresh.corner(x, y)) > 0.0001:
+				same = false
+			elif fresh.is_rock(c):
+				for k in sub + 1:
+					for m in sub + 1:
+						if absf(relief.rock_node(c, k, m) - fresh.rock_node(c, k, m)) > 0.0001:
+							same = false
+	_check(same, "уступы: после смены уровня частичный пересчёт даёт то же, что расчёт с нуля")
+
+
+## Карта Гивы, снятая с 3D-модели холма (Blender), и её приведение к принятому виду.
+func _test_giva_relief() -> void:
+	# Приведение готовой карты: вода, пастбище и кусты уходят, зелёных зон — не больше двух.
+	var small := _flat_world(12)
+	small.terrain[small.index_of(Vector2i(1, 1))] = Terrain.WATER
+	small.terrain[small.index_of(Vector2i(2, 1))] = Terrain.SPRING
+	small.terrain[small.index_of(Vector2i(3, 1))] = Terrain.PASTURE
+	small.terrain[small.index_of(Vector2i(4, 1))] = Terrain.SCRUB
+	small.terrain[small.index_of(Vector2i(5, 1))] = Terrain.ROCK
+	small.terrain[small.index_of(Vector2i(6, 1))] = Terrain.FOREST
+	for x in range(1, 5):
+		small.terrain[small.index_of(Vector2i(x, 5))] = Terrain.FERTILE
+	for x in range(1, 4):
+		small.terrain[small.index_of(Vector2i(x, 8))] = Terrain.FERTILE
+	small.terrain[small.index_of(Vector2i(9, 9))] = Terrain.FERTILE
+	small.terrain[small.index_of(Vector2i(9, 3))] = Terrain.FERTILE
+	MapDraw.simplify(small, {"no_water": true, "two_grounds": true, "green_zones": 2})
+	var plain_now := true
+	for c in [Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(9, 9), Vector2i(9, 3)]:
+		if small.terrain_at(c) != Terrain.PLAIN:
+			plain_now = false
+	_check(plain_now, "карта по модели: вода, пастбище, кусты и мелкие зелёные пятна становятся равниной")
+	_check(small.terrain_at(Vector2i(5, 1)) == Terrain.ROCK and small.terrain_at(Vector2i(6, 1)) == Terrain.FOREST and small.terrain_at(Vector2i(1, 5)) == Terrain.FERTILE and small.terrain_at(Vector2i(1, 8)) == Terrain.FERTILE, "карта по модели: камень, лес и две большие зелёные зоны остаются")
+	MapDraw.simplify(small, {})
+	_check(small.terrain_at(Vector2i(1, 5)) == Terrain.FERTILE, "карта по модели: без настроек карта не меняется")
+
+	var model: RefCounted = MapFile.load_map("res://missions/giva_relief/source/model")
+	var giva: RefCounted = MapFile.load_map("res://missions/giva_relief")
+	_check(model != null and giva != null, "Гива по модели: читаются и карта модели, и игровая карта")
+	if model == null or giva == null:
+		return
+	_check(giva.width == 140 and giva.height == 140 and giva.map_name == "giva_relief", "Гива по модели: 140×140 клеток")
+	# Игровая карта — это карта модели, приведённая настройками из draw.json.
+	MapDraw.simplify(model, {"no_water": true, "two_grounds": true, "green_zones": 2})
+	_check(model.terrain == giva.terrain and model.levels == giva.levels and model.roads == giva.roads and model.entry == giva.entry and model.exit_point == giva.exit_point, "Гива по модели: игровая карта = модель с нашими настройками (рельеф и дороги модели целы)")
+	var allowed := true
+	var level_seen := [false, false, false, false, false]
+	for i in giva.terrain.size():
+		var t: int = giva.terrain[i]
+		if t != Terrain.PLAIN and t != Terrain.FERTILE and t != Terrain.FOREST and t != Terrain.ROCK:
+			allowed = false
+		level_seen[giva.levels[i]] = true
+	_check(allowed, "Гива по модели: на карте только песок, плодородная земля, лес и камень")
+	_check(not level_seen.has(false), "Гива по модели: есть все пять уровней высоты — от низин до вершины")
+	_check(MapDraw.green_zones(giva).size() <= 2, "Гива по модели: зелёных зон не больше двух (их %d)" % MapDraw.green_zones(giva).size())
+	var problems := MapCheck.check(giva)
+	_check(problems.is_empty(), "Гива по модели проходит проверку карты: %s" % [problems])
+	_check(giva.entry != World.NO_CELL and giva.exit_point != World.NO_CELL and giva.road_count() > 100, "Гива по модели: есть вход, выход и древняя дорога")
+	var dist := Roads.distances(giva, PackedInt32Array([giva.index_of(giva.entry)]))
+	_check(giva.has_road(giva.entry) and dist[giva.index_of(giva.exit_point)] > 0, "Гива по модели: по древней дороге можно пройти от входа до выхода")
+	# Вершина холма — самая высокая точка: камень на склонах не поднимается выше неё.
+	var Relief = load("res://view/relief.gd")
+	var relief = Relief.new()
+	relief.update(giva)
+	var summit: float = 4.0 * Relief.RISE
+	var sub: int = Relief.ROCK_SUB
+	var over := 0.0
+	for i in giva.terrain.size():
+		var c: Vector2i = giva.cell_of(i)
+		if not relief.is_rock(c):
+			continue
+		for k in sub + 1:
+			for m in sub + 1:
+				over = maxf(over, relief.base_at(Vector2(c) + Vector2(k, m) / sub) + relief.rock_node(c, k, m) - summit)
+	_check(over <= 2.0 * Relief.TERRACE_CRAGS, "Гива по модели: камень нигде не выше вершины холма (выше на %.2f уровня)" % over)
+	# Игра идёт: у дороги ставятся колодец и жильё, приходят переселенцы.
+	var placed := false
+	var sides := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for i in giva.roads.size():
+		var c: Vector2i = giva.cell_of(i)
+		if placed or giva.roads[i] == 0:
+			continue
+		for d: Vector2i in sides:
+			if placed or giva.check_building("well", c + d) != "":
+				continue
+			giva.place_building("well", c + d)
+			var homes := 0
+			for dy in range(-3, 4):
+				for dx in range(-3, 4):
+					var near: Vector2i = c + Vector2i(dx, dy)
+					if homes >= 2 or not giva.in_bounds(near) or not giva.has_road(near):
+						continue
+					for e: Vector2i in sides:
+						if homes < 2 and giva.check_house(near + e) == "":
+							giva.place_house(near + e)
+							homes += 1
+			placed = homes == 2
+	_check(placed, "Гива по модели: у древней дороги ставятся колодец и жильё")
+	for i in 3:
+		Month.advance(giva)
+	_check(giva.population() > 0, "Гива по модели: у дороги с колодцем селятся переселенцы")

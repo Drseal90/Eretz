@@ -14,6 +14,8 @@ const Relief = preload("res://view/relief.gd")
 const Balance = preload("res://data/balance.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
+## Дорога темнее песка вокруг — иначе на песке её не видно.
+const ROAD_TINT := Color(0.74, 0.62, 0.50)
 const GRID_COLOR := Color(0, 0, 0, 0.16)
 
 ## Графика местности. «Вид» клетки — её покров; у текстуры дороги свой номер.
@@ -297,7 +299,7 @@ func _sync_ground() -> void:
 			todo[s] = true
 	else:
 		# Высота клетки сказывается на склонах и свете дальше, чем покров или дорога.
-		var far: int = 2 * (Relief.SMOOTH_PASSES + 2)
+		var far: int = 2 * (Relief.CLIFF_REACH + Relief.SMOOTH_PASSES + 2)
 		# Камень меняет высоты гор вокруг — на всю глубину, на которую гора растёт.
 		var far_rock: int = 2 * (Relief.ROCK_REACH + 2)
 		for i in w * h:
@@ -542,10 +544,15 @@ func _build_mountain(c: Vector2i, base: Dictionary, edges: Dictionary, base_kind
 		for i in range(maxi(0, far - (sub - 1)), mini(sub - 1, far) + 1):
 			var j := far - i
 			var a := j * n + i
-			if absf(rise[a] - rise[a + n + 1]) <= absf(rise[a + 1] - rise[a + n]):
-				order.append_array([a, a + 1, a + n + 1, a, a + n + 1, a + n])
-			else:
-				order.append_array([a, a + 1, a + n, a + 1, a + n + 1, a + n])
+			var tris := [a, a + 1, a + n + 1, a, a + n + 1, a + n]
+			if absf(rise[a] - rise[a + n + 1]) > absf(rise[a + 1] - rise[a + n]):
+				tris = [a, a + 1, a + n, a + 1, a + n + 1, a + n]
+			# Грань, отвёрнутая от зрителя (дальняя стенка уступа), не рисуется: её всё
+			# равно закрывает ближний склон, а слои покровов легли бы поверх него.
+			for t in [0, 3]:
+				var p: Vector2 = pts[tris[t]]
+				if (pts[tris[t + 1]] - p).cross(pts[tris[t + 2]] - p) > 0.0:
+					order.append_array([tris[t], tris[t + 1], tris[t + 2]])
 	var tex: Texture2D = _ground.get(base_kind)
 	if tex != null:
 		_put(base, tex, pts, _mountain_colors(base_kind, shade, rise, fans, []), uvs, order)
@@ -670,7 +677,7 @@ func _road_point(c: Vector2i, g: Vector2, alpha: float, lights: Array, pts: Pack
 	var tx := clampf(g.x - c.x, 0.0, 1.0)
 	var ty := clampf(g.y - c.y, 0.0, 1.0)
 	var light: float = lerp(lerp(lights[0], lights[1], tx), lerp(lights[3], lights[2], tx), ty)
-	var tint := Color.WHITE if _ground.has(ROAD_KIND) else ROAD_COLOR
+	var tint := ROAD_TINT if _ground.has(ROAD_KIND) else ROAD_COLOR
 	pts.append(relief.ground(g))
 	colors.append(Color(tint.r * light, tint.g * light, tint.b * light, alpha))
 	uvs.append(g / TEX_CELLS + Vector2(EDGE_FLAG, 0))

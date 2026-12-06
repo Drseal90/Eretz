@@ -124,18 +124,25 @@ static func convert(plan: Image, heights: Image, size: int, options: Dictionary 
 	if south != World.NO_CELL and south != north:
 		world.entry = south
 		world.exit_point = north
+	simplify(world, options)
+	return world
+
+
+## Приводит готовую карту к принятому виду (те же настройки, что у convert):
+## no_water, two_grounds, green_zones. Годится и для карты, снятой с 3D-модели
+## местности. Дороги, вход и выход не трогает.
+static func simplify(world: RefCounted, options: Dictionary) -> void:
 	if options.get("no_water", false):
-		for i in size * size:
+		for i in world.terrain.size():
 			if world.terrain[i] == Terrain.SPRING or world.terrain[i] == Terrain.WATER:
 				world.terrain[i] = Terrain.PLAIN
 	if options.get("two_grounds", false):
-		for i in size * size:
-			var t := world.terrain[i]
+		for i in world.terrain.size():
+			var t: int = world.terrain[i]
 			if t == Terrain.PASTURE or t == Terrain.SCRUB or t == Terrain.SAND or t == Terrain.WADI:
 				world.terrain[i] = Terrain.PLAIN
 	if options.has("green_zones"):
 		keep_green_zones(world, int(options["green_zones"]))
-	return world
 
 
 ## Оставляет на карте не больше count зелёных зон — самые большие; остальная зелёная
