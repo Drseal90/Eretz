@@ -11,6 +11,9 @@ const CELLS_PER_SECOND := 2.5
 const SPAWN_SECONDS := 0.5
 const WATER := 0
 const GOODS := 1
+const SERVICE := 2
+const Balance = preload("res://data/balance.gd")
+const Overlay = preload("res://view/overlay_view.gd")
 
 var world: RefCounted
 ## Множитель скорости игры; 0 — пауза.
@@ -46,11 +49,36 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-## Выпускает на улицу одного человека: чаще за водой, иногда с товаром.
+## Выпускает на улицу одного человека: за водой, с товаром или ходока службы.
 func spawn() -> void:
 	var path: Array[Vector2i] = []
 	var kind := WATER
-	if not world.transfers.is_empty() and randf() < 0.35:
+	var service := ""
+	var staffed := []
+	for id in world.buildings:
+		if Balance.BUILDINGS[world.buildings[id]["type"]].has("service") and world.buildings[id]["workers"] > 0:
+			staffed.append(id)
+	if not staffed.is_empty() and randf() < 0.4:
+		# Ходок идёт от своей постройки до дальнего края своей зоны и обратно.
+		kind = SERVICE
+		var id: int = staffed.pick_random()
+		service = Balance.BUILDINGS[world.buildings[id]["type"]]["service"]
+		var from := Roads.access(world, world.building_cells(id))
+		var dist := Roads.distances(world, from)
+		var far := []
+		var farthest := 0
+		for i in dist.size():
+			if dist[i] <= Balance.SERVICE_REACH:
+				farthest = maxi(farthest, dist[i])
+		for i in dist.size():
+			if dist[i] <= Balance.SERVICE_REACH and dist[i] >= farthest * 0.6 and dist[i] > 0:
+				far.append(i)
+		if not far.is_empty():
+			path = Roads.path(world, from, PackedInt32Array([far.pick_random()]))
+			var back := path.duplicate()
+			back.reverse()
+			path.append_array(back)
+	elif not world.transfers.is_empty() and randf() < 0.35:
 		kind = GOODS
 		var pair: Array = world.transfers.pick_random()
 		if world.buildings.has(pair[0]) and world.buildings.has(pair[1]):
@@ -68,7 +96,7 @@ func spawn() -> void:
 			back.reverse()
 			path.append_array(back)
 	if path.size() >= 2:
-		_walkers.append({"path": path, "at": 0.0, "kind": kind})
+		_walkers.append({"path": path, "at": 0.0, "kind": kind, "service": service})
 
 
 func _draw() -> void:
@@ -86,6 +114,12 @@ func _draw() -> void:
 			# Кувшин на голове: полный на обратном пути.
 			var full: bool = walker["at"] > (path.size() - 1) * 0.5
 			draw_circle(p + Vector2(0, -15.5), 2.8, Color(0.30, 0.55, 0.85) if full else Color(0.70, 0.45, 0.30))
+		elif walker["kind"] == SERVICE:
+			# Ходок службы: цвет одежды — как у его услуги на слое «услуги».
+			var color: Color = Overlay.SERVICE_COLORS[walker["service"]]
+			draw_line(p, p + Vector2(0, -11), color, 5.0)
+			draw_circle(p + Vector2(0, -13.5), 3.0, Color(0.78, 0.60, 0.46))
+			draw_line(p + Vector2(5, 0), p + Vector2(5, -15), Color(0.30, 0.22, 0.14), 1.5)
 		else:
 			draw_line(p, p + Vector2(0, -9), Color(0.45, 0.36, 0.24), 4.0)
 			draw_circle(p + Vector2(0, -11), 2.6, Color(0.78, 0.60, 0.46))

@@ -10,6 +10,7 @@ const Iso = preload("res://view/iso.gd")
 const MapView = preload("res://view/map_view.gd")
 const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
+const OverlayView = preload("res://view/overlay_view.gd")
 const Hud = preload("res://ui/hud.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
@@ -28,6 +29,7 @@ const ZOOM_STEP := 1.15
 var world: RefCounted
 var clock := Clock.new()
 var walkers: Node2D
+var overlay: Node2D
 var map_view: Node2D
 var cursor: Node2D
 var camera: Camera2D
@@ -44,6 +46,8 @@ func _ready() -> void:
 	TranslationServer.set_locale("ru")
 	map_view = MapView.new()
 	add_child(map_view)
+	overlay = OverlayView.new()
+	add_child(overlay)
 	walkers = WalkersView.new()
 	add_child(walkers)
 	cursor = CursorView.new()
@@ -71,6 +75,7 @@ func _use_world(w: RefCounted) -> void:
 	world.changed.connect(_update_counts)
 	map_view.set_world(world)
 	walkers.set_world(world)
+	overlay.set_world(world)
 	clock.progress = 0.0
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	camera.position = Iso.cell_center(mid, world.level_at(mid))
@@ -135,6 +140,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_ESCAPE: hud.select_tool("")
 			KEY_SPACE: _on_action("speed0" if clock.speed != 0 else "speed1")
+			KEY_F1: _on_action("layer_water")
+			KEY_F2: _on_action("layer_bread")
+			KEY_F3: _on_action("layer_services")
+			KEY_F4: _on_action("layer_troubles")
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
 			KEY_G: _on_action("grid")
@@ -172,6 +181,7 @@ func _check_tool(cell: Vector2i) -> String:
 
 
 func _update_cursor() -> void:
+	overlay.set_preview(_tool, _hover)
 	if _hover == Iso.NO_CELL:
 		cursor.show_cell(Iso.NO_CELL, 0, CursorView.NEUTRAL)
 		hud.set_info("")
@@ -201,12 +211,32 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		if not world.house_has_road(c):
 			parts.append(tr("INFO_PLOT"))
 		elif hs["people"] == 0:
-			parts.append(tr("INFO_PLOT_EMPTY"))
+			var dry: bool = world.report.has("arrived") and not hs["water_ok"]
+			parts.append(tr("INFO_PLOT_NO_WATER") if dry else tr("INFO_PLOT_EMPTY"))
 		else:
-			parts.append(tr("INFO_HUT") if hs["level"] >= 2 else tr("INFO_TENT"))
+			parts.append(tr("HOUSE_%d" % hs["level"]))
 			parts.append(tr("INFO_PEOPLE") % [hs["people"], world.house_capacity(hs["level"])])
+			if hs["people"] < world.house_capacity(hs["level"]) and hs["water_room"] == 0 and world.report.has("arrived"):
+				parts.append(tr("INFO_NO_WATER_ROOM"))
 			parts.append(tr(["INFO_WATER_NONE", "INFO_WATER_LOW", "INFO_WATER_FULL"][hs["water"]]))
 			parts.append(tr("INFO_BREAD") % hs["bread"])
+			if world.cistern_capacity(hs["level"]) > 0:
+				parts.append(tr("INFO_CISTERN") % hs["cistern"])
+			if hs["level"] >= Balance.MAX_HOUSE_LEVEL - 1:
+				parts.append(tr("INFO_APPEAL") % [world.appeal_at(c), Balance.APPEAL_FOR_NOBLE])
+			# Причины: что пропало и чего не хватает для роста.
+			var fading := PackedStringArray()
+			for pair in Month.fading(hs):
+				fading.append(tr("NEED_" + pair[0].to_upper()))
+			if not fading.is_empty():
+				parts.append(tr("INFO_FADING") % ", ".join(fading))
+			elif hs["level"] >= Balance.MAX_HOUSE_LEVEL:
+				parts.append(tr("INFO_MAX_LEVEL"))
+			elif not hs["status"].is_empty():
+				var missing := PackedStringArray()
+				for need in Month.next_level_missing(hs):
+					missing.append(tr("NEED_" + need.to_upper()))
+				parts.append(tr("INFO_NEXT") % ", ".join(missing))
 	elif id != 0:
 		var b: Dictionary = world.buildings[id]
 		var type: String = b["type"]
@@ -214,7 +244,11 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		var need: int = Balance.BUILDINGS[type]["workers"]
 		if need > 0:
 			parts.append(tr("INFO_WORKERS") % [b["workers"], need])
+		if Balance.BUILDINGS[type].has("service"):
+			parts.append(tr("NEED_" + Balance.BUILDINGS[type]["service"].to_upper()))
+			parts.append(tr("INFO_WALKER") % Balance.SERVICE_REACH)
 		match type:
+			"garden": parts.append(tr("INFO_GARDEN"))
 			"well": parts.append(tr("INFO_SERVES") % Balance.WELL_JUGS)
 			"pool": parts.append(tr("INFO_POOL") % [b["stock"], Balance.POOL_CAPACITY])
 			"field":
@@ -238,7 +272,7 @@ func _update_counts() -> void:
 	])
 	var people: int = world.population()
 	hud.set_population(tr("INFO_POPULATION") % [
-		people, world.free_housing(), world.report.get("employed", 0), world.report.get("jobs", 0),
+		people, world.free_housing(), world.fields_feed(), world.report.get("employed", 0), world.report.get("jobs", 0),
 	])
 	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")])
 	var lines := PackedStringArray()
@@ -272,6 +306,14 @@ func _on_action(action: String) -> void:
 			hud.show_message(tr("MSG_NEW_MAP"))
 		"grid":
 			map_view.show_grid = not map_view.show_grid
+		"layer_water", "layer_bread", "layer_services", "layer_troubles":
+			var layer := action.trim_prefix("layer_")
+			overlay.set_layer("" if overlay.layer == layer else layer)
+			hud.show_layer(overlay.layer)
+			if overlay.layer == "":
+				hud.show_message(tr("LAYER_OFF"))
+			else:
+				hud.show_message(tr("LAYER_%s_HINT" % layer.to_upper()), 12.0)
 		"speed0", "speed1", "speed2", "speed3":
 			clock.set_speed(int(action.trim_prefix("speed")))
 			hud.set_speed(clock.speed)
@@ -279,9 +321,11 @@ func _on_action(action: String) -> void:
 
 # --- Отладка: запуск с параметрами после "--" ---
 # --demo         построить пробную улицу с участками
+# --town         ровная карта с продуманным городом: богатая улица, службы, рабочая улица
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
+# --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
 
 func _run_debug_args() -> void:
@@ -289,6 +333,8 @@ func _run_debug_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--demo":
 			_build_demo()
+		elif arg == "--town":
+			_build_town()
 		elif arg == "--save":
 			_on_action("save")
 		elif arg == "--load":
@@ -300,9 +346,11 @@ func _run_debug_args() -> void:
 		elif arg.begins_with("--months="):
 			for i in int(arg.trim_prefix("--months=")):
 				var rep := Month.advance(world)
-				print("MONTH %d/%d people=%d %s" % [world.month, world.year, world.population(), rep])
+				print("MONTH %d/%d people=%d feed=%d wheat=%d flour=%d bread=%d %s" % [world.month, world.year, world.population(), world.fields_feed(), world.wheat_total(), world.flour_total(), world.bread_total(), rep])
 			for i in 30:
 				walkers.spawn()
+		elif arg.begins_with("--layer="):
+			_on_action("layer_" + arg.trim_prefix("--layer="))
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
 		elif arg.begins_with("--shot="):
@@ -354,19 +402,54 @@ func _fake_mouse(pos: Vector2, state: int) -> void:
 	await get_tree().process_frame
 
 
+## Продуманный город на ровной пашне: слева дома у садов (растут до знати), в середине
+## службы и хлеб, справа рабочая улица, поля вдоль дороги.
+func _build_town() -> void:
+	var w := World.new()
+	w.setup(40, 24)
+	w.terrain.fill(Terrain.FERTILE)
+	_use_world(w)
+	for x in 40:
+		w.place_road(Vector2i(x, 10))
+	for x in [2, 12, 22, 36, 28, 34, 0]:
+		w.place_building("well", Vector2i(x, 9))
+	for x in range(5, 7):
+		w.place_house(Vector2i(x, 9))
+	for x in range(4, 8):
+		w.place_building("garden", Vector2i(x, 8))
+	for x in range(14, 22):
+		w.place_house(Vector2i(x, 9))
+	for x in [0, 4, 8, 11, 32, 36]:
+		w.place_building("field", Vector2i(x, 11))
+	# Рабочая улица: здесь живут те, кто кормит город.
+	for c in [Vector2i(37, 9), Vector2i(38, 9), Vector2i(39, 9), Vector2i(23, 11), Vector2i(25, 11), Vector2i(27, 11), Vector2i(30, 11), Vector2i(31, 11), Vector2i(35, 11), Vector2i(39, 11)]:
+		w.place_house(c)
+	var plan := [
+		["market", 14, 11], ["altar", 17, 11], ["court", 19, 11], ["scribe_house", 22, 11],
+		["healer_house", 24, 11], ["guard_post", 26, 11], ["granary", 28, 11],
+		["granary", 28, 7], ["field", 24, 6], ["quern", 30, 9], ["bakery", 26, 9],
+		["quern", 29, 9], ["quern", 31, 9], ["quern", 33, 9],
+		["bakery", 23, 9], ["bakery", 25, 9], ["bakery", 27, 9],
+	]
+	for entry in plan:
+		w.place_building(entry[0], Vector2i(entry[1], entry[2]))
+
+
 func _build_demo() -> void:
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	for d in range(-14, 15):
 		world.place_road(mid + Vector2i(d, 0))
 		world.place_road(mid + Vector2i(-6, d))
 	for d in range(-12, 13, 1):
-		world.place_house(mid + Vector2i(d, 1))
-		world.place_house(mid + Vector2i(d, -2))
-	for d in range(-3, 4):
-		world.place_house(mid + Vector2i(10 + d, 8))
+		if d % 3 != 0:
+			world.place_house(mid + Vector2i(d, 1))
 	# Постройки этапа 1: каждая ставится на первое годное место у дороги.
-	for type in ["well", "well", "pool", "field", "field", "field", "granary", "quern", "bakery"]:
+	for type in ["well", "well", "well", "pool", "field", "field", "field", "field", "field",
+			"granary", "quern", "quern", "quern", "bakery", "bakery", "bakery",
+			"market", "altar", "court", "scribe_house", "healer_house", "guard_post"]:
 		_demo_building(type, mid)
+	for d in range(-12, 13, 3):
+		world.place_building("garden", mid + Vector2i(d, 1))
 
 
 ## Ставит постройку на ближайшее к mid место, с которого есть выход на дорогу.

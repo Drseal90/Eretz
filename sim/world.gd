@@ -7,7 +7,7 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
@@ -31,10 +31,15 @@ var seed_value := 0
 var terrain := PackedByteArray()
 var levels := PackedByteArray()
 var roads := PackedByteArray()
-## Номер клетки -> участок: people, level, bread, thirst, hunger, low_water
-## (счётчики месяцев подряд), water (WATER_*), sources (дороги у источника воды).
+## Номер клетки -> участок. Сохраняются: people, level, bread, cistern (кувшинов в
+## цистерне), thirst и hunger (месяцев подряд без воды и хлеба), lack (потребность ->
+## месяцев подряд без неё). Пересчитываются каждый месяц: water (WATER_*), sources
+## (дороги у источника воды), status (потребность -> есть ли она в этом месяце),
+## bakery (пекарня рядом), water_ok (на пустой участок доходит вода),
+## water_room (скольких новых жильцов дом ещё может напоить).
 var houses := {}
 ## Номер постройки -> type, x, y, stock (запас), sown (доля засеянного поля),
+## grown (что засеяли в последний сев: помнится и после жатвы, до нового сева),
 ## workers (сколько работников пришло в последний месяц).
 var buildings := {}
 ## Номер клетки -> номер постройки, 0 — пусто.
@@ -138,9 +143,33 @@ static func house_capacity(level: int) -> int:
 	return Balance.HOUSE_CAPACITY[level]
 
 
-## Сколько жильцов дома работает.
-static func house_workers(people: int) -> int:
-	return floori(people * Balance.WORKER_SHARE)
+## Сколько жильцов дома работает. Знать не работает.
+static func house_workers(people: int, level: int = 1) -> int:
+	return 0 if level >= Balance.NOBLE_LEVEL else floori(people * Balance.WORKER_SHARE)
+
+
+## Сколько кувшинов вмещает цистерна дома; до CISTERN_LEVEL цистерны нет.
+static func cistern_capacity(level: int) -> int:
+	return house_capacity(level) * Balance.CISTERN_JUGS_PER_PERSON if level >= Balance.CISTERN_LEVEL else 0
+
+
+## Привлекательность места: сумма очков построек и родников не дальше APPEAL_RADIUS клеток.
+func appeal_at(c: Vector2i) -> int:
+	var seen := {}
+	var sum := 0
+	var r: int = Balance.APPEAL_RADIUS
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var n := c + Vector2i(dx, dy)
+			if not in_bounds(n):
+				continue
+			if terrain_at(n) == Terrain.SPRING:
+				sum += Balance.APPEAL["spring"]
+			var id := building_at(n)
+			if id != 0 and not seen.has(id):
+				seen[id] = true
+				sum += Balance.APPEAL.get(buildings[id]["type"], 0)
+	return sum
 
 
 # --- Дороги ---
@@ -177,9 +206,10 @@ func check_house(c: Vector2i) -> String:
 
 static func new_house() -> Dictionary:
 	return {
-		"people": 0, "level": 1, "bread": 0,
-		"thirst": 0, "hunger": 0, "low_water": 0,
+		"people": 0, "level": 1, "bread": 0, "cistern": 0,
+		"thirst": 0, "hunger": 0, "lack": {},
 		"water": WATER_NONE, "sources": PackedInt32Array(),
+		"status": {}, "bakery": false, "water_ok": false, "water_room": 0,
 	}
 
 
@@ -243,7 +273,7 @@ func place_building(type: String, origin: Vector2i) -> String:
 	if refusal == "":
 		var id := next_building_id
 		next_building_id += 1
-		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "workers": 0}
+		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0}
 		for c in building_cells(id):
 			occupied[index_of(c)] = id
 		changed.emit()
@@ -257,6 +287,17 @@ func field_fertility(id: int) -> float:
 	for c in cells:
 		sum += 1.0 if terrain_at(c) == Terrain.FERTILE else Balance.POOR_SOIL_SHARE
 	return sum / cells.size()
+
+
+## Скольких человек круглый год кормят поля города: считается только то, что
+## засеяно в последний сев (новое поле до первого сева никого не кормит),
+## и десятая часть урожая остаётся про запас.
+func fields_feed() -> int:
+	var crop := 0.0
+	for id in buildings:
+		if buildings[id]["type"] == "field":
+			crop += Balance.FIELD_YIELD * field_fertility(id) * buildings[id]["grown"]
+	return floori(crop * (1.0 - Balance.HARVEST_RESERVE) / (Calendar.MONTHS * Balance.BREAD_PER_PERSON))
 
 
 ## Доля нужных работников, которая пришла в последний месяц. Без работников — 1.
@@ -325,14 +366,15 @@ func to_dict() -> Dictionary:
 		var hs: Dictionary = houses[i]
 		house_list.append({
 			"cell": i, "people": hs["people"], "level": hs["level"], "bread": hs["bread"],
-			"thirst": hs["thirst"], "hunger": hs["hunger"], "low_water": hs["low_water"],
+			"cistern": hs["cistern"], "thirst": hs["thirst"], "hunger": hs["hunger"],
+			"lack": hs["lack"].duplicate(),
 		})
 	var ids := buildings.keys()
 	ids.sort()
 	var building_list := []
 	for id in ids:
 		var b: Dictionary = buildings[id]
-		building_list.append({"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"]})
+		building_list.append({"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"], "grown": b["grown"]})
 	return {
 		"version": SAVE_VERSION,
 		"width": width,
@@ -350,12 +392,13 @@ func to_dict() -> Dictionary:
 
 ## Возвращает мир или null, если данные не годятся.
 ## Сохранения этапа 0 (версия 1) читаются: участки в них пустые, календарь с начала.
+## Сохранения этапа 1 (версия 2) читаются целиком.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
 			return null
 	var version := int(d["version"])
-	if version != SAVE_VERSION and version != 1:
+	if version < 1 or version > SAVE_VERSION:
 		return null
 	var w := int(d["width"])
 	var h := int(d["height"])
@@ -385,10 +428,22 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		var i := -1
 		if version == 1:
 			i = int(value)
-		elif value is Dictionary and _has_numbers(value, ["cell", "people", "level", "bread", "thirst", "hunger", "low_water"]):
+		elif value is Dictionary and _has_numbers(value, ["cell", "people", "level", "bread", "thirst", "hunger"]):
 			i = int(value["cell"])
-			for key in ["people", "level", "bread", "thirst", "hunger", "low_water"]:
+			for key in ["people", "level", "bread", "thirst", "hunger"]:
 				hs[key] = int(value[key])
+			if version == 2:
+				if not _has_numbers(value, ["low_water"]):
+					return null
+				hs["lack"] = {"water": int(value["low_water"])}
+			else:
+				if not _has_numbers(value, ["cistern"]) or not (value.get("lack") is Dictionary):
+					return null
+				hs["cistern"] = int(value["cistern"])
+				for need in value["lack"]:
+					if not (need is String) or not _has_numbers(value["lack"], [need]) or int(value["lack"][need]) < 0:
+						return null
+					hs["lack"][need] = int(value["lack"][need])
 		else:
 			return null
 		if i < 0 or i >= w * h or world.houses.has(i) or world.check_house(world.cell_of(i)) != "":
@@ -397,7 +452,9 @@ static func from_dict(d: Dictionary) -> RefCounted:
 			return null
 		if hs["people"] < 0 or hs["people"] > house_capacity(hs["level"]):
 			return null
-		if hs["bread"] < 0 or hs["thirst"] < 0 or hs["hunger"] < 0 or hs["low_water"] < 0:
+		if hs["bread"] < 0 or hs["thirst"] < 0 or hs["hunger"] < 0:
+			return null
+		if hs["cistern"] < 0 or hs["cistern"] > cistern_capacity(hs["level"]):
 			return null
 		world.houses[i] = hs
 	if version == 1:
@@ -414,10 +471,13 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		if world.place_building(value["type"], Vector2i(int(value["x"]), int(value["y"]))) != "":
 			return null
 		var sown := float(value["sown"])
-		if int(value["stock"]) < 0 or sown < 0.0 or sown > 1.0:
+		# В сохранениях до этапа 2 этого числа нет: поле считается таким, как засеяно.
+		var grown := float(value["grown"]) if _has_numbers(value, ["grown"]) else sown
+		if int(value["stock"]) < 0 or sown < 0.0 or sown > 1.0 or grown < 0.0 or grown > 1.0:
 			return null
 		world.buildings[id]["stock"] = int(value["stock"])
 		world.buildings[id]["sown"] = sown
+		world.buildings[id]["grown"] = grown
 	world.month = int(d["month"])
 	world.year = int(d["year"])
 	if not Calendar.is_valid(world.month) or world.year < 1:

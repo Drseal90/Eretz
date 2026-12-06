@@ -77,12 +77,10 @@ func _draw_cell(c: Vector2i) -> void:
 		var hs: Dictionary = world.houses[world.index_of(c)]
 		if hs["people"] == 0:
 			_draw_plot(top, right, bottom, left)
-		elif hs["level"] >= 2:
-			_draw_hut(center)
 		else:
-			_draw_tent(center)
+			_draw_house(center, hs["level"])
 		if hs["people"] > 0 and (hs["thirst"] > 0 or hs["hunger"] > 0):
-			_draw_alarm(center + Vector2(0, -34), hs["thirst"] > 0, hs["hunger"] > 0)
+			_draw_alarm(center + Vector2(0, -52), hs["thirst"] > 0, hs["hunger"] > 0)
 		return
 	var id: int = world.building_at(c)
 	if id != 0:
@@ -142,10 +140,37 @@ func _draw_tent(center: Vector2) -> void:
 	]), Color(0.25, 0.20, 0.16))
 
 
-## Хижина из сырцового кирпича — жильё второго уровня.
-func _draw_hut(center: Vector2) -> void:
-	_draw_box(center + Vector2(0, -Iso.HALF_H), 0.62, 18.0, Color(0.80, 0.66, 0.48))
-	draw_rect(Rect2(center + Vector2(-9, -8), Vector2(5, 11)), Color(0.25, 0.20, 0.16))
+## Дом по уровню: шатёр, хижина, дом с двором, четырёхкомнатный, двухэтажный, дом знати.
+## Чем выше уровень, тем крупнее, выше и светлее заглушка.
+func _draw_house(center: Vector2, level: int) -> void:
+	var top := center + Vector2(0, -Iso.HALF_H)
+	var door := Color(0.25, 0.20, 0.16)
+	match level:
+		1:
+			_draw_tent(center)
+		2:
+			_draw_box(top, 0.62, 18.0, Color(0.80, 0.66, 0.48))
+			draw_rect(Rect2(center + Vector2(-9, -8), Vector2(5, 11)), door)
+		3:
+			# Дом с двором: низкая ограда и дом в глубине.
+			_draw_box(top, 0.92, 5.0, Color(0.70, 0.60, 0.46))
+			_draw_box(top + Vector2(0, -4), 0.60, 20.0, Color(0.84, 0.72, 0.54))
+			draw_rect(Rect2(center + Vector2(-8, -12), Vector2(5, 11)), door)
+		4:
+			_draw_box(top, 0.86, 24.0, Color(0.88, 0.78, 0.60))
+			draw_rect(Rect2(center + Vector2(-13, -10), Vector2(5, 12)), door)
+			draw_circle(center + Vector2(13, 6), 3.0, Color(0.30, 0.55, 0.80))
+		5:
+			_draw_box(top, 0.86, 22.0, Color(0.88, 0.78, 0.60))
+			_draw_box(top + Vector2(0, -22), 0.74, 18.0, Color(0.92, 0.84, 0.68))
+			draw_rect(Rect2(center + Vector2(-13, -10), Vector2(5, 12)), door)
+			draw_circle(center + Vector2(13, 6), 3.0, Color(0.30, 0.55, 0.80))
+		_:
+			_draw_box(top, 0.92, 24.0, Color(0.93, 0.89, 0.80))
+			_draw_box(top + Vector2(0, -24), 0.78, 20.0, Color(0.96, 0.93, 0.86))
+			_draw_box(top + Vector2(0, -44), 0.30, 8.0, Color(0.62, 0.30, 0.50))
+			draw_rect(Rect2(center + Vector2(-14, -10), Vector2(6, 13)), door)
+			draw_circle(center + Vector2(13, 6), 3.0, Color(0.30, 0.55, 0.80))
 
 
 ## Знак беды над домом: синяя капля — нет воды, бурый кружок — нет хлеба.
@@ -178,6 +203,8 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 				draw_line(a, a + (diamond[2] - diamond[3]), color.darkened(0.18), 1.0)
 		"pool":
 			draw_colored_polygon(diamond, Color(0.62, 0.60, 0.56))
+		"garden":
+			draw_colored_polygon(_inset(diamond, 0.92), Color(0.40, 0.62, 0.30))
 		_:
 			draw_colored_polygon(diamond, Color(0.66, 0.60, 0.48))
 	if c != origin + Vector2i(size - 1, size - 1):
@@ -205,6 +232,32 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 			_draw_box(top, 0.70, 20.0, Color(0.74, 0.46, 0.32))
 			draw_circle(mid + Vector2(6, -30), 4.0, Color(0.9, 0.9, 0.9, 0.7))
 			draw_circle(mid + Vector2(10, -38), 3.0, Color(0.9, 0.9, 0.9, 0.5))
+		"market":
+			# Площадь с тремя навесами.
+			_draw_box(top, size * 0.92, 3.0, Color(0.72, 0.66, 0.54))
+			for offset in [Vector2(-20, 0), Vector2(20, 0), Vector2(0, 14)]:
+				_draw_box(top + offset + Vector2(0, Iso.HALF_H * 0.5), 0.5, 14.0, Color(0.95, 0.75, 0.20))
+		"altar":
+			_draw_box(top, 0.60, 14.0, Color(0.86, 0.84, 0.78))
+			for dx in [-11.0, 11.0]:
+				draw_colored_polygon(PackedVector2Array([mid + Vector2(dx - 3, -14), mid + Vector2(dx, -22), mid + Vector2(dx + 3, -14)]), Color(0.95, 0.94, 0.90))
+		"court":
+			# Ворота: две башни и проём между ними.
+			_draw_box(top, size * 0.92, 4.0, Color(0.66, 0.60, 0.50))
+			_draw_box(top + Vector2(-24, Iso.HALF_H * 0.75), 0.6, 34.0, Color(0.70, 0.52, 0.72))
+			_draw_box(top + Vector2(24, Iso.HALF_H * 0.75), 0.6, 34.0, Color(0.70, 0.52, 0.72))
+		"scribe_house":
+			_draw_box(top, 0.66, 20.0, Color(0.52, 0.70, 0.88))
+		"healer_house":
+			_draw_box(top, 0.66, 20.0, Color(0.56, 0.84, 0.60))
+		"guard_post":
+			_draw_box(top, 0.46, 40.0, Color(0.74, 0.40, 0.36))
+		"garden":
+			_draw_tree(mid + Vector2(-10, 4), 0.8)
+			_draw_tree(mid + Vector2(9, 0), 0.9)
+			draw_circle(mid + Vector2(0, 8), 2.5, Color(0.90, 0.40, 0.50))
+	if type == "garden":
+		return
 	if type != "field" and type != "pool":
 		var need: int = Balance.BUILDINGS[type]["workers"]
 		if need > 0 and b["workers"] == 0:
