@@ -266,3 +266,13 @@ const BUILDINGS := {
 	"quern": {"size": 1, "workers": 2},
 	"bakery": {"size": 1, "workers": 2},
 }
+
+# --- Карты (ТЗ C1, E4) ---
+
+## Сторона карты в клетках: наименьшая и наибольшая.
+const MAP_MIN_SIZE := 80
+const MAP_MAX_SIZE := 140
+## Проверка карты: сколько клеток пашни и клеток под застройку должно быть
+## доступно от точки входа переселенцев.
+const MAP_MIN_FERTILE := 300
+const MAP_MIN_BUILDABLE := 2000

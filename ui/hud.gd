@@ -16,10 +16,14 @@ const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "potte
 ## Материалы и торговля части 3в — четвёртая строка, без клавиш.
 const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 const LAYERS := ["water", "bread", "services", "troubles"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 const Balance = preload("res://data/balance.gd")
+const Terrain = preload("res://sim/terrain.gd")
+## Размеры кисти редактора и число уровней высоты — как в sim/map_edit.gd и sim/world.gd.
+const BRUSHES := [1, 3, 5, 9]
+const MAX_LEVEL := 4
 
 var _tool_buttons := {}
 var _speed_buttons := []
@@ -36,6 +40,11 @@ var _trade_panel: PanelContainer
 ## Товар -> [надпись с запасом, кнопка состояния].
 var _trade_rows := {}
 var _trade_last: Label
+var _tool_group: ButtonGroup
+var _editor_panel: PanelContainer
+var _editor_name: LineEdit
+var _editor_report: Label
+var _brush_buttons := {}
 
 
 func _ready() -> void:
@@ -97,6 +106,7 @@ func _ready() -> void:
 
 	var group := ButtonGroup.new()
 	group.allow_unpress = true
+	_tool_group = group
 	for i in TOOLS.size():
 		tool_row.add_child(_tool_button("%s (%d)" % [tr("TOOL_" + TOOLS[i].to_upper()), i + 1], TOOLS[i], group))
 	for tool in TOOLS_1B:
@@ -136,6 +146,122 @@ func _ready() -> void:
 
 
 	_build_trade_panel()
+	_build_editor_panel()
+
+
+## Панель редактора карт (справа вверху): кисти по типам клеток и высоте, вход и
+## выход переселенцев, старые рощи, размер кисти, имя карты, сохранение и проверка.
+func _build_editor_panel() -> void:
+	_editor_panel = PanelContainer.new()
+	add_child(_editor_panel)
+	_editor_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_editor_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_editor_panel.position.y = 12
+	_editor_panel.visible = false
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.10, 0.10, 0.12, 0.94)
+	back.border_color = Color(0.55, 0.85, 1.0, 0.8)
+	back.set_border_width_all(2)
+	_editor_panel.add_theme_stylebox_override("panel", back)
+	var box := VBoxContainer.new()
+	_editor_panel.add_child(_with_margin(box))
+	var title := Label.new()
+	title.text = "EDITOR_TITLE"
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+	box.add_child(_small_label("EDITOR_TERRAIN"))
+	var terrain_grid := GridContainer.new()
+	terrain_grid.columns = 4
+	box.add_child(terrain_grid)
+	for t in Terrain.COUNT:
+		var button := _tool_button(Terrain.name_key(t), "ed:t_%d" % t, _tool_group)
+		button.custom_minimum_size = Vector2(112, 32)
+		var swatch := StyleBoxFlat.new()
+		swatch.bg_color = Terrain.color(t).darkened(0.35)
+		button.add_theme_stylebox_override("normal", swatch)
+		terrain_grid.add_child(button)
+	box.add_child(_small_label("EDITOR_HEIGHT"))
+	var level_row := HBoxContainer.new()
+	box.add_child(level_row)
+	for level in MAX_LEVEL + 1:
+		var button := _tool_button(str(level), "ed:h_%d" % level, _tool_group)
+		button.custom_minimum_size = Vector2(88, 32)
+		level_row.add_child(button)
+	box.add_child(_small_label("EDITOR_OBJECTS"))
+	var object_grid := GridContainer.new()
+	object_grid.columns = 3
+	box.add_child(object_grid)
+	for tool in ["entry", "exit", "road", "old_olive_grove", "old_vineyard", "erase"]:
+		var button := _tool_button("EDITOR_" + tool.to_upper(), "ed:" + tool, _tool_group)
+		button.custom_minimum_size = Vector2(150, 32)
+		object_grid.add_child(button)
+	box.add_child(_small_label("EDITOR_BRUSH"))
+	var brush_row := HBoxContainer.new()
+	box.add_child(brush_row)
+	var brush_group := ButtonGroup.new()
+	for size: int in BRUSHES:
+		var button := _button("%d×%d" % [size, size])
+		button.toggle_mode = true
+		button.button_group = brush_group
+		button.custom_minimum_size = Vector2(88, 32)
+		button.pressed.connect(action_requested.emit.bind("brush_%d" % size))
+		brush_row.add_child(button)
+		_brush_buttons[size] = button
+	box.add_child(_small_label("EDITOR_NAME"))
+	_editor_name = LineEdit.new()
+	_editor_name.max_length = 40
+	box.add_child(_editor_name)
+	var file_row := HBoxContainer.new()
+	box.add_child(file_row)
+	for entry in [["map_save", "EDITOR_SAVE"], ["map_check", "EDITOR_CHECK"], ["map_blank", "EDITOR_BLANK"]]:
+		var button := _button(entry[1])
+		button.custom_minimum_size = Vector2(150, 36)
+		button.pressed.connect(action_requested.emit.bind(entry[0]))
+		file_row.add_child(button)
+	_editor_report = Label.new()
+	_editor_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_editor_report.custom_minimum_size.x = 450
+	_editor_report.add_theme_color_override("font_color", Color(0.98, 0.86, 0.50))
+	box.add_child(_editor_report)
+
+
+func _small_label(key: String) -> Label:
+	var label := Label.new()
+	label.text = key
+	label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+	label.add_theme_font_size_override("font_size", 13)
+	return label
+
+
+## Показать или спрятать панель редактора; name — название открытой карты.
+func set_editor(on: bool, name: String) -> void:
+	_editor_panel.visible = on
+	_editor_name.text = name
+	_editor_name.release_focus()
+	_editor_report.text = ""
+
+
+func is_editor_open() -> bool:
+	return _editor_panel.visible
+
+
+## Имя карты, набранное в редакторе.
+func editor_name() -> String:
+	return _editor_name.text.strip_edges()
+
+
+## Идёт ли набор текста: тогда клавиши камеры и инструментов молчат.
+func is_typing() -> bool:
+	return _editor_name.has_focus()
+
+
+func set_editor_report(text: String) -> void:
+	_editor_report.text = text
+
+
+func set_brush(size: int) -> void:
+	for id in _brush_buttons:
+		_brush_buttons[id].set_pressed_no_signal(id == size)
 
 
 ## Окно «Торговля»: по строке на товар — запас на складах, кнопка «не торговать /

@@ -13,6 +13,10 @@ const Calendar = preload("res://sim/calendar.gd")
 const Clock = preload("res://sim/clock.gd")
 const Roads = preload("res://sim/roads.gd")
 const Month = preload("res://sim/month.gd")
+const MapFile = preload("res://sim/map_file.gd")
+const MapDraw = preload("res://sim/map_draw.gd")
+const MapCheck = preload("res://sim/map_check.gd")
+const MapEdit = preload("res://sim/map_edit.gd")
 
 var _passed := 0
 var _failed := 0
@@ -68,6 +72,12 @@ func _init() -> void:
 	_test_caravans()
 	_test_save_trade()
 	_test_big_town()
+	_test_gates()
+	_test_map_file()
+	_test_map_draw()
+	_test_map_check()
+	_test_map_edit()
+	_test_giva_map()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2204,7 +2214,7 @@ func _test_save_trade() -> void:
 	Month.advance(w)
 	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
 	var copy: RefCounted = World.from_dict(d)
-	_check(copy != null and d["version"] == 6, "сохранение части 3в читается (версия 6)")
+	_check(copy != null and d["version"] == World.SAVE_VERSION, "сохранение части 3в читается")
 	_check(copy.trade == w.trade, "настройки торговли сохранились")
 	_check(copy.goods_total("stone") == 77 and copy.goods_total("iron") == 40 and copy.goods_total("oil") == 240, "материалы и товары на складе сохранились")
 	_check(copy.books == w.books and w.books["sold"] > 0 and w.books["bought"] > 0, "счета торговли сохранились")
@@ -2344,3 +2354,353 @@ func _test_big_town() -> void:
 	_check(left_late == 0 and hungry_late == 0, "во второй половине срока никто не голодает и не уходит (голодных домов: %d, ушло: %d)" % [hungry_late, left_late])
 	_check(downgraded_late == 0, "в последние три года ни один дом не опустился (опустилось: %d)" % downgraded_late)
 	_check(left_late == 0 and hungry_late == 0, "в последние 5 лет никто не голодал и не ушёл (голодных домов: %d, ушло: %d)" % [hungry_late, left_late])
+
+# --- Этап 4: карты из файлов, из рисунка, редактор и проверка карты ---
+
+func _test_gates() -> void:
+	var w := _flat_world()
+	w.terrain[w.index_of(Vector2i(3, 3))] = Terrain.ROCK
+	_check(w.entry == World.NO_CELL and w.exit_point == World.NO_CELL, "на новой карте вход и выход не заданы")
+	_check(w.set_entry(Vector2i(0, 5)) == "" and w.entry == Vector2i(0, 5), "вход ставится на равнину")
+	_check(w.set_exit(Vector2i(9, 5)) == "" and w.exit_point == Vector2i(9, 5), "выход ставится на равнину")
+	_check(w.set_entry(Vector2i(3, 3)) == World.REFUSE_TERRAIN and w.entry == Vector2i(0, 5), "вход на скалу — отказ")
+	_check(w.set_exit(Vector2i(10, 5)) == World.REFUSE_OUT, "выход за краем карты — отказ")
+	w.map_name = "proba"
+	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
+	var copy: RefCounted = World.from_dict(d)
+	_check(copy != null and d["version"] == 7, "сохранение этапа 4 читается (версия 7)")
+	_check(copy.entry == w.entry and copy.exit_point == w.exit_point and copy.map_name == "proba", "вход, выход и имя карты сохранились")
+	var old: Dictionary = d.duplicate(true)
+	old["version"] = 6
+	for key in ["map", "entry", "exit"]:
+		old.erase(key)
+	var from_old: RefCounted = World.from_dict(old)
+	_check(from_old != null and from_old.entry == World.NO_CELL and from_old.map_name == "", "сохранение части 3в читается: входа и выхода в нём нет")
+	var bad: Dictionary = d.duplicate(true)
+	bad["entry"] = [3, 3]
+	_check(World.from_dict(bad) == null, "сохранение со входом на скале не читается")
+	bad = d.duplicate(true)
+	bad["exit"] = "тут"
+	_check(World.from_dict(bad) == null, "сохранение с мусором вместо выхода не читается")
+
+
+func _map_sample() -> RefCounted:
+	var w := World.new()
+	w.setup(12, 10)
+	for t in Terrain.COUNT:
+		w.terrain[w.index_of(Vector2i(t, 0))] = t
+	for x in 12:
+		w.levels[w.index_of(Vector2i(x, 9))] = x % (World.MAX_LEVEL + 1)
+	for x in range(0, 8):
+		w.place_road(Vector2i(x, 4))
+	w.place_old("olive_grove", Vector2i(1, 6))
+	w.place_building("well", Vector2i(6, 6))
+	w.place_house(Vector2i(8, 6))
+	w.set_entry(Vector2i(0, 4))
+	w.set_exit(Vector2i(7, 4))
+	w.map_name = "proba"
+	return w
+
+
+func _test_map_file() -> void:
+	for t in Terrain.COUNT:
+		_check(MapFile.PALETTE.has(t) and MapFile.nearest_terrain(MapFile.color_of(t)) == t, "цвет палитры читается обратно в свой тип клетки: %d" % t)
+	_check(MapFile.nearest_terrain(Color8(90, 180, 55)) == Terrain.FERTILE, "неточный зелёный читается как пашня")
+	_check(MapFile.nearest_terrain(Color8(120, 120, 126)) == Terrain.ROCK, "неточный серый читается как скала")
+	for level in World.MAX_LEVEL + 1:
+		_check(MapFile.level_of(MapFile.gray_of(level).get_luminance()) == level, "оттенок серого читается обратно в уровень %d" % level)
+	_check(MapFile.level_of(0.0) == 0 and MapFile.level_of(1.0) == World.MAX_LEVEL, "чёрный — уровень 0, белый — наибольший")
+
+	var w := _map_sample()
+	var dir := "user://tests/maps/proba"
+	_check(MapFile.save(w, dir), "карта записывается в папку")
+	for name in ["terrain.png", "height.png", "objects.json"]:
+		_check(FileAccess.file_exists(dir.path_join(name)), "в папке карты есть %s" % name)
+	var copy: RefCounted = MapFile.load_map(dir)
+	_check(copy != null, "карта читается из папки")
+	if copy == null:
+		return
+	_check(copy.width == 12 and copy.height == 10, "размер карты из файла")
+	_check(copy.terrain == w.terrain, "типы клеток из файла те же")
+	_check(copy.levels == w.levels, "высоты из файла те же")
+	_check(copy.roads == w.roads, "стартовые дороги из файла те же")
+	_check(copy.entry == w.entry and copy.exit_point == w.exit_point, "вход и выход из файла те же")
+	_check(copy.map_name == "proba", "имя карты из файла")
+	_check(copy.buildings.size() == 2, "стартовые постройки из файла на месте")
+	var grove: int = copy.building_at(Vector2i(1, 6))
+	_check(grove != 0 and copy.buildings[grove]["type"] == "olive_grove" and copy.years_to_bear(grove) == 0, "старая роща из файла плодоносит сразу")
+	var well: int = copy.building_at(Vector2i(6, 6))
+	_check(well != 0 and copy.buildings[well]["type"] == "well", "колодец из файла на месте")
+	_check(copy.houses.is_empty(), "участки жилья в файл карты не идут")
+	_check(copy.treasury == Balance.START_TREASURY and copy.month == Balance.START_MONTH, "карта из файла начинается с начала: казна и календарь стартовые")
+	_check("proba" in MapFile.list_maps("user://tests/maps"), "карта видна в списке карт")
+	_check(MapFile.load_map("user://tests/maps/net_takoy") == null, "папки нет — карта не читается")
+
+	var t_img := MapFile.terrain_image(w)
+	var h_img := MapFile.height_image(w)
+	var data := MapFile.objects(w)
+	_check(MapFile.build(t_img, h_img, data) != null, "карта собирается из двух картинок и списка объектов")
+	_check(MapFile.build(t_img, Image.create(5, 5, false, Image.FORMAT_RGB8), data) == null, "картинки разного размера — отказ")
+	var bad: Dictionary = data.duplicate(true)
+	bad["format"] = 99
+	_check(MapFile.build(t_img, h_img, bad) == null, "неизвестный формат файла объектов — отказ")
+	bad = data.duplicate(true)
+	bad["roads"].append([Terrain.ROCK, 0])
+	_check(MapFile.build(t_img, h_img, bad) == null, "дорога по скале в файле карты — отказ")
+	bad = data.duplicate(true)
+	bad["entry"] = [Terrain.ROCK, 0]
+	_check(MapFile.build(t_img, h_img, bad) == null, "вход на скале в файле карты — отказ")
+	bad = data.duplicate(true)
+	bad["buildings"].append({"type": "дворец", "x": 0, "y": 2, "old": false})
+	_check(MapFile.build(t_img, h_img, bad) == null, "неизвестная постройка в файле карты — отказ")
+	bad = data.duplicate(true)
+	bad.erase("roads")
+	_check(MapFile.build(t_img, h_img, bad) == null, "файл объектов без списка дорог — отказ")
+	_check(MapFile.is_valid_name("giva") and MapFile.is_valid_name("map_2-b"), "имя карты латиницей годится")
+	_check(not MapFile.is_valid_name("") and not MapFile.is_valid_name("моя карта") and not MapFile.is_valid_name("a/b") and not MapFile.is_valid_name(".."), "пустое имя, пробелы, кириллица и косая черта не годятся")
+
+
+## Рисунок 40×40 точек для карты 10×10 (4 точки на клетку): пашня, лес в углу,
+## скала посередине, вади и дорога сверху вниз, красная точка родника.
+func _draw_sample() -> Array:
+	var plan := Image.create(40, 40, false, Image.FORMAT_RGB8)
+	plan.fill(MapFile.color_of(Terrain.FERTILE))
+	plan.fill_rect(Rect2i(0, 0, 12, 12), MapFile.color_of(Terrain.FOREST))
+	plan.fill_rect(Rect2i(12, 16, 12, 12), MapFile.color_of(Terrain.ROCK))
+	plan.fill_rect(Rect2i(30, 0, 2, 40), MapFile.color_of(Terrain.WADI))
+	plan.fill_rect(Rect2i(18, 0, 1, 40), Color8(0, 0, 0))
+	plan.fill_rect(Rect2i(34, 34, 3, 3), MapFile.color_of(Terrain.SPRING))
+	var heights := Image.create(40, 40, false, Image.FORMAT_RGB8)
+	heights.fill(MapFile.gray_of(1))
+	heights.fill_rect(Rect2i(12, 16, 12, 12), MapFile.gray_of(3))
+	heights.fill_rect(Rect2i(30, 0, 2, 40), MapFile.gray_of(0))
+	return [plan, heights]
+
+
+func _test_map_draw() -> void:
+	_check(MapDraw.classify(0x58, 0xB0, 0x30) == Terrain.FERTILE, "точка цвета пашни — пашня")
+	_check(MapDraw.classify(10, 12, 8) == MapDraw.ROAD, "чёрная точка — дорога")
+	_check(MapDraw.classify(225, 30, 30) == Terrain.SPRING, "красная точка — родник")
+	_check(MapDraw.classify(0x1E, 0x5A, 0x1E) == Terrain.FOREST, "тёмно-зелёная точка — лес, а не дорога")
+
+	var pics := _draw_sample()
+	var w: RefCounted = MapDraw.convert(pics[0], pics[1], 10)
+	_check(w != null and w.width == 10 and w.height == 10, "рисунок переводится в карту заданного размера")
+	if w == null:
+		return
+	_check(w.terrain_at(Vector2i(9, 2)) == Terrain.FERTILE, "заливка пашни стала пашней")
+	_check(w.terrain_at(Vector2i(1, 1)) == Terrain.FOREST and w.terrain_at(Vector2i(2, 2)) == Terrain.FOREST and w.terrain_at(Vector2i(3, 3)) == Terrain.FERTILE, "пятно леса стало лесом в своих границах")
+	_check(w.terrain_at(Vector2i(3, 5)) == Terrain.ROCK and w.terrain_at(Vector2i(5, 5)) == Terrain.ROCK, "пятно скалы стало скалой")
+	var wadi_ok := true
+	for y in 10:
+		if w.terrain_at(Vector2i(7, y)) != Terrain.WADI or w.level_at(Vector2i(7, y)) != 0:
+			wadi_ok = false
+	_check(wadi_ok, "тонкая линия вади не потерялась и лежит на уровне 0")
+	_check(w.level_at(Vector2i(0, 0)) == 1 and w.level_at(Vector2i(4, 5)) == 3 and w.level_at(Vector2i(3, 4)) == 3, "оттенки серого стали уровнями высоты")
+	var road_ok := true
+	for y in 10:
+		if not w.has_road(Vector2i(4, y)):
+			road_ok = false
+	_check(road_ok and w.road_count() == 10, "чёрная линия стала дорогой сверху донизу, и только она")
+	_check(w.terrain_at(Vector2i(4, 5)) == Terrain.PLAIN, "под дорогой через скалу — земля, по которой можно идти")
+	var springs := 0
+	for t in w.terrain:
+		if t == Terrain.SPRING:
+			springs += 1
+	_check(springs == 1 and w.terrain_at(Vector2i(8, 8)) == Terrain.SPRING, "красное пятно дало ровно один родник в своей клетке")
+	_check(w.entry == Vector2i(4, 9) and w.exit_point == Vector2i(4, 0), "вход — на южном конце дороги, выход — на северном")
+	_check(MapFile.build(MapFile.terrain_image(w), MapFile.height_image(w), MapFile.objects(w)) != null, "карта из рисунка записывается и читается как файл карты")
+
+	var flipped: RefCounted = MapDraw.convert(pics[0], pics[1], 10, {"flip_plan": true})
+	_check(flipped.terrain_at(Vector2i(8, 1)) == Terrain.FOREST and flipped.terrain_at(Vector2i(1, 1)) == Terrain.FERTILE, "отражённый план: лес в другом углу")
+	_check(flipped.has_road(Vector2i(5, 3)) and not flipped.has_road(Vector2i(4, 3)), "отражённый план: дорога в отражённом столбце")
+	_check(flipped.level_at(Vector2i(7, 0)) == 0 and flipped.level_at(Vector2i(2, 0)) == 1, "отражён только план, высоты на месте")
+	var both: RefCounted = MapDraw.convert(pics[0], pics[1], 10, {"flip_plan": true, "flip_height": true})
+	_check(both.level_at(Vector2i(2, 0)) == 0 and both.terrain_at(Vector2i(2, 0)) == Terrain.WADI, "отражены план и высоты: вади и дно на одном месте")
+	_check(MapDraw.convert(pics[0], pics[1], 80) == null, "рисунок мельче карты — отказ")
+	_check(MapDraw.convert(pics[0], null, 10) == null, "нет карты высот — отказ")
+
+	# «Соринки».
+	var s := _flat_world(5)
+	s.terrain[s.index_of(Vector2i(2, 2))] = Terrain.FOREST
+	s.terrain[s.index_of(Vector2i(0, 0))] = Terrain.ROCK
+	s.terrain[s.index_of(Vector2i(1, 0))] = Terrain.ROCK
+	_check(MapDraw.despeckle(s) == 1, "убрана одна одиночная клетка")
+	_check(s.terrain_at(Vector2i(2, 2)) == Terrain.PLAIN, "одиночная клетка леса заменена соседней равниной")
+	_check(s.terrain_at(Vector2i(0, 0)) == Terrain.ROCK and s.terrain_at(Vector2i(1, 0)) == Terrain.ROCK, "две клетки скалы рядом — не соринка")
+
+	# Дорога, идущая по диагонали, становится непрерывной.
+	var road := PackedByteArray([1, 0, 0, 0, 1, 0, 0, 0, 1])
+	var black := PackedInt32Array([9, 5, 0, 1, 9, 0, 0, 7, 9])
+	_check(MapDraw.connect_roads(road, black, 3) == 2, "между клетками, касающимися углом, добавлены две клетки")
+	_check(road[1] == 1 and road[3] == 0, "добавлена та клетка, где на рисунке больше чёрного")
+	_check(road[7] == 1 and road[5] == 0, "и вторая — тоже по чёрному")
+	var straight := PackedByteArray([1, 1, 0, 0, 1, 0, 0, 0, 0])
+	_check(MapDraw.connect_roads(straight, black, 3) == 0, "непрерывную дорогу не трогают")
+
+
+## Карта 80×80, годная для игры: пашня, вход слева, выход справа, родник, скала, лес.
+func _check_world() -> RefCounted:
+	var w := World.new()
+	w.setup(80, 80)
+	w.terrain.fill(Terrain.FERTILE)
+	w.set_entry(Vector2i(0, 40))
+	w.set_exit(Vector2i(79, 40))
+	w.terrain[w.index_of(Vector2i(40, 40))] = Terrain.SPRING
+	w.terrain[w.index_of(Vector2i(10, 10))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(20, 10))] = Terrain.FOREST
+	return w
+
+
+func _has_problem(problems: Array, key: String) -> bool:
+	for p in problems:
+		if p[0] == key:
+			return true
+	return false
+
+
+func _test_map_check() -> void:
+	var w := _check_world()
+	_check(MapCheck.check(w).is_empty(), "годная карта: замечаний нет")
+	var s := MapCheck.stats(w)
+	_check(s["springs"] == 1 and s["exit"] and s["rock"] and s["forest"], "от входа доступны родник, выход, скала и лес")
+	_check(s["fertile"] == 80 * 80 - 3 and s["buildable"] == 80 * 80 - 3, "посчитаны доступные клетки пашни и застройки")
+
+	var small := _flat_world(10)
+	small.set_entry(Vector2i(0, 0))
+	_check(_has_problem(MapCheck.check(small), MapCheck.SIZE), "карта 10×10 — замечание о размере")
+	var big := World.new()
+	big.setup(150, 150)
+	big.set_entry(Vector2i(0, 0))
+	_check(_has_problem(MapCheck.check(big), MapCheck.SIZE), "карта 150×150 — замечание о размере")
+	var edge := World.new()
+	edge.setup(140, 140)
+	edge.set_entry(Vector2i(0, 0))
+	_check(not _has_problem(MapCheck.check(edge), MapCheck.SIZE), "карта 140×140 — размер годится")
+
+	w = _check_world()
+	w.entry = World.NO_CELL
+	_check(MapCheck.check(w) == [[MapCheck.NO_ENTRY]], "нет входа — одно замечание: отметьте вход")
+	w = _check_world()
+	w.exit_point = World.NO_CELL
+	_check(_has_problem(MapCheck.check(w), MapCheck.NO_EXIT), "нет выхода — замечание")
+
+	# Стена скал отрезает выход.
+	w = _check_world()
+	for y in 80:
+		w.terrain[w.index_of(Vector2i(60, y))] = Terrain.ROCK
+	_check(MapCheck.check(w).size() == 1 and _has_problem(MapCheck.check(w), MapCheck.EXIT_CUT), "выход за стеной скал — до него не дойти")
+	w.terrain[w.index_of(Vector2i(60, 5))] = Terrain.WADI
+	_check(MapCheck.check(w).is_empty(), "брод через вади в стене — выход доступен")
+
+	# Обрыв в два уровня отрезает, склон в один уровень — нет.
+	w = _check_world()
+	for y in 80:
+		for x in range(60, 80):
+			w.levels[w.index_of(Vector2i(x, y))] = 2
+	_check(_has_problem(MapCheck.check(w), MapCheck.EXIT_CUT), "выход над обрывом в два уровня — не дойти")
+	for y in 80:
+		w.levels[w.index_of(Vector2i(59, y))] = 1
+	_check(not _has_problem(MapCheck.check(w), MapCheck.EXIT_CUT), "ступень в один уровень — дойти можно")
+	var seen := MapCheck.reach(w, Vector2i(0, 40))
+	_check(seen[w.index_of(Vector2i(79, 0))] == 1 and seen[w.index_of(Vector2i(40, 40))] == 0, "идти можно по земле, но не по роднику")
+
+	# Вода.
+	w = _check_world()
+	w.terrain[w.index_of(Vector2i(40, 40))] = Terrain.FERTILE
+	_check(MapCheck.check(w).is_empty(), "родника нет, но есть низина под колодец — вода есть")
+	w.levels.fill(1)
+	_check(_has_problem(MapCheck.check(w), MapCheck.NO_WATER), "ни родника, ни низины под колодец — воды нет")
+	w.terrain[w.index_of(Vector2i(70, 40))] = Terrain.SPRING
+	_check(not _has_problem(MapCheck.check(w), MapCheck.NO_WATER), "родник на высоте — вода есть")
+	for y in 80:
+		w.terrain[w.index_of(Vector2i(60, y))] = Terrain.ROCK
+	_check(_has_problem(MapCheck.check(w), MapCheck.WATER_CUT), "родник за стеной скал — вода есть, но до неё не дойти")
+
+	# Пашня, место, скала, лес.
+	w = _check_world()
+	for i in w.terrain.size():
+		if w.terrain[i] == Terrain.FERTILE and i % 80 >= 3:
+			w.terrain[i] = Terrain.PLAIN
+	var poor := MapCheck.check(w)
+	_check(poor.size() == 1 and poor[0] == [MapCheck.FERTILE, 240, Balance.MAP_MIN_FERTILE], "мало пашни — замечание с числами")
+	w = _check_world()
+	for i in w.terrain.size():
+		if i / 80 >= 20 and w.terrain[i] == Terrain.FERTILE and i / 80 != 40:
+			w.terrain[i] = Terrain.SCRUB
+	_check(_has_problem(MapCheck.check(w), MapCheck.BUILDABLE), "мало места под застройку — замечание")
+	w = _check_world()
+	w.terrain[w.index_of(Vector2i(10, 10))] = Terrain.FERTILE
+	_check(MapCheck.check(w) == [[MapCheck.NO_ROCK]], "нет скалы — каменоломню поставить негде")
+	w = _check_world()
+	w.terrain[w.index_of(Vector2i(20, 10))] = Terrain.FERTILE
+	_check(MapCheck.check(w) == [[MapCheck.NO_FOREST]], "нет леса — лесоруба поставить негде")
+	_check(Balance.MAP_MIN_SIZE == 80 and Balance.MAP_MAX_SIZE == 140, "размеры карты — как в ТЗ C1")
+
+
+func _test_map_edit() -> void:
+	var w := _flat_world(12)
+	_check(MapEdit.brush_cells(w, Vector2i(5, 5), 1) == [Vector2i(5, 5)], "кисть 1×1 — одна клетка")
+	_check(MapEdit.brush_cells(w, Vector2i(5, 5), 3).size() == 9 and MapEdit.brush_cells(w, Vector2i(5, 5), 5).size() == 25, "кисти 3×3 и 5×5")
+	_check(MapEdit.brush_cells(w, Vector2i(0, 0), 3).size() == 4, "у края карты кисть обрезается")
+	_check(MapEdit.paint(w, Vector2i(5, 5), Terrain.FERTILE, 3) == 9 and w.terrain_at(Vector2i(4, 6)) == Terrain.FERTILE, "кисть красит квадрат клеток")
+	_check(MapEdit.paint(w, Vector2i(5, 5), Terrain.FERTILE, 3) == 0, "повторный мазок ничего не меняет")
+	_check(MapEdit.paint(w, Vector2i(5, 5), 99, 3) == 0, "несуществующий тип клетки — ничего не меняется")
+	w.place_road(Vector2i(5, 5))
+	w.place_building("well", Vector2i(4, 4))
+	w.place_house(Vector2i(6, 6))
+	w.set_entry(Vector2i(4, 6))
+	_check(MapEdit.paint(w, Vector2i(5, 5), Terrain.ROCK, 3) == 5, "скала не ложится под дорогу, постройку, участок и вход")
+	_check(w.terrain_at(Vector2i(5, 5)) == Terrain.FERTILE and w.terrain_at(Vector2i(4, 4)) == Terrain.FERTILE and w.terrain_at(Vector2i(6, 6)) == Terrain.FERTILE and w.terrain_at(Vector2i(4, 6)) == Terrain.FERTILE, "под ними осталась прежняя земля")
+	_check(MapEdit.paint(w, Vector2i(5, 5), Terrain.WADI, 1) == 1, "вади под дорогой — можно (брод)")
+	_check(MapEdit.paint(w, Vector2i(9, 9), Terrain.SPRING, 5) == 1 and w.terrain_at(Vector2i(9, 9)) == Terrain.SPRING and w.terrain_at(Vector2i(8, 9)) == Terrain.PLAIN, "родник ставится в одну клетку при любой кисти")
+
+	_check(MapEdit.set_level(w, Vector2i(9, 3), 3, 3) == 9 and w.level_at(Vector2i(10, 4)) == 3, "кисть высоты поднимает квадрат клеток")
+	_check(MapEdit.set_level(w, Vector2i(9, 3), 5, 3) == 0 and MapEdit.set_level(w, Vector2i(9, 3), -1, 3) == 0, "высота вне 0–4 — ничего не меняется")
+	_check(MapEdit.set_level(w, Vector2i(4, 4), 2, 1) == 0 and w.level_at(Vector2i(4, 4)) == 0, "под постройкой высота не меняется")
+
+	_check(MapEdit.apply(w, "entry", Vector2i(9, 9), 1) == World.REFUSE_TERRAIN, "вход на родник — отказ")
+	_check(MapEdit.apply(w, "exit", Vector2i(11, 0), 1) == "" and w.exit_point == Vector2i(11, 0), "инструмент «выход» ставит выход")
+	_check(MapEdit.apply(w, "road", Vector2i(0, 11), 1) == "" and w.has_road(Vector2i(0, 11)) and w.treasury == Balance.START_TREASURY, "дорога в редакторе ставится даром")
+	_check(MapEdit.apply(w, "old_vineyard", Vector2i(0, 0), 1) == "", "инструмент ставит старый виноградник")
+	var vine: int = w.building_at(Vector2i(0, 0))
+	_check(vine != 0 and w.years_to_bear(vine) == 0, "он плодоносит сразу")
+	_check(MapEdit.apply(w, "old_well", Vector2i(8, 0), 1) == "" and w.building_at(Vector2i(8, 0)) == 0, "чужую постройку как старую редактор не ставит")
+	_check(MapEdit.apply(w, "t_%d" % Terrain.SAND, Vector2i(11, 11), 1) == "" and w.terrain_at(Vector2i(11, 11)) == Terrain.SAND, "инструмент типа клетки красит")
+	_check(MapEdit.apply(w, "h_2", Vector2i(11, 11), 1) == "" and w.level_at(Vector2i(11, 11)) == 2, "инструмент высоты ставит уровень")
+	_check(MapEdit.apply(w, "h_2", Vector2i(12, 11), 1) == World.REFUSE_OUT, "мазок за краем карты — отказ")
+
+	_check(MapEdit.erase(w, Vector2i(5, 5), 3) == 4, "«стереть» убирает дорогу, постройку, участок и вход под кистью")
+	_check(not w.has_road(Vector2i(5, 5)) and w.building_at(Vector2i(4, 4)) == 0 and not w.has_house(Vector2i(6, 6)) and w.entry == World.NO_CELL, "их больше нет")
+	_check(w.exit_point == Vector2i(11, 0), "выход вне кисти остался")
+
+	var blank := MapEdit.blank(140, "novaya")
+	_check(blank.width == 140 and blank.height == 140 and blank.map_name == "novaya" and blank.road_count() == 0, "пустая карта 140×140")
+
+
+func _test_giva_map() -> void:
+	var giva: RefCounted = MapFile.load_map("res://missions/giva")
+	_check(giva != null, "карта Гивы читается из папки missions/giva")
+	if giva == null:
+		return
+	_check(giva.width == 140 and giva.height == 140 and giva.map_name == "giva", "Гива: 140×140 клеток")
+	var problems := MapCheck.check(giva)
+	_check(problems.is_empty(), "Гива проходит проверку карты: %s" % [problems])
+	_check(giva.entry != World.NO_CELL and giva.exit_point != World.NO_CELL and giva.road_count() > 100, "Гива: есть вход, выход и древняя дорога")
+	var dist := Roads.distances(giva, PackedInt32Array([giva.index_of(giva.entry)]))
+	_check(giva.has_road(giva.entry) and dist[giva.index_of(giva.exit_point)] > 0, "Гива: по древней дороге можно пройти от входа до выхода")
+	# На большой карте идёт обычная игра: у дороги в низине ставим колодец и участки.
+	var placed := false
+	for i in giva.roads.size():
+		var c: Vector2i = giva.cell_of(i)
+		if placed or giva.roads[i] == 0:
+			continue
+		if giva.check_building("well", c + Vector2i(1, 0)) == "" and giva.check_house(c + Vector2i(-1, 0)) == "" and giva.check_house(c + Vector2i(-2, 0)) == "":
+			giva.place_building("well", c + Vector2i(1, 0))
+			giva.place_house(c + Vector2i(-1, 0))
+			giva.place_house(c + Vector2i(-2, 0))
+			placed = true
+	_check(placed, "Гива: у древней дороги есть низина, где ставятся колодец и жильё")
+	for i in 3:
+		Month.advance(giva)
+	_check(giva.population() > 0, "Гива: у дороги с колодцем селятся переселенцы")

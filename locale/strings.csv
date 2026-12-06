@@ -258,3 +258,47 @@ TRADE_BOUGHT,куплено — %s
 "TRADE_SELLS","%s продаст до %d по %d шек."
 CARAVAN_TYRE_SHORT,Тир
 CARAVAN_EGYPT_SHORT,Египет
+MAPCHECK_SIZE,"Размер карты %d×%d, а должен быть от %d до %d клеток по стороне"
+MAPCHECK_NO_ENTRY,"Не отмечена точка входа переселенцев"
+MAPCHECK_NO_EXIT,"Не отмечена точка выхода переселенцев"
+MAPCHECK_EXIT_CUT,"От входа нельзя дойти до выхода: мешают обрывы, скалы или вода"
+MAPCHECK_NO_WATER,"На карте нет воды: ни родника, ни низины под колодец"
+MAPCHECK_WATER_CUT,"Вода на карте есть, но от входа до неё не дойти"
+MAPCHECK_FERTILE,"Мало пашни, до которой можно дойти от входа: %d клеток, нужно не меньше %d"
+MAPCHECK_BUILDABLE,"Мало места под застройку, до которого можно дойти от входа: %d клеток, нужно не меньше %d"
+MAPCHECK_NO_ROCK,"От входа не дойти до скалы: каменоломню поставить негде"
+MAPCHECK_NO_FOREST,"От входа не дойти до леса: лесоруба поставить негде"
+MAPCHECK_OK,"Замечаний нет: на карте можно играть"
+MAPCHECK_STATS,"От входа доступно: под застройку %d клеток, пашни %d клеток, родников %d, клеток под колодец %d"
+BTN_MAPS,Карты
+BTN_EDITOR,Редактор карт
+INFO_MAP,Карта: %s
+INFO_MAP_TEST,Карта: пробная
+INFO_ENTRY,вход переселенцев
+INFO_EXIT,выход переселенцев
+MARK_ENTRY,ВХОД
+MARK_EXIT,ВЫХОД
+MSG_NO_MAPS,"В папке missions пока нет ни одной карты"
+MSG_MAP_BAD,"Карту «%s» не удалось открыть: файлы испорчены"
+MSG_MAP_OPENED,"Открыта карта «%s», %d×%d клеток"
+MSG_EDITOR_ON,"Редактор карт включён, время остановлено. Выберите кисть справа и водите по карте с зажатой левой кнопкой."
+MSG_EDITOR_OFF,Редактор карт выключен
+MSG_MAP_NAME_BAD,"Имя карты — латинские буквы, цифры, «_» и «-», без пробелов"
+MSG_MAP_SAVED,"Карта сохранена в папку missions/%s"
+MSG_MAP_SAVE_FAILED,Не удалось сохранить карту
+MSG_MAP_BLANK,"Создана пустая карта %d×%d"
+EDITOR_TITLE,Редактор карт
+EDITOR_TERRAIN,Кисть: тип клетки
+EDITOR_HEIGHT,Кисть: высота (уровень 0–4)
+EDITOR_OBJECTS,Отметки и объекты
+EDITOR_BRUSH,Размер кисти
+EDITOR_NAME,"Имя карты (латиницей, это имя папки)"
+EDITOR_ENTRY,Вход
+EDITOR_EXIT,Выход
+EDITOR_ROAD,Дорога
+EDITOR_OLD_OLIVE_GROVE,Старая роща
+EDITOR_OLD_VINEYARD,Старый виноградник
+EDITOR_ERASE,Стереть
+EDITOR_SAVE,Сохранить карту
+EDITOR_CHECK,Проверить карту
+EDITOR_BLANK,Пустая карта

@@ -38,6 +38,15 @@ func _draw() -> void:
 	for s in range(w + h - 1):
 		for x in range(maxi(0, s - (h - 1)), mini(w - 1, s) + 1):
 			_draw_cell(Vector2i(x, s - x))
+	# Вход и выход переселенцев: флажки с подписью.
+	for pair in [[world.entry, "MARK_ENTRY", Color(0.35, 0.90, 0.40)], [world.exit_point, "MARK_EXIT", Color(0.95, 0.45, 0.30)]]:
+		var gate: Vector2i = pair[0]
+		if not world.in_bounds(gate):
+			continue
+		var foot := Iso.cell_center(gate, world.level_at(gate))
+		draw_line(foot, foot + Vector2(0, -40), Color(0.15, 0.12, 0.10), 3.0)
+		draw_colored_polygon(PackedVector2Array([foot + Vector2(0, -40), foot + Vector2(22, -33), foot + Vector2(0, -26)]), pair[2])
+		_labels.append([foot + Vector2(0, -46), tr(pair[1])])
 	# Подписи построек — поверх всего, чтобы их не закрывали ближние клетки.
 	var font := ThemeDB.fallback_font
 	for entry in _labels:

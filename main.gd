@@ -17,12 +17,19 @@ const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
 const Clock = preload("res://sim/clock.gd")
 const Month = preload("res://sim/month.gd")
+const MapFile = preload("res://sim/map_file.gd")
+const MapEdit = preload("res://sim/map_edit.gd")
+const MapCheck = preload("res://sim/map_check.gd")
 
+## Карта, с которой открывается игра; если её нет — пробная из генератора.
+const FIRST_MAP := "giva"
+## Приставка инструментов редактора карт.
+const EDIT := "ed:"
 const MAP_SIZE := 80
 const FIRST_SEED := 1020
 const SAVE_PATH := "user://saves/slot1.json"
 const PAN_SPEED := 900.0
-const ZOOM_MIN := 0.4
+const ZOOM_MIN := 0.15
 const ZOOM_MAX := 2.5
 const ZOOM_STEP := 1.15
 
@@ -40,6 +47,9 @@ var _painting := false
 var _panning := false
 var _hover := Iso.NO_CELL
 var _mouse := Vector2.ZERO
+## Включён ли редактор карт и какой стороной кисть.
+var _editor := false
+var _brush := 1
 
 
 func _ready() -> void:
@@ -59,8 +69,10 @@ func _ready() -> void:
 	hud.tool_selected.connect(_on_tool_selected)
 	hud.action_requested.connect(_on_action)
 	_mouse = get_viewport().get_mouse_position()
-	_use_world(_new_world(FIRST_SEED))
+	var first := MapFile.load_map(MapFile.ROOT.path_join(FIRST_MAP))
+	_use_world(first if first != null else _new_world(FIRST_SEED))
 	hud.set_speed(clock.speed)
+	hud.set_brush(_brush)
 	_run_debug_args()
 
 
@@ -80,6 +92,8 @@ func _use_world(w: RefCounted) -> void:
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	camera.position = Iso.cell_center(mid, world.level_at(mid))
 	_hover = Iso.NO_CELL
+	if _editor:
+		hud.set_editor(true, world.map_name)
 	_update_counts()
 
 
@@ -99,7 +113,7 @@ func _process(delta: float) -> void:
 		move.y -= 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		move.y += 1
-	if move != Vector2.ZERO:
+	if move != Vector2.ZERO and not hud.is_typing():
 		_move_camera(move.normalized() * PAN_SPEED * delta / camera.zoom.x)
 
 	var cell := Iso.pick(world, get_canvas_transform().affine_inverse() * _mouse)
@@ -120,6 +134,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
+				get_viewport().gui_release_focus()
 				_painting = event.pressed and _tool != ""
 				if _painting:
 					_apply_tool(_hover, true)
@@ -163,13 +178,44 @@ func _zoom(factor: float) -> void:
 
 
 func _apply_tool(cell: Vector2i, report: bool) -> void:
-	var refusal: String = world.buy(_tool, cell)
+	var refusal: String
+	if _tool.begins_with(EDIT):
+		if cell == Iso.NO_CELL:
+			return
+		refusal = MapEdit.apply(world, _tool.trim_prefix(EDIT), cell, _brush)
+	else:
+		refusal = world.buy(_tool, cell)
 	if refusal != "" and report:
 		hud.show_message(tr(refusal))
 
 
 func _check_tool(cell: Vector2i) -> String:
-	return "" if _tool == "" else world.check_buy(_tool, cell)
+	if _tool == "":
+		return ""
+	if not _tool.begins_with(EDIT):
+		return world.check_buy(_tool, cell)
+	var tool := _tool.trim_prefix(EDIT)
+	if tool == "entry" or tool == "exit":
+		return world.check_gate(cell)
+	if tool == "road":
+		return world.check_road(cell)
+	if tool.begins_with("old_"):
+		return world.check_building(tool.trim_prefix("old_"), cell)
+	return ""
+
+
+## Сторона квадрата под указателем: постройка, кисть редактора или одна клетка.
+func _tool_size() -> int:
+	if Balance.BUILDINGS.has(_tool):
+		return Balance.BUILDINGS[_tool]["size"]
+	var tool := _tool.trim_prefix(EDIT)
+	if not _tool.begins_with(EDIT):
+		return 1
+	if tool.begins_with("old_"):
+		return Balance.BUILDINGS[tool.trim_prefix("old_")]["size"]
+	if tool.begins_with("h_") or tool == "erase" or (tool.begins_with("t_") and tool != "t_%d" % Terrain.SPRING):
+		return _brush
+	return 1
 
 
 func _update_cursor() -> void:
@@ -182,8 +228,10 @@ func _update_cursor() -> void:
 	if _tool != "":
 		color = CursorView.ALLOWED if _check_tool(_hover) == "" else CursorView.REFUSED
 	var lv: int = world.level_at(_hover)
-	var size: int = Balance.BUILDINGS[_tool]["size"] if Balance.BUILDINGS.has(_tool) else 1
-	cursor.show_cell(_hover, lv, color, size)
+	var size := _tool_size()
+	# Кисть редактора — квадрат вокруг клетки под указателем.
+	var brush_shift := Vector2i(size / 2, size / 2) if _tool.begins_with(EDIT) and not _tool.begins_with(EDIT + "old_") else Vector2i.ZERO
+	cursor.show_cell(_hover - brush_shift, lv, color, size)
 	var info := " · ".join(_cell_info(_hover))
 	if World.cost_of(_tool) > 0:
 		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), World.cost_of(_tool)] + " · " + info
@@ -197,6 +245,10 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		"%s %d" % [tr("INFO_LEVEL"), world.level_at(c)],
 	])
 	var id: int = world.building_at(c)
+	if c == world.entry:
+		parts.append(tr("INFO_ENTRY"))
+	if c == world.exit_point:
+		parts.append(tr("INFO_EXIT"))
 	if world.terrain_at(c) == Terrain.SPRING:
 		parts.append(tr("INFO_SERVES") % Balance.SPRING_JUGS)
 	elif world.has_road(c):
@@ -311,10 +363,11 @@ func _update_counts() -> void:
 	var month_name := tr("MONTH_NUMBER") % m
 	if Calendar.name_key(m) != "":
 		month_name = "%s (%s)" % [tr(Calendar.name_key(m)), month_name]
-	hud.set_calendar("%s, %s · %s · %s" % [
+	hud.set_calendar("%s, %s · %s · %s · %s" % [
 		month_name, tr("INFO_YEAR") % world.year,
 		tr("SEASON_RAINY") if Calendar.is_rainy(m) else tr("SEASON_DRY"),
 		tr(Calendar.farm_key(m)),
+		tr("INFO_MAP_TEST") if world.map_name == "" else tr("INFO_MAP") % world.map_name,
 	])
 	var people: int = world.population()
 	hud.set_population(tr("INFO_POPULATION") % [
@@ -384,9 +437,38 @@ func _on_action(action: String) -> void:
 			map_view.show_grid = not map_view.show_grid
 		"trade":
 			hud.toggle_trade()
-		_:
-			if action.begins_with("trade_"):
-				world.cycle_trade(action.trim_prefix("trade_"))
+		"maps":
+			var names := MapFile.list_maps()
+			if names.is_empty():
+				hud.show_message(tr("MSG_NO_MAPS"))
+				return
+			var next: String = names[(names.find(world.map_name) + 1) % names.size()]
+			_open_map(next)
+		"editor":
+			_editor = not _editor
+			hud.set_editor(_editor, world.map_name)
+			if _editor:
+				_on_action("speed0")
+				hud.show_message(tr("MSG_EDITOR_ON"), 12.0)
+			else:
+				if _tool.begins_with(EDIT):
+					hud.select_tool("")
+				hud.show_message(tr("MSG_EDITOR_OFF"))
+		"map_save":
+			var map_name: String = hud.editor_name()
+			if not MapFile.is_valid_name(map_name):
+				hud.set_editor_report(tr("MSG_MAP_NAME_BAD"))
+				return
+			world.map_name = map_name
+			var saved := MapFile.save(world, MapFile.ROOT.path_join(map_name))
+			hud.set_editor_report(tr("MSG_MAP_SAVED") % map_name if saved else tr("MSG_MAP_SAVE_FAILED"))
+			_update_counts()
+		"map_check":
+			hud.set_editor_report(_map_check_text())
+		"map_blank":
+			var blank_name: String = hud.editor_name()
+			_use_world(MapEdit.blank(Balance.MAP_MAX_SIZE, blank_name if MapFile.is_valid_name(blank_name) else "new_map"))
+			hud.set_editor_report(tr("MSG_MAP_BLANK") % [world.width, world.height])
 		"layer_water", "layer_bread", "layer_services", "layer_troubles":
 			var layer := action.trim_prefix("layer_")
 			overlay.set_layer("" if overlay.layer == layer else layer)
@@ -398,6 +480,37 @@ func _on_action(action: String) -> void:
 		"speed0", "speed1", "speed2", "speed3":
 			clock.set_speed(int(action.trim_prefix("speed")))
 			hud.set_speed(clock.speed)
+		_:
+			if action.begins_with("trade_"):
+				world.cycle_trade(action.trim_prefix("trade_"))
+			elif action.begins_with("brush_"):
+				_brush = int(action.trim_prefix("brush_"))
+				hud.set_brush(_brush)
+
+
+## Открывает карту из папки missions/<имя>.
+func _open_map(map_name: String) -> void:
+	var loaded := MapFile.load_map(MapFile.ROOT.path_join(map_name))
+	if loaded == null:
+		hud.show_message(tr("MSG_MAP_BAD") % map_name)
+		return
+	_use_world(loaded)
+	hud.show_message(tr("MSG_MAP_OPENED") % [map_name, world.width, world.height])
+
+
+## Итог проверки карты: замечания по одному в строке и что доступно от входа.
+func _map_check_text() -> String:
+	var lines := PackedStringArray()
+	var problems := MapCheck.check(world)
+	for p in problems:
+		var text := tr(p[0])
+		lines.append("• " + (text % p.slice(1) if p.size() > 1 else text))
+	if problems.is_empty():
+		lines.append(tr("MAPCHECK_OK"))
+	if world.entry != World.NO_CELL:
+		var s := MapCheck.stats(world)
+		lines.append(tr("MAPCHECK_STATS") % [s["buildable"], s["fertile"], s["springs"], s["wells"]])
+	return "\n".join(lines)
 
 
 # --- Отладка: запуск с параметрами после "--" ---
@@ -408,6 +521,10 @@ func _on_action(action: String) -> void:
 # --months=<N>   сразу прожить N месяцев
 # --trade        открыть окно «Торговля»
 # --info=<x,y>   напечатать строку сведений о клетке (то, что видно при наведении)
+# --map=<имя>    открыть карту из missions/<имя>; --map=test — пробная из генератора
+# --editor       включить редактор карт; --tool=<инструмент>, --brush=<N> — выбрать кисть
+# --map-check    проверить карту и напечатать итог
+# --cam=<x,y>    навести камеру на клетку
 # --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
 
@@ -448,6 +565,25 @@ func _run_debug_args() -> void:
 			print("INFO %s: %s" % [arg.trim_prefix("--info="), " · ".join(_cell_info(Vector2i(int(xy[0]), int(xy[1]))))])
 		elif arg.begins_with("--layer="):
 			_on_action("layer_" + arg.trim_prefix("--layer="))
+		elif arg.begins_with("--map="):
+			if arg == "--map=test":
+				_use_world(_new_world(FIRST_SEED))
+			else:
+				_open_map(arg.trim_prefix("--map="))
+		elif arg == "--editor":
+			_on_action("editor")
+		elif arg == "--map-check":
+			_on_action("map_check")
+			print("MAP-CHECK %s:\n%s" % [world.map_name, _map_check_text()])
+		elif arg.begins_with("--tool="):
+			hud.select_tool(arg.trim_prefix("--tool="))
+		elif arg.begins_with("--brush="):
+			_on_action("brush_" + arg.trim_prefix("--brush="))
+		elif arg.begins_with("--cam="):
+			var at := arg.trim_prefix("--cam=").split(",")
+			var cam_cell := Vector2i(int(at[0]), int(at[1]))
+			if world.in_bounds(cam_cell):
+				camera.position = Iso.cell_center(cam_cell, world.level_at(cam_cell))
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
 		elif arg.begins_with("--shot="):
@@ -605,6 +741,9 @@ func _build_town() -> void:
 
 
 func _build_demo() -> void:
+	# Пробная улица строится на пробной карте из генератора.
+	if world.map_name != "":
+		_use_world(_new_world(FIRST_SEED))
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	for d in range(-14, 15):
 		world.place_road(mid + Vector2i(d, 0))

@@ -7,10 +7,12 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
+## Точка входа или выхода не задана.
+const NO_CELL := Vector2i(-1, -1)
 
 const REFUSE_OUT := "REFUSE_OUT"
 const REFUSE_TERRAIN := "REFUSE_TERRAIN"
@@ -80,6 +82,11 @@ var trade := {}
 ## Последний приход каравана (заполняет sim/month.gd, в сохранение не идёт):
 ## name, sold и bought (товар -> сколько), income, spend, duty.
 var caravan_log := {}
+## Название карты (папка в missions/); пусто — пробная карта из генератора.
+var map_name := ""
+## Клетки, где переселенцы входят на карту и уходят с неё (ТЗ E3); NO_CELL — не заданы.
+var entry := NO_CELL
+var exit_point := NO_CELL
 
 
 func setup(w: int, h: int) -> void:
@@ -106,6 +113,9 @@ func setup(w: int, h: int) -> void:
 	books_last = new_books()
 	trade = {}
 	caravan_log = {}
+	map_name = ""
+	entry = NO_CELL
+	exit_point = NO_CELL
 
 
 func in_bounds(c: Vector2i) -> bool:
@@ -232,6 +242,33 @@ func place_road(c: Vector2i) -> String:
 	var refusal := check_road(c)
 	if refusal == "":
 		roads[index_of(c)] = 1
+		changed.emit()
+	return refusal
+
+
+# --- Вход и выход переселенцев ---
+
+## Вход и выход ставятся на клетку, по которой можно пройти (годится под дорогу).
+func check_gate(c: Vector2i) -> String:
+	if not in_bounds(c):
+		return REFUSE_OUT
+	if not Terrain.can_road(terrain_at(c)):
+		return REFUSE_TERRAIN
+	return ""
+
+
+func set_entry(c: Vector2i) -> String:
+	var refusal := check_gate(c)
+	if refusal == "":
+		entry = c
+		changed.emit()
+	return refusal
+
+
+func set_exit(c: Vector2i) -> String:
+	var refusal := check_gate(c)
+	if refusal == "":
+		exit_point = c
 		changed.emit()
 	return refusal
 
@@ -612,6 +649,9 @@ func to_dict() -> Dictionary:
 		"books": books.duplicate(),
 		"books_last": books_last.duplicate(),
 		"trade": trade.duplicate(),
+		"map": map_name,
+		"entry": [entry.x, entry.y],
+		"exit": [exit_point.x, exit_point.y],
 	}
 
 
@@ -621,6 +661,7 @@ func to_dict() -> Dictionary:
 ## Сохранения этапа 2 (версия 3) читаются целиком: товаров в них ещё нет.
 ## Сохранения части 3а (версия 4) читаются целиком: казна в них — стартовая.
 ## Сохранения части 3б (версия 5) читаются целиком: торговля в них не настроена.
+## Сохранения части 3в (версия 6) читаются целиком: входа и выхода в них нет.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
@@ -747,6 +788,16 @@ static func from_dict(d: Dictionary) -> RefCounted:
 				if int(d[pair[0]][key]) < 0:
 					return null
 				pair[1][key] = int(d[pair[0]][key])
+	if version >= 7:
+		if not (d.get("map") is String):
+			return null
+		world.map_name = d["map"]
+		for pair in [["entry", "set_entry"], ["exit", "set_exit"]]:
+			var c = _read_cell(d.get(pair[0]))
+			if c == null:
+				return null
+			if c != NO_CELL and world.call(pair[1], c) != "":
+				return null
 	for id in world.buildings:
 		var b: Dictionary = world.buildings[id]
 		if version < 4:
@@ -768,7 +819,17 @@ static func _read_goods(value):
 	return goods
 
 
-static func _has_numbers(d: Dictionary, keys: Array) -> bool:
+## Клетка из сохранения или файла карты: [x, y]; [-1, -1] — не задана; null — мусор.
+static func _read_cell(value):
+	if not (value is Array) or value.size() != 2:
+		return null
+	if not (value[0] is float or value[0] is int) or not (value[1] is float or value[1] is int):
+		return null
+	return Vector2i(int(value[0]), int(value[1]))
+
+
+static func _has_numbers
+(d: Dictionary, keys: Array) -> bool:
 	for key in keys:
 		if not (d.get(key) is float or d.get(key) is int):
 			return false
