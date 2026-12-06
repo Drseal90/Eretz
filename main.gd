@@ -281,7 +281,7 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 			parts.append(tr(["INFO_WATER_NONE", "INFO_WATER_LOW", "INFO_WATER_FULL"][hs["water"]]))
 			parts.append(tr("INFO_BREAD") % hs["bread"])
 			if hs["tax"] > 0:
-				parts.append(tr("INFO_TAX_PAID") % hs["tax"])
+				parts.append(tr("INFO_TAX_PAID") % maxi(1, roundi(hs["tax"] * Balance.TAX_RATE * Calendar.MONTHS / 200.0)))
 			elif hs["tax"] < 0:
 				parts.append(tr("INFO_TAX_NONE"))
 			if world.cistern_capacity(hs["level"]) > 0:
@@ -300,8 +300,8 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		var need: int = Balance.BUILDINGS[type]["workers"]
 		if need > 0:
 			parts.append(tr("INFO_WORKERS") % [b["workers"], need])
-			if type in Balance.PAID_BUILDINGS:
-				parts.append(tr("INFO_WAGES") % (b["workers"] * Balance.WAGE))
+			if b["workers"] > 0:
+				parts.append(tr("INFO_WAGES") % roundi(b["workers"] * Balance.WAGES_PER_10_YEAR / 10.0))
 		if Balance.BUILDINGS[type].has("service"):
 			parts.append(tr("NEED_" + Balance.BUILDINGS[type]["service"].to_upper()))
 			parts.append(tr("INFO_WALKER") % Balance.SERVICE_REACH)
@@ -376,8 +376,8 @@ func _update_counts() -> void:
 	var rep: Dictionary = world.report
 	var now: Dictionary = world.books
 	var last: Dictionary = world.books_last
-	hud.set_treasury(tr("INFO_TREASURY") % [world.treasury, rep.get("tax", 0), rep.get("sold", 0), rep.get("wages", 0), rep.get("bought", 0), rep.get("built", 0), world.spent]
-		+ "\n" + tr("INFO_TREASURY_YEAR") % [now["tax"], now["sold"], now["wages"], now["bought"], now["build"], last["tax"], last["sold"], last["wages"], last["bought"], last["build"]], world.treasury < 0)
+	hud.set_treasury(tr("INFO_TREASURY") % [world.treasury, rep.get("tax", 0), rep.get("sold", 0), rep.get("wages", 0), rep.get("interest", 0), rep.get("bought", 0), rep.get("built", 0), world.spent]
+		+ "\n" + tr("INFO_TREASURY_YEAR") % [now["tax"], now["sold"], now["wages"], now["interest"], now["bought"], now["build"], last["tax"], last["sold"], last["wages"], last["interest"], last["bought"], last["build"]], world.treasury < 0)
 	var goods := []
 	for good in Balance.GOODS:
 		goods.append(world.goods_total(good))

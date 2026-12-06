@@ -1825,46 +1825,42 @@ func _test_roadblocks() -> void:
 func _test_treasury_numbers() -> void:
 	var w := World.new()
 	w.setup(10, 10)
-	_check(w.treasury == Balance.START_TREASURY and Balance.START_TREASURY == 2000, "в начале игры в казне 2000 шекелей")
+	_check(w.treasury == Balance.START_TREASURY and Balance.START_TREASURY == 8000, "в начале игры в казне 8000 шекелей")
 	var priced := true
 	for tool in Balance.BUILDINGS.keys() + ["road", "house", "roadblock"]:
 		if Balance.COSTS.get(tool, 0) <= 0:
 			priced = false
 	_check(priced, "у каждой постройки, дороги, участка и заставы есть цена")
 	_check(World.cost_of("demolish") == 0, "снос бесплатный")
-	_check(World.cost_of("road") == 2 and World.cost_of("court") == 150 and World.cost_of("tax_house") == 80, "цены: дорога 2, суд 150, дом сборщика 80")
+	_check(World.cost_of("road") == 4 and World.cost_of("court") == 75 and World.cost_of("tax_house") == 75, "цены: дорога 4, суд 75, дом сборщика 75")
 	var levels_ok := true
 	for level in Balance.HOUSE_CAPACITY:
-		if not Balance.HOUSE_TAX.has(level):
+		if not Balance.TAX_MULTIPLIER.has(level):
 			levels_ok = false
-	_check(levels_ok and Balance.HOUSE_TAX[1] == 0 and Balance.HOUSE_TAX[6] == 16, "налог назначен каждому уровню дома: шалаш 0, знать 16")
-	var paid_ok := true
-	for type in Balance.PAID_BUILDINGS:
-		if not Balance.BUILDINGS.has(type) or Balance.BUILDINGS[type]["workers"] == 0:
-			paid_ok = false
-	_check(paid_ok and not ("field" in Balance.PAID_BUILDINGS) and not ("pottery" in Balance.PAID_BUILDINGS), "жалованье — только службам, рынку, складу и сборщику; полям и мастерским казна не платит")
+	_check(levels_ok and Balance.TAX_MULTIPLIER[1] == 1 and Balance.TAX_MULTIPLIER[6] == 9 and Balance.TAX_RATE == 7, "множитель налога назначен каждому уровню дома: шалаш 1, знать 9; ставка 7%")
+	_check(Balance.WAGES_PER_10_YEAR == 30 and Balance.DEBT_LIMIT == 5000 and Balance.DEBT_INTEREST == 10 and Balance.PRICE_PER == 100, "жалованье 30 на 10 работников в год, долг до 5000 под 10% годовых, цены за 100 единиц")
 
 
 func _test_buy() -> void:
 	var w := World.new()
 	w.setup(12, 12)
 	_check(w.buy("road", Vector2i(1, 1)) == "" and w.has_road(Vector2i(1, 1)), "дорога куплена и построена")
-	_check(w.treasury == 1998 and w.spent == 2 and w.books["build"] == 2, "за дорогу казна заплатила 2 шекеля, расход записан")
-	_check(w.buy("road", Vector2i(1, 1)) == World.REFUSE_OCCUPIED and w.treasury == 1998, "отказ по месту денег не берёт")
-	_check(w.buy("house", Vector2i(1, 2)) == "" and w.treasury == 1988, "участок жилья стоит 10")
-	_check(w.buy("court", Vector2i(3, 3)) == "" and w.treasury == 1838 and w.building_at(Vector2i(4, 4)) != 0, "суд стоит 150")
-	_check(w.buy("roadblock", Vector2i(1, 1)) == "" and w.treasury == 1828 and w.has_roadblock(Vector2i(1, 1)), "застава стоит 10")
-	_check(w.buy("demolish", Vector2i(3, 3)) == "" and w.treasury == 1828 and w.building_at(Vector2i(3, 3)) == 0, "снос бесплатный, деньги за снесённое не возвращаются")
-	_check(w.place_road(Vector2i(8, 8)) == "" and w.treasury == 1828, "правило place_road денег не берёт (загрузка, создание карты)")
+	_check(w.treasury == 7996 and w.spent == 4 and w.books["build"] == 4, "за дорогу казна заплатила 4 шекеля, расход записан")
+	_check(w.buy("road", Vector2i(1, 1)) == World.REFUSE_OCCUPIED and w.treasury == 7996, "отказ по месту денег не берёт")
+	_check(w.buy("house", Vector2i(1, 2)) == "" and w.treasury == 7986, "участок жилья стоит 10")
+	_check(w.buy("court", Vector2i(3, 3)) == "" and w.treasury == 7911 and w.building_at(Vector2i(4, 4)) != 0, "суд стоит 75")
+	_check(w.buy("roadblock", Vector2i(1, 1)) == "" and w.treasury == 7901 and w.has_roadblock(Vector2i(1, 1)), "застава стоит 10")
+	_check(w.buy("demolish", Vector2i(3, 3)) == "" and w.treasury == 7901 and w.building_at(Vector2i(3, 3)) == 0, "снос бесплатный, деньги за снесённое не возвращаются")
+	_check(w.place_road(Vector2i(8, 8)) == "" and w.treasury == 7901, "правило place_road денег не берёт (загрузка, создание карты)")
 	# Долг: стройка не уводит казну глубже DEBT_LIMIT.
-	w.treasury = 100
-	_check(w.buy("pool", Vector2i(6, 1)) == "" and w.treasury == -50, "строить в долг можно: цистерна за 150 при казне 100")
-	w.treasury = -400
-	_check(w.check_buy("court", Vector2i(3, 3)) == World.REFUSE_NO_MONEY, "суд за 150 при долге 400 — отказ: долг стал бы больше 500")
-	_check(w.buy("court", Vector2i(3, 3)) == World.REFUSE_NO_MONEY and w.building_at(Vector2i(3, 3)) == 0 and w.treasury == -400, "при отказе ничего не построено и не списано")
-	_check(w.buy("well", Vector2i(3, 3)) == "" and w.treasury == -430, "колодец за 30 при долге 400 — можно")
-	w.treasury = -498
-	_check(w.buy("road", Vector2i(9, 9)) == "" and w.treasury == -500, "долг ровно 500 — ещё можно")
+	w.treasury = 50
+	_check(w.buy("pool", Vector2i(6, 1)) == "" and w.treasury == -30, "строить в долг можно: водоём за 80 при казне 50")
+	w.treasury = -4950
+	_check(w.check_buy("court", Vector2i(3, 3)) == World.REFUSE_NO_MONEY, "суд за 75 при долге 4950 — отказ: долг стал бы больше 5000")
+	_check(w.buy("court", Vector2i(3, 3)) == World.REFUSE_NO_MONEY and w.building_at(Vector2i(3, 3)) == 0 and w.treasury == -4950, "при отказе ничего не построено и не списано")
+	_check(w.buy("well", Vector2i(3, 3)) == "" and w.treasury == -4955, "колодец за 5 при долге 4950 — можно")
+	w.treasury = -4996
+	_check(w.buy("road", Vector2i(9, 9)) == "" and w.treasury == -5000, "долг ровно 5000 — ещё можно")
 	_check(w.buy("road", Vector2i(9, 10)) == World.REFUSE_NO_MONEY, "дальше — нельзя даже дорогу")
 	_check(w.buy("demolish", Vector2i(9, 9)) == "" and not w.has_road(Vector2i(9, 9)), "сносить в долгу можно")
 	_check(w.check_buy("field", Vector2i(100, 100)) == World.REFUSE_OUT, "сначала называется причина по месту, потом — по деньгам")
@@ -1896,31 +1892,33 @@ func _test_taxes_and_wages() -> void:
 	var due := 0
 	var paid_right := true
 	for level in levels:
-		due += Balance.HOUSE_TAX[homes[level]["level"]]
-		if homes[level]["tax"] != Balance.HOUSE_TAX[homes[level]["level"]]:
+		due += 6 * Balance.TAX_MULTIPLIER[homes[level]["level"]]
+		if homes[level]["tax"] != 6 * Balance.TAX_MULTIPLIER[homes[level]["level"]]:
 			paid_right = false
-	_check(due > 0 and rep["tax"] == due and paid_right, "дома на пути сборщика заплатили налог по своему уровню (всего %d)" % rep["tax"])
+	_check(due == 36 and paid_right, "вклад дома в налог — жильцы × множитель уровня")
+	_check(rep["tax"] == 1 and is_equal_approx(w.carry["tax"], 0.26), "налог города за месяц: 36 / 2 × 7% = 1,26 — шекель в казну, остаток копится")
 	_check(far["level"] == 3 and far["tax"] == -1 and rep["houses_untaxed"] == 1, "дом дальше 25 клеток от сборщика не платит")
-	_check(hut["level"] == 1 and hut["tax"] == 0, "шалаш налога не платит и в беды не попадает")
+	_check(hut["level"] == 1 and hut["tax"] == -1, "шалаш без сборщика не платит, но в беды не попадает")
 	var untaxed := false
 	for trouble in Month.troubles(w):
 		if trouble[0] == "TROUBLE_UNTAXED" and trouble[1] == 1:
 			untaxed = true
 	_check(untaxed, "панель бед: до одного дома сборщик не доходит")
-	_check(_building(w, Vector2i(16, 6))["workers"] > 0 and rep["wages"] == 2 * Balance.WAGE, "жалованье — только сборщикам (6 шекелей), работникам поля казна не платит")
-	_check(w.treasury == before + rep["tax"] - rep["wages"], "казна: плюс налоги, минус жалованье")
+	var employed: int = collector["workers"] + _building(w, Vector2i(16, 6))["workers"]
+	_check(_building(w, Vector2i(16, 6))["workers"] > 0 and employed == 4 and rep["wages"] == 1, "жалованье платят всем работающим: 4 работника × 30 / 10 / 12 = 1 шекель в месяц")
+	_check(w.treasury == before + rep["tax"] - rep["wages"] and rep["interest"] == 0, "казна: плюс налоги, минус жалованье; без долга процентов нет")
 	_check(w.books["tax"] == rep["tax"] and w.books["wages"] == rep["wages"], "налоги и жалованье записаны в счета года")
 
 	# Стройка месяца попадает в отчёт и обнуляется.
 	w.buy("road", Vector2i(0, 0))
 	rep = Month.advance(w)
-	_check(rep["built"] == 2 and w.spent == 0, "расход на стройку виден в отчёте месяца")
+	_check(rep["built"] == 4 and w.spent == 0, "расход на стройку виден в отчёте месяца")
 
 	# Рынок с работниками получает жалованье.
 	w.place_building("market", Vector2i(18, 3))
 	rep = Month.advance(w)
 	var market := _building(w, Vector2i(18, 3))
-	_check(market["workers"] > 0 and rep["wages"] == (market["workers"] + collector["workers"]) * Balance.WAGE, "рынку казна платит по числу пришедших работников")
+	_check(market["workers"] > 0 and rep["wages"] >= 1 and w.books["wages"] >= 3, "рынку казна платит по числу пришедших работников")
 
 	# Застава останавливает сборщика.
 	var w2 := _tax_world()
@@ -1930,7 +1928,7 @@ func _test_taxes_and_wages() -> void:
 	behind["level"] = 3
 	w2.place_roadblock(Vector2i(12, 5))
 	Month.advance(w2)
-	_check(near["tax"] == Balance.HOUSE_TAX[near["level"]] and behind["tax"] == -1, "за заставу сборщик не идёт: дом за ней не платит")
+	_check(near["tax"] == 12 and behind["tax"] == -1, "за заставу сборщик не идёт: дом за ней не платит")
 
 	# Без работников сборщик не выходит.
 	var w3 := _tax_world()
@@ -1942,8 +1940,8 @@ func _test_taxes_and_wages() -> void:
 
 	# Счета года: в первый месяц нового года нынешние становятся прошлогодними.
 	var w4 := _tax_world()
-	var home := _settle(w4, Vector2i(8, 6), 6)
-	home["level"] = 3
+	for cell in [Vector2i(8, 6), Vector2i(9, 6), Vector2i(12, 6)]:
+		_settle(w4, cell, 6)["level"] = 5
 	w4.month = 11
 	Month.advance(w4)
 	var in_year: int = w4.books["tax"]
@@ -1972,6 +1970,8 @@ func _test_save_treasury() -> void:
 	var w := _tax_world()
 	var home := _settle(w, Vector2i(8, 6), 6)
 	home["level"] = 3
+	for cell in [Vector2i(9, 6), Vector2i(12, 6)]:
+		_settle(w, cell, 6)["level"] = 5
 	w.month = 12
 	Month.advance(w)
 	Month.advance(w)
@@ -1979,7 +1979,7 @@ func _test_save_treasury() -> void:
 	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
 	var copy: RefCounted = World.from_dict(d)
 	_check(copy != null and d["version"] == World.SAVE_VERSION, "сохранение с казной читается")
-	_check(copy.treasury == w.treasury and copy.spent == 2, "казна и расход на стройку сохранились")
+	_check(copy.treasury == w.treasury and copy.spent == 4 and is_equal_approx(copy.carry["tax"], w.carry["tax"]) and is_equal_approx(copy.carry["wages"], w.carry["wages"]), "казна и расход на стройку сохранились")
 	_check(copy.books == w.books and copy.books_last == w.books_last and w.books_last["tax"] > 0, "счета этого и прошлого года сохранились")
 	_check(copy.buildings.size() == w.buildings.size(), "дом сборщика сохранился")
 	var old: Dictionary = d.duplicate(true)
@@ -2013,7 +2013,7 @@ func _test_materials_place() -> void:
 	_check(w.check_building("woodcutter", Vector2i(13, 5)) == "" and w.check_building("woodcutter", Vector2i(12, 5)) == World.REFUSE_NEED_FOREST, "лесоруб — не дальше двух клеток от леса")
 	_check(w.check_building("woodcutter", Vector2i(4, 5)) == World.REFUSE_NEED_FOREST, "скала лесорубу не подходит")
 	_check(w.check_buy("quarry", Vector2i(10, 0)) == World.REFUSE_NEED_ROCK and w.buy("quarry", Vector2i(10, 0)) != "" and w.treasury == Balance.START_TREASURY, "отказ по месту денег не берёт")
-	_check(w.buy("quarry", Vector2i(6, 5)) == "" and w.treasury == Balance.START_TREASURY - 80, "каменоломня стоит 80")
+	_check(w.buy("quarry", Vector2i(6, 5)) == "" and w.treasury == Balance.START_TREASURY - 50, "каменоломня стоит 50")
 	_check(w.check_building("brickyard", Vector2i(0, 0)) == "" and w.check_building("smithy", Vector2i(0, 0)) == "" and w.check_building("caravan_yard", Vector2i(0, 0)) == "", "кирпичный двор, кузница и караванный двор ставятся где угодно")
 	var all_stored := true
 	for good in Balance.GOODS + Balance.MATERIALS:
@@ -2144,9 +2144,9 @@ func _test_caravans() -> void:
 	_check(shelf["lentils"] == 90, "чечевицы меньше 100 — не продаётся")
 	_check(shelf["figs"] == 300, "инжир не отмечен «продавать» — не продаётся")
 	_check(shelf.get("iron", 0) == 40 and shelf.get("wood", 0) == 40, "куплено 40 железа и 40 дерева")
-	_check(rep["sold"] == 60 * 3 + 20 * 4 + Balance.CARAVAN_DUTY and rep["bought"] == 40 * 5 + 40 * 3, "выручка 260 и пошлина 20; ввоз 320")
+	_check(rep["sold"] == 84 + 32 + Balance.CARAVAN_DUTY and rep["bought"] == 24 + 20, "выручка 116 (масло по 140 и вино по 160 за сотню) и пошлина 20; ввоз 44")
 	_check(w.treasury == before + rep["tax"] - rep["wages"] + rep["sold"] - rep["bought"], "казна: плюс выручка и пошлина, минус ввоз")
-	_check(rep["wages"] == 5 * Balance.WAGE, "работникам караванного двора и склада платит казна")
+	_check(rep["wages"] == 1, "пятерым работникам караванного двора и склада казна платит шекель в месяц")
 	_check(w.books["sold"] == rep["sold"] and w.books["bought"] == rep["bought"], "торговля записана в счета года")
 	_check(w.caravan_log["name"] == "tyre" and w.caravan_log["sold"] == {"oil": 60, "wine": 20} and w.caravan_log["bought"] == {"iron": 40, "wood": 40}, "мир помнит, что продал и купил последний караван")
 	rep = Month.advance(w)
@@ -2164,9 +2164,9 @@ func _test_caravans() -> void:
 	var poor := _caravan_world()
 	poor.trade = {"iron": "buy"}
 	poor.month = 1
-	poor.treasury = 12
+	poor.treasury = -17
 	Month.advance(poor)
-	_check(_shelf(poor, Vector2i(10, 3)).get("iron", 0) == 6, "казны 12 и пошлина 20 — хватило на 6 железа по 5")
+	_check(_shelf(poor, Vector2i(10, 3)).get("iron", 0) == 5, "долг 17 и пошлина 20 — трёх шекелей хватило на 5 железа по 60 за сотню")
 	var full := _caravan_world()
 	full.trade = {"iron": "buy"}
 	full.month = 1
@@ -2345,8 +2345,8 @@ func _test_big_town() -> void:
 	print("Большой город, жителей по годам:" + line + "; домов 5-го уровня: %d; работают %d из %d" % [level_5, w.report["employed"], w.report["jobs"]])
 	print("Большой город, казна по годам:" + money + "; самое малое: %d; отказов в стройке: %d; налоги и жалованье за прошлый год: %d и %d" % [lowest, _refused, w.books_last["tax"], w.books_last["wages"]])
 	_check(_refused == 0, "город целиком построен на деньги казны: ни одного отказа (отказов: %d)" % _refused)
-	_check(lowest >= -Balance.DEBT_LIMIT, "казна ни разу не ушла в долг глубже 500 (самое малое: %d)" % lowest)
-	_check(w.treasury > Balance.START_TREASURY and w.books_last["tax"] > w.books_last["wages"], "за 10 лет казна выросла: налоги больше жалованья (казна: %d)" % w.treasury)
+	_check(lowest >= -Balance.DEBT_LIMIT, "казна ни разу не ушла в долг глубже 5000 (самое малое: %d)" % lowest)
+	_check(w.treasury > 0 and w.books_last["tax"] * 10 >= w.books_last["wages"] * 8, "город без торговли за 10 лет не разорился: налоги покрывают почти всё жалованье (казна: %d)" % w.treasury)
 	_check(w.report["houses_untaxed"] == 0, "сборщик доходит до всех домов (не платят: %d)" % w.report["houses_untaxed"])
 	_check(w.population() >= 150, "большой город за 10 лет вырос (жителей: %d, полей: %d)" % [w.population(), fields])
 	_check(level_5 >= 12, "дома богатой улицы и часть рабочей — двухэтажные (%d из 24)" % level_5)

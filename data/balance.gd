@@ -169,29 +169,37 @@ const OLD_GROVES_ON_MAP := 2
 ## При нехватке людей первыми добирают работников хлебные постройки.
 const BREAD_BUILDINGS := ["field", "granary", "quern", "bakery"]
 
-# --- Казна (ТЗ C9; часть 3б, числа стартовые, утверждены руководителем 2026-12-06) ---
+# --- Казна (ТЗ C9). Баланс по образцу Caesar III / Augustus: утверждён
+# руководителем 2026-12-06 ---
 ## Сколько шекелей в казне в начале игры.
-const START_TREASURY := 2000
-## Налог с жилого дома в месяц по уровню дома. Платит дом, до которого дошёл сборщик.
-const HOUSE_TAX := {1: 0, 2: 2, 3: 4, 4: 7, 5: 11, 6: 16}
-## Жалованье работнику в месяц. Казна платит только в постройках из PAID_BUILDINGS;
-## поля, сады и мастерские — хозяйства самих жителей.
-const WAGE := 3
-const PAID_BUILDINGS := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "warehouse", "tax_house", "caravan_yard"]
+const START_TREASURY := 8000
+## Налог, как в Caesar III: за месяц город платит
+## (сумма по домам: жильцы × множитель уровня) / 2 × TAX_RATE / 100.
+## Платит дом, до которого дошёл сборщик.
+const TAX_MULTIPLIER := {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 9}
+## Ставка налога в процентах.
+const TAX_RATE := 7
+## С какого уровня дом без сборщика попадает в беды города (шалаши платят гроши).
+const TAX_TROUBLE_LEVEL := 2
+## Жалованье, как в Caesar III: столько шекелей в год на 10 работников; казна
+## платит всем работающим, двенадцатую часть каждый месяц.
+const WAGES_PER_10_YEAR := 30
 ## Стройка не может увести казну в долг глубже этого числа шекелей.
-const DEBT_LIMIT := 500
+const DEBT_LIMIT := 5000
+## Долг растёт на столько процентов в год (двенадцатая часть каждый месяц).
+const DEBT_INTEREST := 10
 ## Пока казна в долгу, переселенцев приходит эта доля от обычного.
 const DEBT_IMMIGRANT_SHARE := 0.5
 ## Цена постройки в шекелях. Снос бесплатный, деньги за снесённое не возвращаются.
 const COSTS := {
-	"road": 2, "house": 10, "roadblock": 10, "garden": 15, "well": 30, "pool": 150,
-	"field": 40, "granary": 60, "quern": 40, "bakery": 60,
-	"market": 100, "altar": 60, "court": 150, "scribe_house": 80, "healer_house": 80,
-	"guard_post": 100, "tax_house": 80,
-	"warehouse": 100, "lentil_field": 40, "fig_orchard": 50, "clay_pit": 50, "pottery": 60,
-	"olive_grove": 80, "oil_press": 80, "vineyard": 80, "winery": 100, "pasture": 30,
-	"spinnery": 60, "weaver": 80,
-	"quarry": 80, "woodcutter": 50, "brickyard": 60, "smithy": 100, "caravan_yard": 200,
+	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80,
+	"field": 40, "granary": 100, "quern": 40, "bakery": 40,
+	"market": 40, "altar": 50, "court": 75, "scribe_house": 50, "healer_house": 30,
+	"guard_post": 30, "tax_house": 75,
+	"warehouse": 70, "lentil_field": 40, "fig_orchard": 40, "clay_pit": 40, "pottery": 40,
+	"olive_grove": 40, "oil_press": 50, "vineyard": 40, "winery": 45, "pasture": 40,
+	"spinnery": 40, "weaver": 40,
+	"quarry": 50, "woodcutter": 40, "brickyard": 40, "smithy": 50, "caravan_yard": 100,
 }
 
 # --- Материалы и торговля (ТЗ C7, C10; часть 3в, числа стартовые, утверждены
@@ -218,10 +226,12 @@ const CARAVANS := [
 		"buys": {"oil": 40, "wine": 40, "cloth": 40, "pottery": 40, "stone": 40, "brick": 40, "tools": 20},
 		"sells": {"iron": 20, "cloth": 20}},
 ]
-## Сколько шекелей караван платит городу за единицу товара.
-const SELL_PRICES := {"lentils": 1, "figs": 1, "brick": 1, "stone": 2, "pottery": 2, "wood": 2, "oil": 3, "wine": 4, "cloth": 5, "tools": 6}
-## Сколько шекелей город платит каравану за единицу товара.
-const BUY_PRICES := {"wood": 3, "cloth": 8, "iron": 5}
+## Цены — за PRICE_PER единиц товара (повозка), как в Caesar III.
+const PRICE_PER := 100
+## Сколько шекелей караван платит городу за PRICE_PER единиц товара.
+const SELL_PRICES := {"lentils": 30, "figs": 30, "brick": 30, "stone": 140, "pottery": 140, "wood": 35, "oil": 140, "wine": 160, "cloth": 150, "tools": 180}
+## Сколько шекелей город платит каравану за PRICE_PER единиц товара.
+const BUY_PRICES := {"wood": 50, "cloth": 200, "iron": 60}
 ## Город продаёт только то, что сверх этого запаса на складах у караванного двора.
 const TRADE_KEEP := 100
 ## Город покупает, пока на этих складах товара меньше этого числа.

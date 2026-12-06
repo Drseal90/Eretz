@@ -82,6 +82,9 @@ var trade := {}
 ## Последний приход каравана (заполняет sim/month.gd, в сохранение не идёт):
 ## name, sold и bought (товар -> сколько), income, spend, duty.
 var caravan_log := {}
+## Доли шекеля, не дошедшие до целого в налогах, жалованье и процентах: копятся
+## до следующего месяца (в сохранение не идут).
+var carry := {"tax": 0.0, "wages": 0.0, "interest": 0.0}
 ## Название карты (папка в missions/); пусто — пробная карта из генератора.
 var map_name := ""
 ## Клетки, где переселенцы входят на карту и уходят с неё (ТЗ E3); NO_CELL — не заданы.
@@ -113,6 +116,7 @@ func setup(w: int, h: int) -> void:
 	books_last = new_books()
 	trade = {}
 	caravan_log = {}
+	carry = {"tax": 0.0, "wages": 0.0, "interest": 0.0}
 	map_name = ""
 	entry = NO_CELL
 	exit_point = NO_CELL
@@ -510,7 +514,7 @@ func bread_total() -> int:
 # --- Казна ---
 
 static func new_books() -> Dictionary:
-	return {"tax": 0, "wages": 0, "build": 0, "sold": 0, "bought": 0}
+	return {"tax": 0, "wages": 0, "build": 0, "sold": 0, "bought": 0, "interest": 0}
 
 
 # --- Торговля ---
@@ -649,6 +653,7 @@ func to_dict() -> Dictionary:
 		"books": books.duplicate(),
 		"books_last": books_last.duplicate(),
 		"trade": trade.duplicate(),
+		"carry": carry.duplicate(),
 		"map": map_name,
 		"entry": [entry.x, entry.y],
 		"exit": [exit_point.x, exit_point.y],
@@ -788,6 +793,14 @@ static func from_dict(d: Dictionary) -> RefCounted:
 				if int(d[pair[0]][key]) < 0:
 					return null
 				pair[1][key] = int(d[pair[0]][key])
+			# Проценты по долгу появились с балансом по Caesar III; в старых файлах их нет.
+			if _has_numbers(d[pair[0]], ["interest"]) and int(d[pair[0]]["interest"]) >= 0:
+				pair[1]["interest"] = int(d[pair[0]]["interest"])
+	# Доли шекеля (баланс по Caesar III); в старых файлах их нет.
+	if d.get("carry") is Dictionary:
+		for key in world.carry:
+			if _has_numbers(d["carry"], [key]) and float(d["carry"][key]) >= 0.0 and float(d["carry"][key]) < 1.0:
+				world.carry[key] = float(d["carry"][key])
 	if version >= 7:
 		if not (d.get("map") is String):
 			return null

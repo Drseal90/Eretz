@@ -23,7 +23,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"houses_upgraded": 0, "houses_downgraded": 0, "houses_at_risk": 0,
 		"left_downgrade": 0, "plots_no_water": 0, "food_low": 0,
 		"goods_waiting": 0, "markets_no_warehouse": 0,
-		"tax": 0, "wages": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
+		"tax": 0, "wages": 0, "interest": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
 		"caravan": "", "sold": 0, "bought": 0, "yards_no_warehouse": 0,
 	}
 	world.transfers = []
@@ -325,17 +325,17 @@ static func _caravans(world: RefCounted, rep: Dictionary, m: int, ids: Array, di
 			var count := _take_from_stores(world, stores, good, clampi(spare, 0, caravan["buys"][good]))
 			if count > 0:
 				deal["sold"][good] = count
-				deal["income"] += count * Balance.SELL_PRICES[good]
+				deal["income"] += count * Balance.SELL_PRICES[good] / Balance.PRICE_PER
 		for good: String in caravan["sells"]:
 			if world.trade.get(good, "") != "buy":
 				continue
 			var price: int = Balance.BUY_PRICES[good]
 			var money: int = world.treasury + deal["income"] + deal["duty"] - deal["spend"]
 			var want: int = mini(caravan["sells"][good], Balance.TRADE_BUY_UP_TO - _on_shelves(world, stores, good))
-			var count := _put_to_stores(world, stores, good, clampi(want, 0, maxi(0, money) / price))
+			var count := _put_to_stores(world, stores, good, clampi(want, 0, maxi(0, money) * Balance.PRICE_PER / price))
 			if count > 0:
 				deal["bought"][good] = count
-				deal["spend"] += count * price
+				deal["spend"] += ceili(float(count * price) / Balance.PRICE_PER)
 		rep["caravan"] = caravan["name"]
 		rep["sold"] += deal["income"] + deal["duty"]
 		rep["bought"] += deal["spend"]
@@ -730,31 +730,48 @@ static func _levels_and_leaving(world: RefCounted, rep: Dictionary, house_ids: A
 			rep["houses_at_risk"] += 1
 
 
-## Казна (ТЗ C9). Сборщик налогов — ходок, как у служб: дом на его маршруте платит
-## налог по своему уровню, остальные не платят ничего. Казна платит жалованье
-## работникам построек из PAID_BUILDINGS. Казна может уйти в долг.
+## Целая часть суммы; дробный остаток копится в world.carry до следующего месяца,
+## чтобы и малый город платил и получал своё.
+static func _whole(world: RefCounted, key: String, amount: float) -> int:
+	var total: float = world.carry[key] + amount
+	var whole := floori(total + 0.0001)
+	world.carry[key] = total - whole
+	return whole
+
+
+## Казна (ТЗ C9), по образцу Caesar III. Сборщик налогов — ходок, как у служб:
+## дом на его маршруте платит, остальные не платят ничего. Налог города за месяц —
+## (сумма: жильцы × множитель уровня) / 2 × ставка. В доме запоминается его вклад
+## (жильцы × множитель); -1 — сборщик не дошёл. Казна платит жалованье всем
+## работающим. Казна может уйти в долг, и долг растёт на проценты.
 static func _treasury(world: RefCounted, rep: Dictionary, ids: Array, house_ids: Array, served: Dictionary) -> void:
+	var points := 0
 	for i: int in house_ids:
 		var hs: Dictionary = world.houses[i]
 		hs["tax"] = 0
 		if hs["people"] == 0:
 			continue
-		var due: int = Balance.HOUSE_TAX[hs["level"]]
+		var due: int = hs["people"] * Balance.TAX_MULTIPLIER[hs["level"]]
 		if served.get(i, {}).has("tax"):
 			hs["tax"] = due
-			rep["tax"] += due
-		elif due > 0:
+			points += due
+		else:
 			hs["tax"] = -1
-			rep["houses_untaxed"] += 1
+			if hs["level"] >= Balance.TAX_TROUBLE_LEVEL:
+				rep["houses_untaxed"] += 1
+	rep["tax"] = _whole(world, "tax", points / 2.0 * Balance.TAX_RATE / 100.0)
+	var employed := 0
 	for id: int in ids:
-		var b: Dictionary = world.buildings[id]
-		if b["type"] in Balance.PAID_BUILDINGS:
-			rep["wages"] += b["workers"] * Balance.WAGE
+		employed += world.buildings[id]["workers"]
+	rep["wages"] = _whole(world, "wages", Balance.WAGES_PER_10_YEAR * employed / 10.0 / Calendar.MONTHS)
+	if world.treasury < 0:
+		rep["interest"] = _whole(world, "interest", -world.treasury * Balance.DEBT_INTEREST / 100.0 / Calendar.MONTHS)
 	rep["built"] = world.spent
 	world.spent = 0
-	world.treasury += rep["tax"] - rep["wages"]
+	world.treasury += rep["tax"] - rep["wages"] - rep["interest"]
 	world.books["tax"] += rep["tax"]
 	world.books["wages"] += rep["wages"]
+	world.books["interest"] += rep["interest"]
 	rep["debt"] = maxi(0, -world.treasury)
 
 
