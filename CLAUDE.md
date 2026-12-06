@@ -10,7 +10,7 @@
 - Проверки: `Godot_Console.exe --headless --path . --script res://tests/run_tests.gd`.
   Каждое новое правило игры получает проверку.
 - Снимок экрана работающей игры: `Godot_Console.exe --path . -- --demo --shot=<файл.png>`
-  (ещё есть `--grid`, `--zoom=`, `--save`, `--load`, `--paint-test`, `--months=<N>`).
+  (ещё есть `--grid`, `--zoom=`, `--save`, `--load`, `--paint-test`, `--months=<N>`, `--open-house`).
 - Числа баланса — только в `data/balance.gd`; месячный расчёт — в `sim/month.gd`.
 - Руководитель проекта — не программист: объяснять простыми словами, свои
   предложения помечать как предложения.

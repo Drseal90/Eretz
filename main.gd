@@ -11,6 +11,8 @@ const MapView = preload("res://view/map_view.gd")
 const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
 const Hud = preload("res://ui/hud.gd")
+const HousePanel = preload("res://ui/house_panel.gd")
+const HouseInfo = preload("res://sim/house_info.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
@@ -32,12 +34,15 @@ var map_view: Node2D
 var cursor: Node2D
 var camera: Camera2D
 var hud: CanvasLayer
+var house_panel: CanvasLayer
 
 var _tool := ""
 var _painting := false
 var _panning := false
 var _hover := Iso.NO_CELL
 var _mouse := Vector2.ZERO
+## Дом, открытый в окне дома, или NO_CELL.
+var _selected := Iso.NO_CELL
 
 
 func _ready() -> void:
@@ -54,6 +59,9 @@ func _ready() -> void:
 	add_child(hud)
 	hud.tool_selected.connect(_on_tool_selected)
 	hud.action_requested.connect(_on_action)
+	house_panel = HousePanel.new()
+	add_child(house_panel)
+	house_panel.closed.connect(_close_house)
 	_mouse = get_viewport().get_mouse_position()
 	_use_world(_new_world(FIRST_SEED))
 	hud.set_speed(clock.speed)
@@ -75,6 +83,7 @@ func _use_world(w: RefCounted) -> void:
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	camera.position = Iso.cell_center(mid, world.level_at(mid))
 	_hover = Iso.NO_CELL
+	_close_house()
 	_update_counts()
 
 
@@ -116,9 +125,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_painting = event.pressed and _tool != ""
 				if _painting:
 					_apply_tool(_hover, true)
+				elif event.pressed and _tool == "":
+					if HouseInfo.can_open(world, _hover):
+						_open_house(_hover)
+					else:
+						_close_house()
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					hud.select_tool("")
+					_close_house()
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
@@ -133,7 +148,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.select_tool(Hud.TOOLS[number])
 			return
 		match event.keycode:
-			KEY_ESCAPE: hud.select_tool("")
+			KEY_ESCAPE:
+				if _selected != Iso.NO_CELL:
+					_close_house()
+				else:
+					hud.select_tool("")
 			KEY_SPACE: _on_action("speed0" if clock.speed != 0 else "speed1")
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
@@ -172,6 +191,12 @@ func _check_tool(cell: Vector2i) -> String:
 
 
 func _update_cursor() -> void:
+	# Без инструмента дом под указателем показывается открытым, его можно открыть щелчком.
+	var hover_house := Iso.NO_CELL
+	if _tool == "" and _hover != Iso.NO_CELL and HouseInfo.can_open(world, _hover):
+		hover_house = _hover
+	map_view.set_open_houses(hover_house, _selected)
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hover_house != Iso.NO_CELL else Input.CURSOR_ARROW)
 	if _hover == Iso.NO_CELL:
 		cursor.show_cell(Iso.NO_CELL, 0, CursorView.NEUTRAL)
 		hud.set_info("")
@@ -246,6 +271,31 @@ func _update_counts() -> void:
 		var text := tr(trouble[0])
 		lines.append(text % trouble[1] if text.contains("%d") else text)
 	hud.set_troubles("\n".join(lines))
+	_refresh_house()
+
+
+# --- Окно дома ---
+
+func _open_house(c: Vector2i) -> void:
+	_selected = c
+	_refresh_house()
+
+
+func _close_house() -> void:
+	_selected = Iso.NO_CELL
+	if house_panel != null:
+		house_panel.hide_house()
+
+
+## Обновляет окно дома; если дом опустел или снесён — закрывает окно.
+func _refresh_house() -> void:
+	if _selected == Iso.NO_CELL:
+		return
+	var info := HouseInfo.describe(world, _selected)
+	if info.is_empty():
+		_close_house()
+	else:
+		house_panel.show_house(info)
 
 
 func _on_tool_selected(tool: String) -> void:
@@ -282,6 +332,7 @@ func _on_action(action: String) -> void:
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
+# --open-house  открыть окно первого заселённого дома
 # --shot=<файл>  сохранить снимок экрана и выйти
 
 func _run_debug_args() -> void:
@@ -295,6 +346,12 @@ func _run_debug_args() -> void:
 			_on_action("load")
 		elif arg == "--paint-test":
 			await _paint_test()
+		elif arg == "--open-house":
+			for i in world.houses:
+				if world.houses[i]["people"] > 0:
+					_open_house(world.cell_of(i))
+					camera.position = Iso.cell_center(_selected, world.level_at(_selected))
+					break
 		elif arg == "--grid":
 			map_view.show_grid = true
 		elif arg.begins_with("--months="):

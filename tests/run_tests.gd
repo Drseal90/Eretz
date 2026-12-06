@@ -13,6 +13,7 @@ const Calendar = preload("res://sim/calendar.gd")
 const Clock = preload("res://sim/clock.gd")
 const Roads = preload("res://sim/roads.gd")
 const Month = preload("res://sim/month.gd")
+const HouseInfo = preload("res://sim/house_info.gd")
 
 var _passed := 0
 var _failed := 0
@@ -40,6 +41,7 @@ func _init() -> void:
 	_test_save_stage1()
 	_test_troubles()
 	_test_town_grows_or_starves()
+	_test_house_info()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -823,3 +825,43 @@ func _plan_town(with_food: bool) -> RefCounted:
 		w.place_building("bakery", Vector2i(23, 11))
 		w.place_building("bakery", Vector2i(25, 11))
 	return w
+
+## Окно дома: что можно открыть и что окно показывает.
+func _test_house_info() -> void:
+	var w := _flat_world()
+	var c := Vector2i(5, 5)
+	_check(not HouseInfo.can_open(w, c), "пустую клетку открыть нельзя")
+	_check(HouseInfo.describe(w, c).is_empty(), "у пустой клетки нет сведений дома")
+	w.place_house(c)
+	_check(not HouseInfo.can_open(w, c), "пустой участок без жильцов не открывается")
+	var hs: Dictionary = w.houses[w.index_of(c)]
+	hs["people"] = 4
+	hs["bread"] = 13
+	hs["water"] = World.WATER_FULL
+	_check(HouseInfo.can_open(w, c), "дом с жильцами открывается")
+	var info := HouseInfo.describe(w, c)
+	_check(info["kind"] == "tent", "дом 1-го уровня — шатёр")
+	_check(info["people"] == 4 and info["capacity"] == 4, "окно показывает жильцов и места")
+	_check(info["workers"] == 2, "из 4 жильцов работают 2")
+	_check(info["bread"] == 13 and info["bread_months"] == 3, "13 хлебов на 4 человек хватит на 3 месяца")
+	_check(info["goods"].is_empty(), "товаров в доме пока нет")
+	_check(info["warnings"].is_empty(), "сытому дому с водой ничего не грозит")
+	_check(info["next"] == "HOUSE_NEXT_TENT", "шатру подсказано, как стать хижиной")
+	_check(info["water"] == World.WATER_FULL, "окно показывает воду")
+
+	hs["level"] = 2
+	hs["people"] = 6
+	hs["thirst"] = 1
+	hs["hunger"] = 1
+	hs["low_water"] = 1
+	info = HouseInfo.describe(w, c)
+	_check(info["kind"] == "hut", "дом 2-го уровня — хижина")
+	_check(info["next"] == "", "хижине на этапе 1 расти некуда")
+	var keys := []
+	for warn in info["warnings"]:
+		keys.append(warn[0])
+		_check(warn[1] == 1, "до беды %s остался 1 месяц" % warn[0])
+	_check(keys == ["HOUSE_WARN_THIRST", "HOUSE_WARN_HUNGER", "HOUSE_WARN_DOWNGRADE"], "окно предупреждает о жажде, голоде и упадке хижины")
+
+	w.demolish(c)
+	_check(not HouseInfo.can_open(w, c), "снесённый дом открыть нельзя")
