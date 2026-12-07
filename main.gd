@@ -870,6 +870,9 @@ func _run_debug_args() -> void:
 			await get_tree().process_frame
 		if wait > 0.0:
 			await get_tree().create_timer(wait).timeout
+			# Сколько рисуется и как быстро (скорость честная только с --disable-vsync).
+			print("SPEED: %d кадров/с, %d тыс. треугольников в кадре" % [Engine.get_frames_per_second(),
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
 		get_viewport().get_texture().get_image().save_png(shot)
 		get_tree().quit()
 

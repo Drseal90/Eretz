@@ -4454,6 +4454,56 @@ func _test_flora() -> void:
 	_check(bad.is_empty(), "растения: у каждой породы четыре разных дерева — ствол, ветви и листва (плохо: %s)" % ", ".join(bad))
 	_check(Flora.grow("olive", 0)["verts"] != Flora.grow("olive", 1)["verts"] and Flora.grow("olive", 2)["verts"] == Flora.grow("olive", 2)["verts"],
 		"растения: деревья одной породы не одинаковы, но одно зерно даёт то же дерево")
+	# Настоящие модели пород: файлы assets/flora/<порода>.glb из питомника Blender.
+	var no_file := PackedStringArray()
+	var poor := PackedStringArray()
+	var heavy := PackedStringArray()
+	for species: String in names:
+		var row: int = names.find(species)
+		var full: Array = Flora.models(species)
+		var light: Array = Flora.models(species, true)
+		if full.size() != Flora.SHAPES or light.size() != Flora.SHAPES:
+			no_file.append(species)
+			continue
+		var top := 0.0
+		for shape in Flora.SHAPES:
+			var parts: Dictionary = full[shape]
+			var wood := 0
+			var leaf := 0
+			var fine := true
+			for t in range(0, parts["order"].size(), 3):
+				if parts["colors"][parts["order"][t]].a <= 0.001:
+					wood += 1
+				else:
+					leaf += 1
+			for i in parts["verts"].size():
+				top = maxf(top, parts["verts"][i].y)
+				if parts["uv2"][i] != Vector2.ZERO:
+					fine = false
+				if parts["colors"][i].a > 0.001:
+					# Лист берёт картинку из ряда своей породы.
+					var v: float = parts["uv"][i].y * names.size()
+					if v < row - 0.001 or v > row + 1.001:
+						fine = false
+			if not fine or wood < 300 or leaf < 150:
+				poor.append("%s/%d" % [species, shape])
+			if light[shape]["order"].size() * 2 > parts["order"].size() or light[shape]["order"].size() < 60:
+				heavy.append("%s/%d" % [species, shape])
+		if absf(top - 1.0) > 0.001:
+			poor.append(species + ": высота")
+	_check(no_file.is_empty(), "растения: у каждой породы есть файл модели — четыре дерева и к каждому облегчённая копия (нет: %s)" % ", ".join(no_file))
+	_check(poor.is_empty(), "растения: модель — настоящее дерево: ствол с ветвями, листья со своей картинкой листвы, высота 1 (плохо: %s)" % ", ".join(poor))
+	_check(heavy.is_empty(), "растения: облегчённая копия для дальнего вида хотя бы вдвое легче полной модели (плохо: %s)" % ", ".join(heavy))
+	_check(Flora.grow("oak", 2, true) == Flora.models("oak", true)[2] and Flora.grow("oak", 2) == Flora.models("oak")[2],
+		"растения: на карту идёт модель из файла — полная и облегчённая")
+	# Прежняя программа — запас: растит дерево, если файла модели нет.
+	var spare: Dictionary = Flora.sprout("olive", 1)
+	var puffs := 0
+	for corner: Vector2 in spare["uv2"]:
+		if corner != Vector2.ZERO:
+			puffs += 1
+	_check(spare["verts"].size() >= 150 and puffs >= 40 and Flora.sprout("sage", 0)["verts"].size() >= 20,
+		"растения: без файла модели дерево выращивает прежняя программа — ствол и клубы листвы")
 	_check(Flora.tall("oak", 500) > Flora.tall("olive", 500) and Flora.tall("olive", 500) > Flora.tall("sage", 500) and Flora.tall("palm", 999) > Flora.tall("palm", 0),
 		"растения: дуб выше оливы, олива выше куста; деревья одной породы — разного роста")
 	# Где что растёт.
@@ -4641,7 +4691,8 @@ func _test_model_export() -> void:
 	var ModelExport = load("res://view/model_export.gd")
 	var bad := ""
 	for species: String in Flora.names():
-		var src: Dictionary = Flora.grow(species, 0)
+		# В файл карты идут облегчённые копии деревьев.
+		var src: Dictionary = Flora.grow(species, 0, true)
 		var cards := 0
 		var plain := 0
 		var woody := 0

@@ -1,7 +1,14 @@
 extends RefCounted
-## Программа, которая выращивает деревья и кусты для объёмной карты.
+## Деревья и кусты объёмной карты.
 ##
-## У каждой породы свой рецепт: ствол (высота развилки, толщина, кривизна), сучья,
+## Главное — настоящие модели пород: файлы assets/flora/<порода>.glb, в каждом четыре
+## разных дерева (ствол, сучья, ветки, листья). Их выращивает питомник в Blender —
+## tools/blender/flora.py; все модели рядом лежат в blender/flora.blend. Игра читает
+## модель (models), приводит к высоте 1 и расставляет по карте. У каждого дерева в
+## файле есть облегчённая копия (<порода>_1_far …) — её карта показывает издали.
+##
+## Если файла породы нет, дерево выращивает прежняя программа (sprout) — попроще.
+## У неё у каждой породы свой рецепт: ствол (высота развилки, толщина, кривизна), сучья,
 ## форма кроны и листва. По рецепту и зерну программа строит дерево: ствол и сучья —
 ## настоящие объёмные трубки, крона — десятки «клубов листвы». Клуб — картинка пучка
 ## листьев, которую программа тоже рисует сама, лист за листом; клуб всегда повёрнут
@@ -177,7 +184,12 @@ void fragment() {
 }
 "
 
+## Где лежат модели пород; в файле — деревья <порода>_1 … _4, у каждого две части:
+## «kora» (древесина) и «listva» (листья с картинкой листвы).
+const MODELS := "res://assets/flora/%s.glb"
+
 static var _atlas: ImageTexture
+static var _models := {}
 static var _meshes := {}
 static var _shader: Shader
 ## For screenshots: every plant becomes this species ("" - by the rules).
@@ -271,18 +283,127 @@ static func material(species: String, wind: RefCounted) -> ShaderMaterial:
 
 
 ## Дерево породы: одна из SHAPES разных форм. Высота дерева — 1, растёт из начала
-## координат; настоящий размер задаётся при расстановке.
-static func tree(species: String, shape: int) -> ArrayMesh:
-	var key := [species, shape % SHAPES]
+## координат; настоящий размер задаётся при расстановке. far — облегчённая копия для
+## дальнего вида (нет её в файле — вернётся то же полное дерево).
+static func tree(species: String, shape: int, far := false) -> ArrayMesh:
+	if far and models(species, true).is_empty():
+		far = false
+	var key := [species, shape % SHAPES, far]
 	if not _meshes.has(key):
-		_meshes[key] = _mesh(grow(species, shape % SHAPES))
+		_meshes[key] = _mesh(grow(species, shape % SHAPES, far))
 	return _meshes[key]
 
 
-## Части дерева: verts, normals, colors, uv, uv2, order. У клуба листвы все четыре
-## вершины стоят в его середине, а углы разведены в uv2; colors.a — насколько часть
-## дрожит на ветру (0 — древесина).
-static func grow(species: String, shape: int) -> Dictionary:
+## Части дерева: verts, normals, colors, uv, uv2, order; colors.a — насколько часть
+## дрожит на ветру (0 — древесина). Берётся настоящая модель породы; нет её файла —
+## дерево выращивает прежняя программа.
+## far — облегчённая копия того же дерева для дальнего вида.
+static func grow(species: String, shape: int, far := false) -> Dictionary:
+	var real: Array = models(species, far)
+	if real.is_empty() and far:
+		real = models(species)
+	if real.is_empty():
+		return sprout(species, shape)
+	return real[shape % real.size()]
+
+
+## Настоящие модели породы из файла: список частей (как у grow), по одной на дерево;
+## far — облегчённые копии (их имена кончаются на «_far»). Высота самого высокого
+## дерева породы приведена к 1. Пустой список — файла (или копий) нет.
+static func models(species: String, far := false) -> Array:
+	if _models.has(species):
+		return _models[species][1 if far else 0]
+	var list := []
+	var light := []
+	var path := MODELS % species
+	if SPECIES.has(species) and ResourceLoader.exists(path):
+		var scene := load(path) as PackedScene
+		if scene != null:
+			var root: Node = scene.instantiate()
+			var found := []
+			_find_models(root, Basis.IDENTITY, found)
+			found.sort_custom(func(a: Array, b: Array) -> bool: return String(a[0]).naturalnocasecmp_to(String(b[0])) < 0)
+			var top := 0.0
+			for item: Array in found:
+				var parts := _read_model(species, item[1], item[2])
+				if parts["order"].size() < 3:
+					continue
+				if String(item[0]).to_lower().contains("_far"):
+					light.append(parts)
+					continue
+				for v: Vector3 in parts["verts"]:
+					top = maxf(top, v.y)
+				list.append(parts)
+			root.free()
+			if top > 0.001:
+				for parts: Dictionary in list + light:
+					var verts: PackedVector3Array = parts["verts"]
+					for i in verts.size():
+						verts[i] /= top
+					parts["verts"] = verts
+			else:
+				list.clear()
+			# Облегчённые копии годятся, только если они есть у каждого дерева.
+			if light.size() != list.size():
+				light.clear()
+	_models[species] = [list, light]
+	return light if far else list
+
+
+static func _find_models(node: Node, basis: Basis, found: Array) -> void:
+	var here := basis
+	if node is Node3D:
+		# Где дерево стоит в файле, не важно: растёт оно из своей точки отсчёта.
+		here = basis * (node as Node3D).transform.basis
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		found.append([node.name, (node as MeshInstance3D).mesh, here])
+	for child in node.get_children():
+		_find_models(child, here, found)
+
+
+## Сетка модели — в части дерева. Часть с именем «listva» (или leaf) — листья:
+## им оставляем картинку и дрожь; остальное — древесина.
+static func _read_model(species: String, mesh: Mesh, basis: Basis) -> Dictionary:
+	var parts := {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "colors": PackedColorArray(),
+		"uv": PackedVector2Array(), "uv2": PackedVector2Array(), "order": PackedInt32Array()}
+	var bark: Color = SPECIES[species]["bark"]
+	var turn := basis.inverse().transposed()
+	for s in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(s)
+		if arrays[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var title := ""
+		var mat := mesh.surface_get_material(s)
+		if mat != null:
+			title = mat.resource_name.to_lower()
+		if title == "" and mesh is ArrayMesh:
+			title = (mesh as ArrayMesh).surface_get_name(s).to_lower()
+		var leafy := title.contains("list") or title.contains("leaf")
+		var first: int = parts["verts"].size()
+		var has_normals: bool = arrays[Mesh.ARRAY_NORMAL] != null
+		var has_colors: bool = arrays[Mesh.ARRAY_COLOR] != null
+		var has_uv: bool = arrays[Mesh.ARRAY_TEX_UV] != null
+		for i in verts.size():
+			parts["verts"].append(basis * verts[i])
+			parts["normals"].append((turn * arrays[Mesh.ARRAY_NORMAL][i]).normalized() if has_normals else Vector3.UP)
+			var c: Color = arrays[Mesh.ARRAY_COLOR][i] if has_colors else (Color(1, 1, 1, 0.8) if leafy else bark)
+			c.a = clampf(c.a, 0.05, 1.0) if leafy else 0.0
+			parts["colors"].append(c)
+			parts["uv"].append(arrays[Mesh.ARRAY_TEX_UV][i] if has_uv and leafy else Vector2.ZERO)
+			parts["uv2"].append(Vector2.ZERO)
+		if arrays[Mesh.ARRAY_INDEX] != null:
+			for i: int in arrays[Mesh.ARRAY_INDEX]:
+				parts["order"].append(first + i)
+		else:
+			for i in verts.size() - verts.size() % 3:
+				parts["order"].append(first + i)
+	return parts
+
+
+## Дерево прежней программы: ствол и сучья — трубки, крона — клубы листвы, повёрнутые
+## к камере (все четыре вершины клуба стоят в его середине, углы разведены в uv2).
+static func sprout(species: String, shape: int) -> Dictionary:
 	var spec: Dictionary = SPECIES[species]
 	var row: int = SPECIES.keys().find(species)
 	var rng := RandomNumberGenerator.new()

@@ -53,7 +53,9 @@ static func plant_parts(species: String, shape: int) -> Dictionary:
 	var key := [species, shape % Flora.SHAPES]
 	if _plants.has(key):
 		return _plants[key]
-	var src: Dictionary = Flora.grow(species, key[1])
+	# В файл карты идут облегчённые копии деревьев: полные модели на всю карту весят
+	# слишком много (сами они лежат в blender/flora.blend).
+	var src: Dictionary = Flora.grow(species, key[1], true)
 	var wood := _new_parts()
 	var leaf := _new_parts()
 	var wood_seen := {}
@@ -283,6 +285,9 @@ static func _gather(node: Node, land: Node3D, group: String, chunks: Array, grou
 	if node is Node3D and not node.visible:
 		return
 	if node is MultiMeshInstance3D and node.has_meta("flora"):
+		# У дерева на карте два вида — полный и облегчённый; в файл идёт один.
+		if node.get_meta("far", false):
+			return
 		var kind: Array = node.get_meta("flora")
 		var multi: MultiMesh = node.multimesh
 		var base: Transform3D = land.global_transform.affine_inverse() * node.global_transform

@@ -37,6 +37,10 @@ const SKY_COLOR := Color(0.80, 0.75, 0.72)
 const NO_CELL := Vector2i(-1, -1)
 ## Влаголюбивые растения (пальма, олеандр) растут не дальше стольких клеток от воды.
 const WET_REACH := 2
+## Растения собраны кусками карты по PLANT_CHUNK клеток: чего не видно — не рисуется.
+## Дальше PLANT_FAR клеток от камеры дерево показано облегчённой копией.
+const PLANT_CHUNK := 16
+const PLANT_FAR := 46.0
 ## Каменный жёлоб: ширина, высота бортика, шаг точек по земле; длина ручья от родника.
 const TROUGH_WIDE := 0.15
 const TROUGH_RIM := 0.06
@@ -574,7 +578,7 @@ func _build_plants() -> void:
 				var tall: float = Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
 				var v := 0.90 + ((roll >> 11) % 21) / 100.0
 				var tint := Color(v * (0.95 + ((roll >> 15) % 11) / 100.0), v, v * (0.88 + ((roll >> 18) % 17) / 100.0))
-				var key := [species, roll % Flora.SHAPES]
+				var key := [species, roll % Flora.SHAPES, x / PLANT_CHUNK, y / PLANT_CHUNK]
 				if not lists.has(key):
 					lists[key] = []
 				var at := Vector3(spot.x, relief.height_at(spot) * RISE, spot.y)
@@ -584,21 +588,30 @@ func _build_plants() -> void:
 		var species: String = key[0]
 		if not _flora_mats.has(species):
 			_flora_mats[species] = Flora.material(species, wind)
-		var multi := MultiMesh.new()
-		multi.transform_format = MultiMesh.TRANSFORM_3D
-		multi.use_colors = true
-		multi.mesh = Flora.tree(species, key[1])
-		multi.instance_count = items.size()
-		for i in items.size():
-			multi.set_instance_transform(i, items[i][0])
-			multi.set_instance_color(i, items[i][1])
-		var node := MultiMeshInstance3D.new()
-		node.multimesh = multi
-		node.set_meta("flora", key)
-		node.material_override = _flora_mats[species]
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		node.extra_cull_margin = 4.0
-		_plants.add_child(node)
+		# Вблизи — полная модель дерева, издали — её облегчённая копия.
+		var full: ArrayMesh = Flora.tree(species, key[1])
+		var light: ArrayMesh = Flora.tree(species, key[1], true)
+		for far: bool in ([false, true] if light != full else [false]):
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.use_colors = true
+			multi.mesh = light if far else full
+			multi.instance_count = items.size()
+			for i in items.size():
+				multi.set_instance_transform(i, items[i][0])
+				multi.set_instance_color(i, items[i][1])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = multi
+			node.set_meta("flora", [species, key[1]])
+			node.set_meta("far", far)
+			if far:
+				node.visibility_range_begin = PLANT_FAR
+			elif light != full:
+				node.visibility_range_end = PLANT_FAR
+			node.material_override = _flora_mats[species]
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			node.extra_cull_margin = 4.0
+			_plants.add_child(node)
 
 
 # --- Постройки ---
