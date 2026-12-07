@@ -7,6 +7,7 @@ extends RefCounted
 ## Запуск: Godot_Console.exe --path . -- --no-hud --map=<имя> --model=<файл.glb>
 
 const Flora = preload("res://view/flora.gd")
+const Water3D = preload("res://view/water3d.gd")
 
 ## Сторона картинки с раскраской земли, точек.
 const TEXTURE := 4096
@@ -127,8 +128,9 @@ static func _append(to: Dictionary, from: Dictionary, xform: Transform3D, tint: 
 		to["order"].append(base + i)
 
 
-## Части из готовой сетки игры.
-static func _from_mesh(mesh: Mesh) -> Dictionary:
+## Части из готовой сетки игры. still_water — сетка воды: ручьи стока в ней видны
+## только в дождь, в файл модели они не идут.
+static func _from_mesh(mesh: Mesh, still_water := false) -> Dictionary:
 	var parts := _new_parts()
 	for s in mesh.get_surface_count():
 		var arrays := mesh.surface_get_arrays(s)
@@ -139,6 +141,14 @@ static func _from_mesh(mesh: Mesh) -> Dictionary:
 		if arrays[Mesh.ARRAY_COLOR] != null:
 			one["colors"] = arrays[Mesh.ARRAY_COLOR]
 		one["order"] = arrays[Mesh.ARRAY_INDEX]
+		if still_water and arrays[Mesh.ARRAY_TEX_UV] != null:
+			var kinds: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+			var kept := PackedInt32Array()
+			var order: PackedInt32Array = one["order"]
+			for t in range(0, order.size(), 3):
+				if absf(kinds[order[t]].x - Water3D.RUNOFF) > 0.5:
+					kept.append_array([order[t], order[t + 1], order[t + 2]])
+			one["order"] = kept
 		_append(parts, one, Transform3D.IDENTITY, Color.WHITE)
 	return parts
 
@@ -285,7 +295,7 @@ static func _gather(node: Node, land: Node3D, group: String, chunks: Array, grou
 		elif node.material_override == land._land_mat:
 			chunks.append(node)
 		elif node.material_override == land._water_mat:
-			_append(groups["water"], _from_mesh(node.mesh), xform, Color.WHITE)
+			_append(groups["water"], _from_mesh(node.mesh, true), xform, Color.WHITE)
 		elif node.material_override == land._build_mat:
 			# Общая краска построек чуть приглушает их цвета — как в игре.
 			_append(groups[group], _from_mesh(node.mesh), xform, land._build_mat.albedo_color)

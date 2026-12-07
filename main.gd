@@ -14,6 +14,7 @@ const OverlayView = preload("res://view/overlay_view.gd")
 const WeatherView = preload("res://view/weather_view.gd")
 const Land3D = preload("res://view/land3d.gd")
 const ModelExport = preload("res://view/model_export.gd")
+const Settle = preload("res://sim/settle.gd")
 const Orbit = preload("res://view/orbit.gd")
 const Wind = preload("res://view/wind.gd")
 const Hud = preload("res://ui/hud.gd")
@@ -729,6 +730,7 @@ func _map_check_text() -> String:
 # --- Отладка: запуск с параметрами после "--" ---
 # --demo         построить пробную улицу с участками
 # --town         ровная карта с продуманным городом: богатая улица, службы, рабочая улица
+# --settle       пробное поселение на открытой карте (ставить после --map)
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
@@ -751,6 +753,10 @@ func _run_debug_args() -> void:
 			_build_demo()
 		elif arg == "--town":
 			_build_town()
+		elif arg == "--settle":
+			# Пробное поселение на открытой карте (sim/settle.gd); в файл карты не попадает.
+			var settled: Dictionary = Settle.build(world)
+			print("SETTLE %s: top=%s foot=%s houses=%d built=%s missed=%s" % [world.map_name, settled["top"], settled["foot"], settled["houses"], settled["built"], settled["missed"]])
 		elif arg == "--save":
 			_on_action("save")
 		elif arg == "--load":

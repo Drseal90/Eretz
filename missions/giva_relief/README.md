@@ -45,6 +45,16 @@
   скрипты, которыми модель построена, — `tools/relief/giva_blender.py` и
   `tools/relief/relief_to_map.py` (нужны Python и Blender).
 
+**Гива «в работе» — пробное поселение** (предложение ИИ, 2026-12-07): запуск
+`giva.bat` двойным щелчком или с `--map=giva_relief --settle --months=54`. На вершине —
+улицы, дома, цистерны и источники с каменными желобами, службы и хлеб; на ярусе под
+вершиной — роща и виноградник; у подножия на зелёной земле — колодцы, слобода и поля.
+В файл карты поселение не попадает: карта остаётся пустой (`sim/settle.gd`).
+
+**Файл объёмной модели** (для Blender: Файл → Импорт → glTF 2.0):
+`Godot_Console.exe --path . -- --no-hud --map=giva_relief --settle --months=54 --weather=calm --model=<полный путь>\giva.glb`
+Готовая модель и снимки лежат в `export/` (в git не хранятся, собираются заново).
+
 **Пересобрать карту из модели**:
 `Godot_Console.exe --headless --path . --script res://tools/draw_to_map.gd -- --mission=giva_relief`
 

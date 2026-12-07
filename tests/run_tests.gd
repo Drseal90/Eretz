@@ -98,6 +98,7 @@ func _init() -> void:
 	_test_water3d()
 	_test_hill_options()
 	_test_model_export()
+	_test_settle()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -4681,3 +4682,46 @@ func _test_model_export() -> void:
 				if col.a < 1.0 or col.r > 1.0 or col.g > 1.0 or col.b > 1.0:
 					bad = species + ": краска вершины"
 	_check(bad == "", "модель карты: каждая порода переносится в файл целиком, клубы листвы — тремя скрещёнными листами (%s)" % bad)
+
+
+func _test_settle() -> void:
+	var Settle = load("res://sim/settle.gd")
+	# На карте без входа и дорог пробное поселение не ставится.
+	var blank: RefCounted = MapEdit.blank(90, "t")
+	var nothing: Dictionary = Settle.build(blank)
+	_check(nothing["houses"] == 0 and blank.buildings.is_empty(), "пробное поселение: на карте без входа ничего не ставится")
+	for map: String in ["giva_relief"]:
+		var w: RefCounted = MapFile.load_map(MapFile.ROOT.path_join(map))
+		if w == null:
+			_check(false, "пробное поселение: карта %s не открылась" % map)
+			continue
+		var land := hash([w.terrain, w.levels])
+		var rep: Dictionary = Settle.build(w)
+		_check(hash([w.terrain, w.levels]) == land, "пробное поселение (%s): земля и высоты карты не тронуты" % map)
+		var built: Dictionary = rep["built"]
+		_check(rep["houses"] >= 30 and built.get("cistern", 0) >= 6 and built.get("well", 0) >= 3 and built.get("field", 0) >= 8 and built.get("granary", 0) == 2,
+			"пробное поселение (%s): дома, цистерны, колодцы, поля и амбары стоят (%d домов, %s)" % [map, rep["houses"], built])
+		_check(w.level_at(rep["top"]) > w.level_at(rep["foot"]), "пробное поселение (%s): город — на вершине, колодцы — у подножия" % map)
+		var loose := 0
+		for id: int in w.buildings:
+			if Water.FEED_ORDER.has(w.buildings[id]["type"]) and not Water.linked(w, id):
+				loose += 1
+		_check(built.get("source", 0) >= 2 and loose == 0, "пробное поселение (%s): от каждого колодца и цистерны идёт жёлоб к источнику (без жёлоба %d)" % [map, loose])
+		var no_road := 0
+		for i: int in w.houses:
+			if not w.house_has_road(w.cell_of(i)):
+				no_road += 1
+		_check(no_road == 0, "пробное поселение (%s): у каждого участка есть дорога" % map)
+		# Поселение живёт: за два года люди пришли и на вершину, и к подножию; жажды нет.
+		var left := 0
+		for n in 24:
+			var month: Dictionary = Month.advance(w)
+			left += month["left_thirst"]
+		var up := 0
+		var down := 0
+		for i: int in w.houses:
+			if w.level_at(w.cell_of(i)) == w.level_at(rep["top"]):
+				up += w.houses[i]["people"]
+			else:
+				down += w.houses[i]["people"]
+		_check(up >= 16 and down >= 40 and left == 0, "пробное поселение (%s): через два года живут и на вершине (%d), и у подножия (%d), от жажды никто не ушёл" % [map, up, down])
