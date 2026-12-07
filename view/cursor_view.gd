@@ -8,6 +8,9 @@ const NEUTRAL := Color(1, 1, 1, 0.75)
 const ALLOWED := Color(0.45, 0.95, 0.45, 0.95)
 const REFUSED := Color(1.0, 0.35, 0.30, 0.95)
 
+## Рельеф карты: от него зависит, куда клетка ложится на экран (поворот карты).
+var relief: RefCounted
+
 var _cell := Iso.NO_CELL
 var _level := 0.0
 var _color := NEUTRAL
@@ -30,6 +33,8 @@ func _draw() -> void:
 	if _cell == Iso.NO_CELL:
 		return
 	var top := Iso.cell_top(_cell, _level)
+	if relief != null:
+		top = relief.project(Vector2(_cell) + Vector2(_size, _size) * 0.5, _level) - Vector2(0, Iso.HALF_H * _size)
 	var pts := PackedVector2Array([
 		top,
 		top + Vector2(Iso.HALF_W, Iso.HALF_H) * _size,

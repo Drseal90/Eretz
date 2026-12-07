@@ -3,5 +3,6 @@
 	"climate": "hills",
 	"no_water": true,
 	"two_grounds": true,
-	"green_zones": 2
+	"green_zones": 2,
+	"terraces": true
 }

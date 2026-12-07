@@ -70,6 +70,7 @@ func _ready() -> void:
 	weather.relief = map_view.relief
 	weather.map_view = map_view
 	cursor = CursorView.new()
+	cursor.relief = map_view.relief
 	add_child(cursor)
 	camera = Camera2D.new()
 	add_child(camera)
@@ -176,6 +177,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
 			KEY_G: _on_action("grid")
+			KEY_Q: _turn_map(-1)
+			KEY_E: _turn_map(1)
+
+
+## Поворачивает карту на четверть оборота (step: 1 — по часовой, -1 — против).
+## Место, на которое смотрит камера, остаётся в середине экрана.
+func _turn_map(step: int) -> void:
+	var relief: RefCounted = map_view.relief
+	relief.update(world)
+	var seen: Vector2i = relief.pick(world, camera.position)
+	relief.turn = posmod(relief.turn + step, 4)
+	if seen != Iso.NO_CELL:
+		camera.position = relief.center(seen)
+	world.changed.emit()
+	cursor.queue_redraw()
 
 
 func _move_camera(offset: Vector2) -> void:
@@ -502,6 +518,8 @@ func _on_action(action: String) -> void:
 			hud.show_message(tr("MSG_NEW_MAP"))
 		"grid":
 			map_view.show_grid = not map_view.show_grid
+		"turn":
+			_turn_map(1)
 		"trade":
 			hud.toggle_trade()
 		"maps":
@@ -672,6 +690,9 @@ func _run_debug_args() -> void:
 			var cam_cell := Vector2i(int(at[0]), int(at[1]))
 			if world.in_bounds(cam_cell):
 				camera.position = map_view.relief.center(cam_cell)
+		elif arg.begins_with("--turn="):
+			# Повернуть карту: --turn=<1|2|3> четверти оборота (ставить до --cam)
+			_turn_map(int(arg.trim_prefix("--turn=")))
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
 		elif arg.begins_with("--shot="):

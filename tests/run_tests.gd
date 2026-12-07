@@ -85,6 +85,8 @@ func _init() -> void:
 	_test_mountains()
 	_test_terraces()
 	_test_giva_relief()
+	_test_terrace_walls()
+	_test_map_turn()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -3253,7 +3255,7 @@ func _test_giva_relief() -> void:
 		return
 	_check(giva.width == 140 and giva.height == 140 and giva.map_name == "giva_relief", "Гива по модели: 140×140 клеток")
 	# Игровая карта — это карта модели, приведённая настройками из draw.json.
-	MapDraw.simplify(model, {"no_water": true, "two_grounds": true, "green_zones": 2})
+	MapDraw.simplify(model, {"no_water": true, "two_grounds": true, "green_zones": 2, "terraces": true})
 	_check(model.terrain == giva.terrain and model.levels == giva.levels and model.roads == giva.roads and model.entry == giva.entry and model.exit_point == giva.exit_point, "Гива по модели: игровая карта = модель с нашими настройками (рельеф и дороги модели целы)")
 	var allowed := true
 	var level_seen := [false, false, false, false, false]
@@ -3270,6 +3272,22 @@ func _test_giva_relief() -> void:
 	_check(giva.entry != World.NO_CELL and giva.exit_point != World.NO_CELL and giva.road_count() > 100, "Гива по модели: есть вход, выход и древняя дорога")
 	var dist := Roads.distances(giva, PackedInt32Array([giva.index_of(giva.entry)]))
 	_check(giva.has_road(giva.entry) and dist[giva.index_of(giva.exit_point)] > 0, "Гива по модели: по древней дороге можно пройти от входа до выхода")
+	# Террасы: дорога с вершины соединена с главной, площадки — обычная земля.
+	var summit_road := false
+	var road_on_rock := false
+	var top_rock := 0
+	var top_all := 0
+	for i in giva.roads.size():
+		if giva.roads[i] != 0 and giva.levels[i] == 4 and dist[i] > 0:
+			summit_road = true
+		if giva.roads[i] != 0 and giva.terrain[i] == Terrain.ROCK:
+			road_on_rock = true
+		if giva.levels[i] >= 3:
+			top_all += 1
+			if giva.terrain[i] == Terrain.ROCK:
+				top_rock += 1
+	_check(summit_road and not road_on_rock, "Гива по модели: дорога с вершины холма соединена с главной дорогой и нигде не идёт по камню")
+	_check(top_rock * 5 < top_all, "Гива по модели: террасы холма — в основном обычная земля (камня %d из %d клеток)" % [top_rock, top_all])
 	# Вершина холма — самая высокая точка: камень на склонах не поднимается выше неё.
 	var Relief = load("res://view/relief.gd")
 	var relief = Relief.new()
@@ -3835,3 +3853,123 @@ func _test_water_carriers() -> void:
 	_check(kiln.goods_total("lime") == 10 and kiln.goods_total("stone") == 10, "печь за месяц пережгла 10 камня каменоломни в 10 извести")
 	var saved = World.from_dict(town.to_dict())
 	_check(saved != null and _building(saved, Vector2i(10, 3))["type"] == "source" and saved.climate == "hills" and Water.feeders(saved, saved.building_at(Vector2i(10, 3))).size() == 1, "источник, его канал и климат карты сохраняются")
+
+## Террасы на карте: камень остаётся подпорной стеной вдоль границы уровней, а
+## площадки между стенами — обычная земля, где можно строить и вести дорогу.
+func _test_terrace_walls() -> void:
+	# Холм: слева уровень 0, с x = 12 — уровень 1, с x = 20 — уровень 2. Камень модели
+	# покрывает склоны широкой полосой; поперёк идёт дорога.
+	var w := _flat_world(40)
+	for y in 40:
+		for x in 40:
+			w.levels[w.index_of(Vector2i(x, y))] = 0 if x < 12 else (1 if x < 20 else 2)
+	for y in range(4, 30):
+		for x in range(9, 24):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+	for x in range(2, 38):
+		w.terrain[w.index_of(Vector2i(x, 16))] = Terrain.PLAIN
+		w.roads[w.index_of(Vector2i(x, 16))] = 1
+	# Скала на ровном месте вдали от склона: большое пятно и совсем мелкое.
+	for y in range(32, 38):
+		for x in range(31, 37):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+	w.terrain[w.index_of(Vector2i(33, 6))] = Terrain.ROCK
+	var walls: int = MapDraw.terrace_walls(w)
+	var only_edges := true
+	var road_free := true
+	var wall_cells := 0
+	for y in range(0, 32):
+		for x in range(0, 30):
+			var c := Vector2i(x, y)
+			var at_edge: bool = x == 11 or x == 12 or x == 19 or x == 20
+			if w.terrain_at(c) == Terrain.ROCK:
+				wall_cells += 1
+				if not at_edge:
+					only_edges = false
+				if w.has_road(c):
+					road_free = false
+	_check(walls > 0 and wall_cells == walls and only_edges, "террасы: камень остался только стеной вдоль границы уровней (%d клеток)" % wall_cells)
+	_check(road_free and w.terrain_at(Vector2i(12, 16)) != Terrain.ROCK and w.terrain_at(Vector2i(12, 15)) == Terrain.ROCK, "террасы: под дорогой стены нет — в стене проход")
+	_check(w.terrain_at(Vector2i(15, 10)) == Terrain.PLAIN and w.check_house(Vector2i(15, 15)) == "", "террасы: площадка между стенами — обычная земля, у дороги ставится жильё")
+	var up := Roads.distances(w, PackedInt32Array([w.index_of(Vector2i(2, 16))]))
+	_check(up[w.index_of(Vector2i(36, 16))] > 0, "террасы: дорога проходит сквозь стены от подножия до вершины")
+	_check(w.terrain_at(Vector2i(33, 34)) == Terrain.ROCK and w.terrain_at(Vector2i(33, 6)) == Terrain.PLAIN, "террасы: большая скала на ровном месте остаётся, мелкое пятно убрано")
+	# Стена на экране: каменная клетка у границы уровней поднята ступенью, площадка ровная.
+	var Relief = load("res://view/relief.gd")
+	var relief = Relief.new()
+	relief.update(w)
+	var top: float = relief.height_at(Vector2(12.0, 10.5))
+	var low: float = relief.height_at(Vector2(10.9, 10.5))
+	_check(top - low > 0.5 * Relief.RISE and relief.hill_at(Vector2(12.0, 10.5)) > 0.9, "террасы: стена — ступень больше половины уровня (%.2f)" % (top - low))
+	_check(absf(relief.height_at(Vector2(16.5, 10.5)) - relief.height_at(Vector2(15.5, 10.5))) < 0.01, "террасы: площадка между стенами ровная")
+	var MapView = load("res://view/map_view.gd")
+	_check(FileAccess.file_exists(MapView.ART_GROUND + "wall.png") and MapView.WALL_KIND in MapView.BLEND_ORDER, "террасы: у стены своя картинка каменной кладки")
+	_check(MapView.BLEND_RANK[MapView.TUFT_KIND] == 0 and MapView.BLEND_ORDER[0] == MapView.TUFT_KIND, "земля: пучки сухой травы лежат под всеми покровами — настоящая трава и камень их закрывают")
+
+
+## Поворот карты на четверть оборота: меняется только вид, правила те же.
+func _test_map_turn() -> void:
+	var Relief = load("res://view/relief.gd")
+	var MapView = load("res://view/map_view.gd")
+	var w := World.new()
+	MapGen.generate(w, 24, 30, 4321)
+	var relief = Relief.new()
+	relief.update(w)
+	var cells := [Vector2i(0, 0), Vector2i(23, 0), Vector2i(0, 29), Vector2i(23, 29), Vector2i(7, 19), Vector2i(15, 4)]
+	var start: Vector2 = relief.center(Vector2i(7, 19))
+	var seen := {}
+	var pick_ok := true
+	var back_ok := true
+	var rows_ok := true
+	var near_ok := true
+	for turn in 4:
+		relief.turn = turn
+		seen[relief.center(Vector2i(7, 19))] = true
+		for c: Vector2i in cells:
+			if w.terrain_at(c) != Terrain.ROCK and relief.pick(w, relief.center(c)) != c:
+				pick_ok = false
+			var g := Vector2(c) + Vector2(0.3, 0.8)
+			if not relief.unspin(relief.spin(g)).is_equal_approx(g):
+				back_ok = false
+		# Каждая клетка попадает ровно в один ряд глубины, и ближняя клетка — в более поздний.
+		var view = MapView.new()
+		view.world = w
+		view.relief = relief
+		var count := 0
+		for s in range(24 + 30 - 1):
+			for c: Vector2i in view._row_cells(s):
+				count += 1
+				if relief.row_of(c) != s or not w.in_bounds(c):
+					rows_ok = false
+		view.free()
+		if count != 24 * 30:
+			rows_ok = false
+		# Ближняя клетка постройки 3×3 — та, что рисуется последней из девяти.
+		var near: Vector2i = relief.near_cell(Vector2i(5, 5), 3)
+		for dy in 3:
+			for dx in 3:
+				if relief.row_of(Vector2i(5 + dx, 5 + dy)) > relief.row_of(near):
+					near_ok = false
+		# Клетка ближе к зрителю — ниже на экране.
+		if relief.project(Vector2(3, 3), 0.0).y >= relief.project(relief.unspin(relief.spin(Vector2(3, 3)) + Vector2(1, 1)), 0.0).y:
+			rows_ok = false
+	_check(seen.size() == 4, "поворот: у карты четыре разных вида — по четверти оборота")
+	_check(pick_ok, "поворот: при любом повороте указатель попадает в ту клетку, на которую наведён")
+	_check(back_ok, "поворот: перевод точки в повёрнутую сетку и обратно даёт ту же точку")
+	_check(rows_ok, "поворот: клетки рисуются от дальних к ближним, каждая один раз")
+	_check(near_ok, "поворот: постройка рисуется на своей ближней к зрителю клетке")
+	relief.turn = 0
+	_check(relief.center(Vector2i(7, 19)).is_equal_approx(start), "поворот: четыре четверти возвращают карту в исходный вид")
+	# Высоты и правила от поворота не зависят; сетка земли пересобирается целиком.
+	var view = MapView.new()
+	view._ready()
+	view.world = w
+	view.relief.update(w)
+	view._sync_ground()
+	var height: float = view.relief.height_at(Vector2(7.5, 19.5))
+	view.relief.turn = 1
+	view._sync_ground()
+	_check(view.rebuilt_rows == 24 + 30 - 1 and view.relief.height_at(Vector2(7.5, 19.5)) == height, "поворот: земля перерисована целиком, высоты те же")
+	view._sync_ground()
+	_check(view.rebuilt_rows == 0, "поворот: без нового поворота земля заново не собирается")
+	view.free()

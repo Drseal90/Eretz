@@ -18,7 +18,7 @@ const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 ## Вода (ТЗ C5): хранилища, источник для водоносов, печь извести, обмазка и чистка.
 const TOOLS_5 := ["cistern", "source", "flood_store", "lime_kiln", "plaster", "clean"]
 const LAYERS := ["water", "bread", "services", "troubles"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["turn", "BTN_TURN"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 const Balance = preload("res://data/balance.gd")

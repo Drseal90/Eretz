@@ -27,9 +27,9 @@ const ROCK_SUB := 5
 ## Гора в разрезе: у подножия отвесная стена высотой ROCK_WALL уровней (набирается
 ## тем быстрее, чем больше ROCK_WALL_RATE), выше — склон к гребню, ROCK_SLOPE уровней
 ## на клетку.
-const ROCK_WALL := 1.8
+const ROCK_WALL := 1.1
 const ROCK_WALL_RATE := 3.0
-const ROCK_SLOPE := 2.4
+const ROCK_SLOPE := 1.3
 ## Дальше этого числа клеток от края камня гора уже не растёт.
 const ROCK_REACH := 4
 ## Подножие: контур горы скруглён (без «кирпичиков» по клеткам) и слегка гуляет;
@@ -49,6 +49,10 @@ const TERRACE_WALL := 0.35
 const TERRACE_CRAGS := 0.22
 ## Самая высокая гора над землёй, в уровнях (для раскраски от подножия к вершине).
 const ROCK_TOP := ROCK_WALL + ROCK_SLOPE * ROCK_REACH
+
+## Поворот карты: 0…3 четверти оборота. Меняет только то, как карта ложится на
+## экран; высоты и правила от него не зависят.
+var turn := 0
 
 var _w := 0
 var _h := 0
@@ -253,10 +257,16 @@ func _build_rock(old: PackedByteArray, old_levels: PackedByteArray) -> void:
 					var share := _rock_share(g) - 0.5 - FOOT_WOBBLE * (_foot.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
 					var foot := smoothstep(0.0, FOOT_WIDTH, share) * minf(sqrt(to_side) * 3.0, 1.0)
 					# На ровном месте — гора; на склоне холма — уступы-террасы.
-					var span := _field_at(_up, g) - _field_at(_low, g)
-					var hill := clampf((span - CLIFF_FLAT) / (CLIFF_HILL - CLIFF_FLAT), 0.0, 1.0)
+					var hill := hill_at(g)
 					vals[j * n + i] = lerpf(rock_rise(g, deep * foot), terrace_rise(g) * foot, hill)
 			_rock[at] = vals
+
+
+## Насколько точка карты — склон холма: 0 — ровное место (камень там — гора),
+## 1 — склон (камень там — стена террасы).
+func hill_at(g: Vector2) -> float:
+	var span := _field_at(_up, g) - _field_at(_low, g)
+	return clampf((span - CLIFF_FLAT) / (CLIFF_HILL - CLIFF_FLAT), 0.0, 1.0)
 
 
 ## Доля камня вокруг точки: 1 в середине каменной клетки, 0 в середине некаменной,
@@ -400,14 +410,74 @@ func cell_steep(c: Vector2i) -> float:
 	return maxf(maxf(a, b), maxf(d, e)) - minf(minf(a, b), minf(d, e))
 
 
+## Точка карты в повёрнутой сетке — той, что видит зритель: её дальний угол вверху экрана.
+func spin(g: Vector2) -> Vector2:
+	match turn:
+		1: return Vector2(_h - g.y, g.x)
+		2: return Vector2(_w - g.x, _h - g.y)
+		3: return Vector2(g.y, _w - g.x)
+	return g
+
+
+## Обратно: из повёрнутой сетки в точку карты.
+func unspin(v: Vector2) -> Vector2:
+	match turn:
+		1: return Vector2(v.y, _h - v.x)
+		2: return Vector2(_w - v.x, _h - v.y)
+		3: return Vector2(_w - v.y, v.x)
+	return v
+
+
+## Направление (уклон, ветер) в повёрнутой сетке.
+func spin_dir(d: Vector2) -> Vector2:
+	match turn:
+		1: return Vector2(-d.y, d.x)
+		2: return -d
+		3: return Vector2(d.y, -d.x)
+	return d
+
+
+## Клетка сетки w×h по её месту в повёрнутой сетке (годится и для мелкой сетки горы).
+func unspin_cell(v: Vector2i, w: int, h: int) -> Vector2i:
+	match turn:
+		1: return Vector2i(v.y, h - 1 - v.x)
+		2: return Vector2i(w - 1 - v.x, h - 1 - v.y)
+		3: return Vector2i(w - 1 - v.y, v.x)
+	return v
+
+
+## Ряд глубины клетки: чем больше, тем ближе к зрителю (рисуется позже).
+func row_of(c: Vector2i) -> int:
+	match turn:
+		1: return _h - 1 - c.y + c.x
+		2: return _w - 1 - c.x + _h - 1 - c.y
+		3: return c.y + _w - 1 - c.x
+	return c.x + c.y
+
+
+## Ближняя к зрителю клетка квадрата size×size с дальним углом origin (при повороте 0).
+func near_cell(origin: Vector2i, size: int) -> Vector2i:
+	match turn:
+		1: return origin + Vector2i(size - 1, 0)
+		2: return origin
+		3: return origin + Vector2i(0, size - 1)
+	return origin + Vector2i(size - 1, size - 1)
+
+
+## Точка экрана для точки карты g (в клетках) на высоте lv.
+func project(g: Vector2, lv: float) -> Vector2:
+	var v := spin(g)
+	return Vector2((v.x - v.y) * Iso.HALF_W, (v.x + v.y) * Iso.HALF_H - lv * Iso.LEVEL_H)
+
+
 ## Точка экрана для точки карты (в клетках), лежащей на земле.
 func ground(g: Vector2) -> Vector2:
-	return Vector2((g.x - g.y) * Iso.HALF_W, (g.x + g.y) * Iso.HALF_H - height_at(g) * Iso.LEVEL_H)
+	return project(g, height_at(g))
 
 
 ## Середина клетки на экране.
 func center(c: Vector2i) -> Vector2:
-	return Iso.cell_center(c, cell_height(c))
+	return project(Vector2(c) + Vector2(0.5, 0.5), cell_height(c))
 
 
 ## Клетка под точкой экрана: луч от зрителя опускается, пока не коснётся земли, —
@@ -418,7 +488,7 @@ func pick(world: RefCounted, p: Vector2) -> Vector2i:
 	for k in range(ceili(_top / PICK_STEP) + 1, -1, -1):
 		var lv := k * PICK_STEP
 		var b := (p.y + lv * Iso.LEVEL_H) / Iso.HALF_H
-		var g := Vector2((a + b) * 0.5, (b - a) * 0.5)
+		var g := unspin(Vector2((a + b) * 0.5, (b - a) * 0.5))
 		if g.x >= 0.0 and g.y >= 0.0 and g.x < _w and g.y < _h and height_at(g) >= lv - 0.0001:
 			return Vector2i(floori(g.x), floori(g.y))
 	return Iso.NO_CELL

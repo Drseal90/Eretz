@@ -19,6 +19,12 @@ const SPRING_SHARE := 0.10
 ## Ближе этого числа клеток второй родник из одного пятна не ставится.
 const SPRING_GAP := 3
 
+## Террасы: как близко к камню модели ставится стена и на каком расстоянии от
+## перепада высот камень ещё считается склоном (а не отдельной скалой на ровном месте).
+const TERRACE_NEAR := 2
+const TERRACE_FLAT := 4
+## Каменное пятно на ровном месте меньше этого числа клеток убирается.
+const TERRACE_SPOT := 24
 const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]
 const ROAD := Terrain.COUNT
 const CLASSES := Terrain.COUNT + 1
@@ -143,6 +149,74 @@ static func simplify(world: RefCounted, options: Dictionary) -> void:
 				world.terrain[i] = Terrain.PLAIN
 	if options.has("green_zones"):
 		keep_green_zones(world, int(options["green_zones"]))
+	if options.get("terraces", false):
+		terrace_walls(world)
+
+
+## Каменные склоны холма становятся террасами: камень остаётся только полосой вдоль
+## границы уровней (это подпорная стена), а сами площадки между стенами — обычная
+## земля, где можно строить и вести дорогу. Стена ставится там, где у модели рядом
+## (не дальше TERRACE_NEAR клеток) был камень; под дорогой стены нет — там проход.
+## Камень на ровном месте, вдали от перепада высот, остаётся как был.
+## Возвращает, сколько клеток стало стеной.
+static func terrace_walls(world: RefCounted) -> int:
+	var w: int = world.width
+	var h: int = world.height
+	var rock := PackedByteArray()
+	rock.resize(w * h)
+	for i in w * h:
+		rock[i] = 1 if world.terrain[i] == Terrain.ROCK else 0
+	var walls := 0
+	for y in h:
+		for x in w:
+			var i := y * w + x
+			var level: int = world.levels[i]
+			# Есть ли рядом камень модели и перепад высот.
+			var near_rock := false
+			var on_slope := false
+			var edge := false
+			for dy in range(-TERRACE_FLAT, TERRACE_FLAT + 1):
+				for dx in range(-TERRACE_FLAT, TERRACE_FLAT + 1):
+					var nx := x + dx
+					var ny := y + dy
+					if nx < 0 or ny < 0 or nx >= w or ny >= h:
+						continue
+					var n := ny * w + nx
+					if world.levels[n] != level:
+						on_slope = true
+						if absi(dx) + absi(dy) == 1:
+							edge = true
+					if rock[n] == 1 and absi(dx) <= TERRACE_NEAR and absi(dy) <= TERRACE_NEAR:
+						near_rock = true
+			var free: bool = world.roads[i] == 0 and Vector2i(x, y) != world.entry and Vector2i(x, y) != world.exit_point
+			if edge and near_rock and free:
+				world.terrain[i] = Terrain.ROCK
+				walls += 1
+			elif rock[i] == 1 and on_slope:
+				world.terrain[i] = Terrain.PLAIN
+			elif rock[i] == 1:
+				rock[i] = 2
+	# Камень на ровном месте остаётся скалой, только если пятно не совсем мелкое.
+	for start in w * h:
+		if rock[start] != 2:
+			continue
+		var spot := PackedInt32Array([start])
+		rock[start] = 3
+		var at := 0
+		while at < spot.size():
+			var i := spot[at]
+			at += 1
+			for step in [1, -1, w, -w]:
+				var n: int = i + step
+				if n < 0 or n >= w * h or (absi(step) == 1 and n / w != i / w):
+					continue
+				if rock[n] == 2:
+					rock[n] = 3
+					spot.append(n)
+		if spot.size() < TERRACE_SPOT:
+			for i in spot:
+				world.terrain[i] = Terrain.PLAIN
+	return walls
 
 
 ## Оставляет на карте не больше count зелёных зон — самые большие; остальная зелёная
