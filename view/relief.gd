@@ -61,6 +61,10 @@ const ROCK_TOP := ROCK_WALL + ROCK_SLOPE * ROCK_REACH
 ## Поворот карты: 0…3 четверти оборота. Меняет только то, как карта ложится на
 ## экран; высоты и правила от него не зависят.
 var turn := 0
+## Camera of the 3D view (view/orbit.gd): when set, map points go to the screen through it.
+var lens: RefCounted
+var lens_view := Vector2(1600, 900)
+const LENS_RISE := 0.41
 
 var _w := 0
 var _h := 0
@@ -511,6 +515,9 @@ func far_cell(origin: Vector2i, size: int) -> Vector2i:
 
 ## Точка экрана для точки карты g (в клетках) на высоте lv.
 func project(g: Vector2, lv: float) -> Vector2:
+	if lens != null:
+		var on_screen: Vector2 = lens.screen_of(Vector3(g.x, lv * LENS_RISE, g.y), lens_view)
+		return on_screen if is_finite(on_screen.x) else Vector2(-100000, -100000)
 	var v := spin(g)
 	return Vector2((v.x - v.y) * Iso.HALF_W, (v.x + v.y) * Iso.HALF_H - lv * Iso.LEVEL_H)
 

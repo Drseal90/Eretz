@@ -502,3 +502,58 @@ static func _civic(k: Kit, s: float, type: String, pick: int) -> void:
 	for x in [-0.5, 0.5]:
 		k.box(Vector3(x, 0.06, 0.40), Vector3(0.50, 0.07, 0.12), WOOD, 0.0, false)
 	k.box(Vector3(0, 0.06, 0.205), Vector3(0.30, 0.34, 0.012), DOOR, 0.0, false)
+
+
+# --- Люди на улицах и мелочи ---
+
+const SKIN := Color(0.78, 0.60, 0.46)
+const DRESS := Color(0.72, 0.30, 0.26)
+const TUNIC := Color(0.52, 0.42, 0.28)
+const DONKEY := Color(0.50, 0.46, 0.42)
+
+
+## Человек на улице (смотрит вдоль +z). kind: "water" — жительница с пустым кувшином,
+## "water_full" — с полным, "goods" — носильщик с мешком, "service" — ходок службы
+## в одежде цвета cloth, "donkey" — погонщик с ослом и бурдюками.
+static func figure(kind: String, cloth: Color = TUNIC) -> Kit:
+	var k := Kit.new()
+	var body := DRESS if kind.begins_with("water") else (cloth if kind == "service" else TUNIC)
+	var side := 0.0
+	if kind == "donkey":
+		side = -0.10
+		k.box(Vector3(0.06, 0.09, 0.0), Vector3(0.09, 0.10, 0.26), DONKEY, 0.0, false)
+		k.box(Vector3(0.06, 0.15, 0.16), Vector3(0.06, 0.08, 0.10), DONKEY * 0.9, 0.0, false)
+		for x in [0.03, 0.09]:
+			for z in [-0.10, 0.10]:
+				k.box(Vector3(x, 0.0, z), Vector3(0.025, 0.09, 0.025), DONKEY * 0.8, 0.0, false)
+		for x in [0.0, 0.12]:
+			k.ball(Vector3(x, 0.14, -0.02), 0.05, Color(0.34, 0.25, 0.18), false, 1.1, 6)
+	k.box(Vector3(side, 0.0, 0.0), Vector3(0.09, 0.21, 0.065), body, 0.0, false)
+	k.ball(Vector3(side, 0.245, 0.0), 0.04, SKIN, false, 1.0, 7)
+	match kind:
+		"water", "water_full":
+			k.tube(Vector3(side, 0.28, 0.0), 0.028, 0.06, CLAY if kind == "water" else WATER, 0.018, 7, false)
+		"goods":
+			k.ball(Vector3(side, 0.20, -0.05), 0.055, Color(0.88, 0.78, 0.46), false, 1.1, 6)
+		"service":
+			k.box(Vector3(side + 0.065, 0.0, 0.02), Vector3(0.012, 0.30, 0.012), WOOD, 0.0, false)
+	return k
+
+
+## Застава на дороге: два столба и красная перекладина.
+static func roadblock() -> Kit:
+	var k := Kit.new()
+	for x in [-0.36, 0.36]:
+		k.box(Vector3(x, 0.0, 0.0), Vector3(0.06, 0.30, 0.06), WOOD)
+	k.box(Vector3(0.0, 0.20, 0.0), Vector3(0.78, 0.05, 0.04), Color(0.74, 0.20, 0.16), 0.0, false)
+	return k
+
+
+## Знак беды над домом: синий шар — жажда, рыжий — голод.
+static func alarm(thirst: bool, hunger: bool) -> Kit:
+	var k := Kit.new()
+	if thirst:
+		k.ball(Vector3(-0.10 if hunger else 0.0, 0.0, 0.0), 0.09, Color(0.20, 0.45, 0.95), false, 1.0, 8)
+	if hunger:
+		k.ball(Vector3(0.10 if thirst else 0.0, 0.0, 0.0), 0.09, Color(0.90, 0.38, 0.14), false, 1.0, 8)
+	return k

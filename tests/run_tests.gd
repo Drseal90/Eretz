@@ -91,6 +91,8 @@ func _init() -> void:
 	_test_build3d()
 	_test_rock_gen()
 	_test_turn_build()
+	_test_terrace_gen()
+	_test_view3d_port()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -3259,7 +3261,7 @@ func _test_giva_relief() -> void:
 		return
 	_check(giva.width == 140 and giva.height == 140 and giva.map_name == "giva_relief", "Гива по модели: 140×140 клеток")
 	# Игровая карта — это карта модели, приведённая настройками из draw.json.
-	MapDraw.simplify(model, {"no_water": true, "two_grounds": true, "green_zones": 2, "terraces": true})
+	MapDraw.simplify(model, {"no_water": true, "two_grounds": true, "green_zones": 2, "terraces": true, "farm_terraces": {"soil": 0}})
 	_check(model.terrain == giva.terrain and model.levels == giva.levels and model.roads == giva.roads and model.entry == giva.entry and model.exit_point == giva.exit_point, "Гива по модели: игровая карта = модель с нашими настройками (рельеф и дороги модели целы)")
 	var allowed := true
 	var level_seen := [false, false, false, false, false]
@@ -4216,3 +4218,154 @@ func _test_turn_build() -> void:
 				face_ok = false
 	_check(far_ok, "поворот: постройка ставится от клетки под указателем к зрителю при любом повороте карты")
 	_check(face_ok, "поворот: шаг ходока на экране совпадает с его повёрнутым направлением (водонос смотрит, куда идёт)")
+
+
+## Технология террасных гор (sim/terrace_gen.gd): стены, проезды, стройка, почва, вода.
+func _test_terrace_gen() -> void:
+	var TerraceGen = load("res://sim/terrace_gen.gd")
+	var w: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(w, 5)
+	var tiers_seen := [0, 0, 0, 0, 0]
+	for lv in w.levels:
+		tiers_seen[lv] += 1
+	_check(tiers_seen.min() > 150 and w.level_at(Vector2i(45, 45)) == 4 and w.level_at(Vector2i(2, 2)) == 0, "террасы: холм насыпан пятью ярусами — вершина в середине, низина по краям (%s)" % str(tiers_seen))
+	for x in 90:
+		w.levels[86 * 90 + x] = 0
+		w.place_road(Vector2i(x, 86))
+	w.entry = Vector2i(0, 86)
+	w.exit_point = Vector2i(89, 86)
+	var plain_before := 0
+	for t in w.terrain:
+		if t == Terrain.FERTILE:
+			plain_before += 1
+	var result: Dictionary = TerraceGen.build(w, {"soil": 0.5, "seed": 5})
+	var rock := 0
+	var rock_on_road := 0
+	var soil_ok := true
+	var soil := 0
+	for i in w.terrain.size():
+		var c := Vector2i(i % 90, i / 90)
+		if w.terrain[i] == Terrain.ROCK:
+			rock += 1
+			if w.has_road(c):
+				rock_on_road += 1
+		elif w.terrain[i] == Terrain.FERTILE:
+			soil += 1
+			if not TerraceGen._holds_soil(w, c):
+				soil_ok = false
+	_check(result["walls"] > 300 and rock >= result["walls"] - result["gaps"] * 8 and rock_on_road == 0, "террасы: подпорные стены стоят по уступам холма, под дорогой стены нет (%d клеток)" % result["walls"])
+	_check(result["gaps"] >= 8, "террасы: в стенах оставлены проезды (%d)" % result["gaps"])
+	_check(result["cut"] <= 3 and result["summit_steps"] > 0, "террасы: от входа можно дойти до каждого яруса и до вершины (отрезано клеток: %d)" % result["cut"])
+	var tiers: Array = result["tiers"]
+	var live_ok := true
+	for lv in tiers.size():
+		var t: Dictionary = tiers[lv]
+		if t["build"] < 100 or t["fields"] < 20 or t["cisterns"] < 10 or t["steps"] < 0:
+			live_ok = false
+		if (lv == 0) != (t["wells"] > 0):
+			live_ok = false
+	_check(tiers.size() == 5 and live_ok, "террасы: на каждом ярусе есть место под дома, под поля 3×3 и под цистерну у скалы; колодцы — только в низине")
+	_check(soil == result["soil"] and soil > 50 and soil_ok and plain_before == 0, "террасы: почва лежит полосой за подпорной стеной (%d клеток)" % soil)
+	_check(tiers[1]["steps"] < tiers[4]["steps"], "террасы: до верхнего яруса от входа дальше, чем до нижнего")
+	# Дорога на вершину идёт через проезды и не круче одного уровня за шаг.
+	var roads_before: int = w.road_count()
+	var length: int = TerraceGen.road_to_summit(w, Vector2i(45, 86))
+	var top_road := false
+	var steep := false
+	for i in w.terrain.size():
+		var c := Vector2i(i % 90, i / 90)
+		if not w.has_road(c):
+			continue
+		if w.levels[i] == 4:
+			top_road = true
+		if w.terrain[i] == Terrain.ROCK:
+			steep = true
+	_check(length > 30 and w.road_count() > roads_before and top_road and not steep, "террасы: дорога от главной дороги поднимается на вершину (%d клеток) и не идёт по стене" % length)
+	var alone := 0
+	for i in w.terrain.size():
+		var c := Vector2i(i % 90, i / 90)
+		if w.has_road(c) and not (w.has_road(c + Vector2i(1, 0)) or w.has_road(c - Vector2i(1, 0)) or w.has_road(c + Vector2i(0, 1)) or w.has_road(c - Vector2i(0, 1))):
+			alone += 1
+	_check(alone == 0, "террасы: дорога на вершину соединена с главной дорогой")
+	# Без дорог и без готовых проездов технология сама пробивает путь на каждый ярус.
+	var bare: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(bare, 5)
+	var closed: Dictionary = TerraceGen.build(bare, {"soil": 0.0, "gap_every": 100000})
+	var green := 0
+	for t in bare.terrain:
+		if t == Terrain.FERTILE:
+			green += 1
+	_check(closed["cut"] <= 3 and closed["summit_steps"] > 0 and closed["gaps"] >= 4, "террасы: если проездов нет, они пробиваются сами — вершина доступна")
+	_check(green == 0 and closed["soil"] == 0, "террасы: при настройке «без почвы» зелёных полос нет")
+	# Одно зерно — одна и та же гора; две вершины — холм шире.
+	var twin: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(twin, 5)
+	var wide: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(wide, 5, {"peaks": 2})
+	var low := 0
+	var low_wide := 0
+	for i in twin.levels.size():
+		low += 1 if twin.levels[i] == 0 else 0
+		low_wide += 1 if wide.levels[i] == 0 else 0
+	TerraceGen.hill(bare, 5)
+	_check(twin.levels == bare.levels and low_wide < low, "террасы: одно зерно — тот же холм; со второй вершиной холм шире")
+	_check(TerraceGen.text(result).contains("ярус 4") and TerraceGen.text(result).contains("проездов"), "террасы: отчёт по ярусам читается словами")
+	# Карта Гивы собрана по этой технологии: на холме четыре кольца стен.
+	var giva: RefCounted = MapFile.load_map("res://missions/giva_relief")
+	var rep: Dictionary = TerraceGen.report(giva)
+	var rings := 0
+	for lv in range(1, 5):
+		# Кольцо между ярусами lv-1 и lv: камень этого уровня, под которым уровень ниже.
+		var ring := 0
+		for i in giva.terrain.size():
+			if giva.terrain[i] != Terrain.ROCK or giva.levels[i] != lv:
+				continue
+			for side: Vector2i in TerraceGen.SIDES:
+				var n: Vector2i = Vector2i(i % giva.width, i / giva.width) + side
+				if giva.in_bounds(n) and giva.level_at(n) == lv - 1:
+					ring += 1
+					break
+		if ring > 40:
+			rings += 1
+	_check(rings == 4, "террасы: на холме Гивы четыре кольца подпорных стен — по одному на каждый уступ (%d)" % rings)
+	_check(rep["cut"] <= 3 and rep["summit_steps"] > 0 and rep["tiers"][4]["fields"] > 100, "террасы: на Гиве с террасами доступен каждый ярус, на вершине есть место под поля")
+
+
+## Объёмная карта — главный вид: слои и погода рисуются через её камеру, люди на
+## улицах, заставы и знаки бед — объёмные.
+func _test_view3d_port() -> void:
+	var Relief = load("res://view/relief.gd")
+	var Orbit = load("res://view/orbit.gd")
+	var Build3D = load("res://view/build3d.gd")
+	var w := World.new()
+	MapGen.generate(w, 24, 30, 4321)
+	var relief = Relief.new()
+	relief.update(w)
+	var flat: Vector2 = relief.center(Vector2i(7, 19))
+	var o = Orbit.new()
+	o.goal_target = Vector3(12, 0, 15)
+	o.goal_yaw = 0.7
+	o.snap()
+	relief.lens = o
+	relief.lens_view = Vector2(1600, 900)
+	var g := Vector2(7.5, 19.5)
+	var seen: Vector2 = relief.center(Vector2i(7, 19))
+	_check(seen.distance_to(o.screen_of(Vector3(g.x, relief.height_at(g) * Relief.LENS_RISE, g.y), Vector2(1600, 900))) < 0.01 and seen.distance_to(flat) > 1.0,
+		"объём: слои и погода ставят клетку на экран через объёмную камеру")
+	o.goal_target = Vector3(7.5, relief.height_at(g) * Relief.LENS_RISE, 19.5)
+	o.snap()
+	_check(relief.center(Vector2i(7, 19)).distance_to(Vector2(800, 450)) < 0.5, "объём: клетка, на которую смотрит камера, — в середине экрана и для слоёв")
+	relief.lens = null
+	_check(relief.center(Vector2i(7, 19)).is_equal_approx(flat), "объём: без объёмной камеры слои рисуются как на плоской карте")
+	var kinds_ok := true
+	for kind in ["water", "water_full", "goods", "service", "donkey"]:
+		var kit = Build3D.figure(kind, Color(0.4, 0.7, 0.95))
+		var top := 0.0
+		for v: Vector3 in kit.verts:
+			top = maxf(top, v.y)
+		if kit.verts.size() < 24 or top < 0.2 or top > 0.4:
+			kinds_ok = false
+	_check(kinds_ok, "объём: у каждого человека на улице есть объёмная фигурка в рост меньше дома")
+	_check(Build3D.figure("donkey").verts.size() > Build3D.figure("goods").verts.size(), "объём: погонщик идёт с ослом")
+	_check(Build3D.roadblock().verts.size() > 0 and Build3D.alarm(true, true).verts.size() == 2 * Build3D.alarm(true, false).verts.size() and Build3D.alarm(false, false).verts.is_empty(),
+		"объём: застава и знаки бед над домом (жажда, голод) собираются")

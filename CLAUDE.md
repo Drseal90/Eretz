@@ -14,7 +14,8 @@
   `--grid`, `--zoom=`, `--save`, `--load`, `--paint-test`, `--months=<N>`, `--weather=<rain|storm|dust|calm>` — погода для снимка,
   `--map=<имя>` — карта из `missions/<имя>`, `--cam=<x,y>`, `--no-hud`,
   `--turn=<1|2|3>` — повернуть карту на четверти оборота (ставить до `--cam`),
-  `--3d` — объёмная карта, к ней `--yaw=<градусы>`, `--tilt=<градусы>`, `--dist=<клеток>`,
+  `--yaw=<градусы>`, `--tilt=<градусы>`, `--dist=<клеток>` — вид объёмной карты (она
+  главная), `--flat` — прежняя плоская карта (к ней `--turn`, `--zoom`),
   `--climate=<hills|shephelah|negev|aravah>` — включить
   движок воды `sim/water.gd`).
 - Числа баланса — только в `data/balance.gd`; месячный расчёт — в `sim/month.gd`.
@@ -30,10 +31,16 @@
   `Godot_Console.exe --headless --path . --script res://tools/draw_to_map.gd -- --mission=<имя>`
   по настройкам `missions/<имя>/source/draw.json` (`two_grounds`, `green_zones`,
   `no_water`, `terraces`, `climate`, `model`).
-- Объёмная карта (клавиша F6, пробный вид): `view/land3d.gd` — земля, деревья,
-  постройки; `view/orbit.gd` — камера (плавный поворот, наклон, приближение, указатель);
-  `view/build3d.gd` — постройки из простых тел. Высоты те же — из `view/relief.gd`.
-  Людей, погоды и слоёв в объёмном виде пока нет.
+- Объёмная карта — главный вид (F6 — плоская): `view/land3d.gd` — земля, деревья,
+  постройки, люди на улицах; `view/orbit.gd` — камера (плавный поворот, наклон,
+  приближение, указатель); `view/build3d.gd` — постройки и фигурки из простых тел.
+  Высоты те же — из `view/relief.gd`. Слои и погода — прежние плоские картинки
+  (`view/overlay_view.gd`, `view/weather_view.gd`), на экран их ставит объёмная камера
+  (`relief.lens`).
+- Террасные горы: `sim/terrace_gen.gd` — стены по уступам, проезды, почва за стеной,
+  отчёт по ярусам (стройка, поля, цистерны, колодцы, шаги от входа). В `draw.json`
+  это настройка `farm_terraces` (`{"soil": доля}`); новую гору с террасами делает
+  `Godot_Console.exe --headless --path . --script res://tools/make_hill.gd -- --mission=<имя>`.
 - Горы: где камень — `sim/rock_gen.gd` (карту с горами делает
   `Godot_Console.exe --headless --path . --script res://tools/make_rocks.gd -- --mission=<имя>`),
   форму горы (осыпь, пласты, гребни, промоины) — `rock_rise` в `view/relief.gd`.

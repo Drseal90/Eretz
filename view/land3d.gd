@@ -10,6 +10,8 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Orbit = preload("res://view/orbit.gd")
 const Build3D = preload("res://view/build3d.gd")
+const World = preload("res://sim/world.gd")
+const Overlay = preload("res://view/overlay_view.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -21,6 +23,8 @@ const CHUNK := 20
 ## Точек плоской карты в одной клетке — по ней считаются размеры картинок деревьев.
 const PX := 45.25
 const SKIRT := 2.5
+const PERSON := 1.25
+const ALARM_HEIGHT := 1.05
 ## Откуда светит солнце: сверху-слева при исходном виде, как на макете.
 const SUN_FROM := Vector3(-0.62, 0.66, 0.42)
 const SUN_COLOR := Color(1.0, 0.95, 0.84)
@@ -98,7 +102,7 @@ void fragment() {
 	// Осыпь у подножия: мелкий светлый щебень на границе камня и земли.
 	float scree = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
 	mount = mix(mount, top * vec3(0.98, 0.93, 0.84) * (0.9 + 0.2 * n3), scree * (1.0 - side) * 0.7);
-	vec3 terrace = mix(mix(col, top, 0.30), masonry * vec3(1.0, 0.96, 0.86), smoothstep(0.07, 0.22, steep));
+	vec3 terrace = mix(mix(col, top, 0.30), masonry * masonry * vec3(1.02, 0.94, 0.78), smoothstep(0.07, 0.22, steep));
 	vec3 rocky = mix(mount, terrace, smoothstep(0.35, 0.65, e.g));
 	col = mix(col, rocky, stone);
 
@@ -144,6 +148,7 @@ var relief: RefCounted
 ## Плоская карта: у неё берём картинки деревьев и те же случайные числа клеток.
 var map_view: Node2D
 var orbit := Orbit.new()
+var walkers: Node
 var camera: Camera3D
 var show_grid := false:
 	set(value):
@@ -155,6 +160,10 @@ var _sun: DirectionalLight3D
 var _land: Node3D
 var _plants: Node3D
 var _town: Node3D
+var _people: Node3D
+var _blocks: Node3D
+var _figures := []
+var _blocks_key := 0
 var _mark: MeshInstance3D
 var _mark_mat: StandardMaterial3D
 var _land_mat: ShaderMaterial
@@ -203,6 +212,10 @@ func _ready() -> void:
 	add_child(_plants)
 	_town = Node3D.new()
 	add_child(_town)
+	_people = Node3D.new()
+	add_child(_people)
+	_blocks = Node3D.new()
+	add_child(_blocks)
 	_mark = MeshInstance3D.new()
 	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mark_mat = StandardMaterial3D.new()
@@ -232,7 +245,7 @@ func _ready() -> void:
 	_plant_shader.code = PLANT_SHADER
 	_build_mat = StandardMaterial3D.new()
 	_build_mat.vertex_color_use_as_albedo = true
-	_build_mat.albedo_color = Color(0.80, 0.79, 0.76)
+	_build_mat.albedo_color = Color(0.74, 0.73, 0.70)
 	_build_mat.roughness = 1.0
 	_build_mat.metallic_specular = 0.0
 	_build_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -258,6 +271,7 @@ func set_world(new_world: RefCounted) -> void:
 	_land_key = 0
 	_cover_key = 0
 	_plants_key = 0
+	_blocks_key = 0
 	for key in _standing:
 		_standing[key][0].queue_free()
 	_standing.clear()
@@ -302,6 +316,7 @@ func _process(delta: float) -> void:
 	if _dirty:
 		_dirty = false
 		_sync()
+	_sync_people()
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
 	orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
@@ -326,6 +341,10 @@ func _sync() -> void:
 		_build_cover()
 		_build_plants()
 	_sync_town()
+	var blocks_key := hash(world.roads)
+	if blocks_key != _blocks_key:
+		_blocks_key = blocks_key
+		_sync_blocks()
 
 
 # --- Земля ---
@@ -576,7 +595,7 @@ func _sync_town() -> void:
 		var hs: Dictionary = world.houses[at]
 		var c := Vector2i(at % world.width, at / world.width)
 		if hs["people"] > 0:
-			wanted["h%d" % at] = ["house", 1, c, hs["level"], 1.0]
+			wanted["h%d" % at] = ["house", 1, c, hs["level"], 1.0, (1 if hs["thirst"] > 0 else 0) + (2 if hs["hunger"] > 0 else 0)]
 		else:
 			wanted["h%d" % at] = ["plot", 1, c, 0, 1.0]
 	for key in _standing.keys():
@@ -593,7 +612,7 @@ func _sync_town() -> void:
 		var size: int = want[1]
 		var origin: Vector2i = want[2]
 		var pick: int = map_view._cell_hash(origin) % 5
-		var mesh_key := [type, size, pick, want[3], want[4]]
+		var mesh_key := [type, size, pick, want[3], want[4], 0]
 		if not _meshes.has(mesh_key):
 			_meshes[mesh_key] = Build3D.build(type, size, pick, want[3], want[4])
 		var node := MeshInstance3D.new()
@@ -601,8 +620,29 @@ func _sync_town() -> void:
 		node.material_override = _build_mat
 		var mid := Vector2(origin) + Vector2(size, size) * 0.5
 		node.position = Vector3(mid.x, relief.height_at(mid) * RISE, mid.y)
+		if want.size() > 5 and want[5] > 0:
+			var sign_key := ["alarm", want[5]]
+			if not _meshes.has(sign_key):
+				_meshes[sign_key] = Build3D.alarm(want[5] & 1 == 1, want[5] & 2 == 2).mesh()
+			var flag := MeshInstance3D.new()
+			flag.mesh = _meshes[sign_key]
+			flag.material_override = _mark_mat_solid()
+			flag.position = Vector3(0, ALARM_HEIGHT, 0)
+			flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(flag)
 		_town.add_child(node)
 		_standing[key] = [node, want]
+
+
+var _solid: StandardMaterial3D
+
+
+func _mark_mat_solid() -> StandardMaterial3D:
+	if _solid == null:
+		_solid = StandardMaterial3D.new()
+		_solid.vertex_color_use_as_albedo = true
+		_solid.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _solid
 
 
 # --- Указатель ---
@@ -638,3 +678,66 @@ func show_mark(corner: Vector2i, size: int, color: Color) -> void:
 	_mark_mat.albedo_color = Color(color.r, color.g, color.b, 0.42)
 	_mark.mesh = mesh
 	_mark.material_override = _mark_mat
+
+
+# --- Люди на улицах, заставы, знаки бед ---
+
+## Кто сейчас идёт по улицам, знает view/walkers_view.gd (walkers); здесь каждому
+## ставится объёмная фигурка на его месте пути.
+func _sync_people() -> void:
+	if walkers == null:
+		return
+	var list: Array = walkers._walkers
+	while _figures.size() < list.size():
+		var node := MeshInstance3D.new()
+		node.material_override = _build_mat
+		_people.add_child(node)
+		_figures.append(node)
+	for i in _figures.size():
+		var node: MeshInstance3D = _figures[i]
+		node.visible = false
+		if i >= list.size():
+			continue
+		var walker: Dictionary = list[i]
+		var path: Array = walker["path"]
+		var k := int(walker["at"])
+		if k >= path.size() - 1:
+			continue
+		var a := Vector2(path[k]) + Vector2(0.5, 0.5)
+		var b := Vector2(path[k + 1]) + Vector2(0.5, 0.5)
+		var g := a.lerp(b, walker["at"] - k)
+		var kind := "goods"
+		var cloth := Build3D.TUNIC
+		match int(walker["kind"]):
+			0: kind = "water_full" if walker["at"] > (path.size() - 1) * 0.5 else "water"
+			2:
+				kind = "service"
+				cloth = Overlay.SERVICE_COLORS.get(walker["service"], Build3D.TUNIC)
+			3: kind = "donkey" if walker["donkey"] else ("water_full" if walker["at"] > (path.size() - 1) * 0.5 else "water")
+		var key := [kind, cloth]
+		if not _meshes.has(key):
+			_meshes[key] = Build3D.figure(kind, cloth).mesh()
+		node.mesh = _meshes[key]
+		var bob := absf(sin(walker["at"] * TAU)) * 0.015
+		node.transform = Transform3D(Basis(Vector3.UP, atan2(b.x - a.x, b.y - a.y)).scaled(Vector3.ONE * PERSON), Vector3(g.x, relief.height_at(g) * RISE + bob, g.y))
+		node.visible = true
+
+
+## Заставы на дорогах.
+func _sync_blocks() -> void:
+	for child in _blocks.get_children():
+		child.queue_free()
+	var key := ["roadblock"]
+	for i in world.roads.size():
+		if world.roads[i] != World.ROADBLOCK:
+			continue
+		if not _meshes.has(key):
+			_meshes[key] = Build3D.roadblock().mesh()
+		var c := Vector2(i % world.width + 0.5, i / world.width + 0.5)
+		var node := MeshInstance3D.new()
+		node.mesh = _meshes[key]
+		node.material_override = _build_mat
+		# Перекладина встаёт поперёк дороги.
+		var along: bool = world.has_road(Vector2i(c) + Vector2i(1, 0)) or world.has_road(Vector2i(c) - Vector2i(1, 0))
+		node.transform = Transform3D(Basis(Vector3.UP, PI * 0.5 if along else 0.0), Vector3(c.x, relief.height_at(c) * RISE, c.y))
+		_blocks.add_child(node)

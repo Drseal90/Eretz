@@ -4,5 +4,5 @@
 	"no_water": true,
 	"two_grounds": true,
 	"green_zones": 2,
-	"terraces": true
+	"terraces": true, "farm_terraces": {"soil": 0}
 }

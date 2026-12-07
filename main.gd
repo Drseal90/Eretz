@@ -54,6 +54,7 @@ var world3d: Node3D
 var _mode3d := false
 var _orbiting := false
 var _orbit_moved := 0.0
+var _last_look := []
 
 var _tool := ""
 var _painting := false
@@ -87,6 +88,7 @@ func _ready() -> void:
 	world3d = Land3D.new()
 	world3d.relief = map_view.relief
 	world3d.map_view = map_view
+	world3d.walkers = walkers
 	world3d.visible = false
 	add_child(world3d)
 	hud = Hud.new()
@@ -98,6 +100,7 @@ func _ready() -> void:
 	_use_world(first if first != null else _new_world(FIRST_SEED))
 	hud.set_speed(clock.speed)
 	hud.set_brush(_brush)
+	_set_3d(true)
 	_run_debug_args()
 
 
@@ -161,6 +164,13 @@ func _process(delta: float) -> void:
 
 	var cell: Vector2i
 	if _mode3d:
+		map_view.relief.lens_view = get_viewport().get_visible_rect().size
+		var o: RefCounted = world3d.orbit
+		var look := [o.target, o.yaw, o.tilt, o.dist]
+		if look != _last_look:
+			_last_look = look
+			overlay.queue_redraw()
+			weather._mark_dirty()
 		cell = world3d.pick(_mouse)
 	else:
 		cell = map_view.relief.pick(world, get_canvas_transform().affine_inverse() * _mouse)
@@ -266,8 +276,14 @@ func _set_3d(on: bool) -> void:
 	_mode3d = on
 	_orbiting = false
 	world3d.visible = on
-	for node: Node2D in [map_view, overlay, walkers, weather, cursor]:
+	for node: Node2D in [map_view, walkers, cursor]:
 		node.visible = not on
+	# Overlays and weather stay 2D pictures, but in the 3D view they are placed
+	# on the screen through the 3D camera.
+	relief.lens = world3d.orbit if on else null
+	camera.enabled = not on
+	overlay.queue_redraw()
+	weather._mark_dirty()
 
 
 func _move_camera(offset: Vector2) -> void:
@@ -793,6 +809,8 @@ func _run_debug_args() -> void:
 				world3d.focus(cam_cell, true)
 		elif arg == "--3d":
 			_set_3d(true)
+		elif arg == "--flat":
+			_set_3d(false)
 		elif arg.begins_with("--yaw="):
 			world3d.orbit.goal_yaw = deg_to_rad(float(arg.trim_prefix("--yaw=")))
 			world3d.orbit.snap()

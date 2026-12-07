@@ -13,6 +13,7 @@ extends SceneTree
 const MapDraw = preload("res://sim/map_draw.gd")
 const MapFile = preload("res://sim/map_file.gd")
 const MapCheck = preload("res://sim/map_check.gd")
+const TerraceGen = preload("res://sim/terrace_gen.gd")
 const MapTop = preload("res://view/map_top.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
@@ -75,6 +76,8 @@ func _run(mission: String) -> int:
 			print("  %s: %d" % [TranslationServer.translate(Terrain.name_key(t)), counts[t]])
 	print("  клеток по уровням 0–4: %s; вади по уровням: %s" % [levels, wadi_levels])
 	print("  дорога: %d клеток; вход %s, выход %s" % [world.road_count(), world.entry, world.exit_point])
+	if cfg.has("farm_terraces"):
+		print(TerraceGen.text(TerraceGen.report(world)))
 	var problems := MapCheck.check(world)
 	if problems.is_empty():
 		print("Проверка карты: замечаний нет")

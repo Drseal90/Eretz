@@ -7,6 +7,7 @@ extends RefCounted
 const World = preload("res://sim/world.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const MapFile = preload("res://sim/map_file.gd")
+const TerraceGen = preload("res://sim/terrace_gen.gd")
 
 ## Точка темнее этого (по самой яркой из трёх красок) — чёрная линия дороги.
 const ROAD_DARK := 60
@@ -151,6 +152,12 @@ static func simplify(world: RefCounted, options: Dictionary) -> void:
 		keep_green_zones(world, int(options["green_zones"]))
 	if options.get("terraces", false):
 		terrace_walls(world)
+	if options.has("farm_terraces"):
+		var farm: Variant = options["farm_terraces"]
+		if typeof(farm) == TYPE_DICTIONARY:
+			TerraceGen.build(world, farm)
+		elif farm:
+			TerraceGen.build(world)
 
 
 ## Каменные склоны холма становятся террасами: камень остаётся только полосой вдоль
@@ -188,7 +195,7 @@ static func terrace_walls(world: RefCounted) -> int:
 							edge = true
 					if rock[n] == 1 and absi(dx) <= TERRACE_NEAR and absi(dy) <= TERRACE_NEAR:
 						near_rock = true
-			var free: bool = world.roads[i] == 0 and Vector2i(x, y) != world.entry and Vector2i(x, y) != world.exit_point
+			var free: bool = world.roads[i] == 0 and Vector2i(x, y) != world.entry and Vector2i(x, y) != world.exit_point and not Terrain.is_green(world.terrain[i])
 			if edge and near_rock and free:
 				world.terrain[i] = Terrain.ROCK
 				walls += 1
