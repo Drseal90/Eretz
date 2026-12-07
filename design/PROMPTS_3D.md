@@ -19,7 +19,9 @@ ChatGPT рисует **картинки**, а не объёмные модели
 
 ## Как пользоваться
 
-1. Каждый набор — **отдельный новый чат** в ChatGPT (создание картинок).
+1. Каждый набор — **отдельный новый чат** в ChatGPT (создание картинок). К первому
+   сообщению каждого чата **приложите образец стиля** `design/stil_obrazec.jpg` —
+   по нему ChatGPT держит единый стиль игры (правила стиля — `design/STYLE.md`).
 2. В наборах 1, 2, 4Б и 5В сначала вставляется блок **«Правила»** — один раз. ChatGPT
    отвечает «Ready». Потом вставляете **по одной строке** из списка — на каждую он
    рисует одну картинку.
@@ -46,8 +48,9 @@ ChatGPT рисует **картинки**, а не объёмные модели
 ### Правила (вставить один раз)
 
 ```
-We are making a series of texture images for a 3D game. I send the rules once (this
-message), then one plant per message. For each plant generate ONE image that follows
+We are making a series of texture images for a 3D game. The attached picture is the
+STYLE REFERENCE of the whole game: take its painting manner and palette, not its
+content. I send the rules once (this message), then one plant per message. For each plant generate ONE image that follows
 ALL the rules below. Do not ask questions. Never put any text into the images.
 
 WHAT THE GAME IS. A historical city-builder about ancient Israel in the Iron Age (the
@@ -97,9 +100,11 @@ HOW EACH SPRIG IS DRAWN (every rule comes from how the game uses the picture):
 6. Natural colour. The real colours of the plant in early summer in a dry Mediterranean
    country: slightly dusty, muted, sun-faded greens. Not neon, not tropical, not dark
    northern-forest green. The twig is thin, woody, grey-brown.
-7. Style. Realistic, detailed naturalistic illustration with photographic accuracy of
-   shapes. All images of the series must look like one set: the same size of sprig
-   inside the quarter, the same light, the same level of detail.
+7. Style. Hand-painted game art in the manner of the attached style picture: every
+   leaf is a clear, slightly simplified shape painted with confident brushwork, with a
+   botanically correct outline. Not a photo, no photographic noise, no gloss, no
+   cartoon outlines, no cel shading. All images of the series must look like one set:
+   the same size of sprig inside the quarter, the same light, the same level of detail.
 
 Reply "Ready" and wait for the first plant.
 ```
@@ -169,8 +174,9 @@ Plant 13: OLEANDER (Nerium oleander). Long narrow leathery leaves, 10-15 cm, dar
 ### Правила (вставить один раз)
 
 ```
-New series for a 3D game: BARK textures for tree models. I send the rules once (this
-message), then one tree per message. For each tree generate ONE image that follows ALL
+New series for a 3D game: BARK textures for tree models. The attached picture is the
+STYLE REFERENCE of the whole game: take its painting manner and palette, not its
+content. I send the rules once (this message), then one tree per message. For each tree generate ONE image that follows ALL
 the rules. Do not ask questions. Never put any text into the images.
 
 HOW THE GAME USES THE PICTURE. The game is a historical city-builder about ancient
@@ -198,8 +204,10 @@ RULES:
 6. Colour. Natural, dry, slightly dusty and sun-bleached. Medium brightness (never
    close to black), moderate contrast. Dry climate: no moss and no green patches; a few
    pale grey lichen specks are allowed.
-7. Style. Realistic, like a high-quality photo-based game texture. All images of the
-   series must match each other in scale, light and level of detail.
+7. Style. A hand-painted game texture in the manner of the attached style picture:
+   the bark pattern is true to the species, but painted with confident brushwork in
+   large calm patches of colour. Not a photo, no photographic noise, no gloss. All
+   images of the series must match each other in scale, light and level of detail.
 
 Reply "Ready" and wait for the first tree.
 ```
@@ -336,12 +344,15 @@ Soft even light, realistic naturalistic illustration, botanically accurate.
 
 ### 4А. Образец вида — 1 картинка
 
-К сообщению **приложить два снимка** из папки `design/obrazcy/`: `holm_sejchas.jpg` и
-`gory_sejchas.jpg` (это нынешний вид игры).
+К сообщению **приложить три картинки**: два снимка из папки `design/obrazcy/` —
+`holm_sejchas.jpg` и `gory_sejchas.jpg` (это нынешний вид игры) — и образец стиля
+`design/stil_obrazec.jpg`.
 
 ```
 Attached are two screenshots of my 3D city-builder game about ancient Israel in the
-Iron Age (the hill country of Benjamin and Judea). I do not like how the hills and the
+Iron Age (the hill country of Benjamin and Judea) and one STYLE picture (the painted
+town by the sea): it is the style reference of the whole game - take its painting
+manner and palette, not its content. I do not like how the hills and the
 mountains look: (1) the steps of the hill are faced with a man-made yellow BRICK WALL -
 it must disappear completely; (2) the mountains are low, flat, lumpy patches of rock.
 Paint ONE concept image that shows how the same landscape should look with NATURAL
@@ -374,9 +385,11 @@ RULES OF THE GAME WORLD (they must be visible in the picture):
    weathered crest; an apron of fallen rubble (scree) at the foot that fades gradually
    into the sand - no hard line between rock and sand. A lone small outcrop is a low
    crag 1-2 cells high.
-6. Colours. The ground is warm golden-ochre sandy soil (about #BE9051) with patches of
-   dry yellow grass, exactly as in the screenshots - keep it. Rock: warm grey-beige in
-   shade (about #A38666) to pale cream in the sun.
+6. Colours. The ground is warm golden-ochre sandy soil with patches of dry yellow
+   grass: between the colour of the screenshots (#BE9051) and the lighter creamy ochre
+   of the style picture (#E7BB73). Rock is the same cream limestone as the buildings of
+   the style picture: #FBE2BC in the sun, #EBC595 in half-shade, warm brown #BD986D in
+   shade.
 7. Vegetation is sparse, as in the screenshots: single olive trees, a small group of
    oaks, a cypress, low grey-green shrubs. No buildings, no people, no water, no roads
    except the earth ramps.
@@ -387,9 +400,11 @@ third: a mountain massif with a cliff, a gully and a scree apron, and one small
 separate crag in front of it. Camera as in the screenshots: looking down at about 40
 degrees, from far enough to see roughly 60 x 40 cells, no horizon, no sky, almost no
 perspective. Sun from the upper left, late morning, clear soft shadows falling to the
-lower right. Style: realistic, like a screenshot of a beautiful modern 3D strategy
-game - not a cartoon, not a painting with brush strokes; natural muted colours. No
-text, no frame, no interface.
+lower right. Style: the landscape must look as if it belongs to the world of the STYLE
+picture - the same hand-painted surfaces, the same warm palette, the same soft warm
+shadows that are never black - but shown as a real 3D game with a freely rotating
+camera, like Desperados III or Caesar IV. Not a photo, no photographic noise, no
+plastic 3D-render look, no cartoon outlines. No text, no frame, no interface.
 ```
 
 ### 4Б. Текстуры камня — 4 картинки
@@ -397,8 +412,10 @@ text, no frame, no interface.
 Сначала — правила (один раз), потом по одной строке.
 
 ```
-New series for the same game: seamless ROCK textures for the 3D terrain. I send the
-rules once (this message), then one texture per message. For each one generate ONE
+New series for the same game: seamless ROCK textures for the 3D terrain. The attached
+picture is the STYLE REFERENCE of the whole game: take its painting manner and
+palette, not its content. I send the rules once (this message), then one texture per
+message. For each one generate ONE
 image that follows ALL the rules. Do not ask questions. Never put text into the images.
 
 RULES:
@@ -414,11 +431,14 @@ RULES:
    terrain itself.
 5. Nature only. Limestone of the Judean hills. No bricks, no masonry, no regular rows,
    no equal blocks, no tool marks.
-6. Colour: warm pale grey-beige and cream (around #A38666 in the darker parts, up to
-   pale cream), dry and dusty, to sit well on golden-ochre sandy soil (#BE9051). No
-   moss, no green.
+6. Colour: the cream limestone of the buildings in the style picture - mostly #EBC595,
+   lighter parts up to #FBE2BC, the darker parts warm brown #BD986D; dry and dusty, to
+   sit well on golden-ochre sandy soil. No moss, no green, no cold grey.
 7. The terrain is seen from far away: the main shapes (beds, blocks, cracks) must be
    large and readable; fine detail is welcome but low in contrast.
+8. Style: a hand-painted game texture in the manner of the style picture - confident
+   brushwork, large calm patches of colour, soft dark joints. Not a photo, no
+   photographic noise, no gloss.
 
 Reply "Ready" and wait for the first texture.
 ```
@@ -449,11 +469,14 @@ Rock 4: SCREE AT THE FOOT OF A ROCK, seen straight from above. The square shows 
 
 ### 5А. Образец вида — 1 картинка
 
-К сообщению **приложить снимок** `design/obrazcy/holm_sejchas.jpg`.
+К сообщению **приложить две картинки**: снимок `design/obrazcy/holm_sejchas.jpg` и
+образец стиля `design/stil_obrazec.jpg`.
 
 ```
-Attached is a screenshot of my 3D city-builder game about ancient Israel in the Iron
-Age, the map "Giva" (Gibeah of Benjamin). The ground is bare sand. I want it strewn
+Attached are a screenshot of my 3D city-builder game about ancient Israel in the Iron
+Age, the map "Giva" (Gibeah of Benjamin), and one STYLE picture (the painted town by
+the sea): it is the style reference of the whole game - take its painting manner and
+palette, not its content. In the screenshot the ground is bare sand. I want it strewn
 with stones like a real stony desert - the Judean desert, the "hamada" of the Negev.
 Paint ONE concept image of the same ground from the same camera, now with stones. The
 stones will then be modelled in 3D and scattered across the map to match your picture,
@@ -486,9 +509,12 @@ RULES:
 
 THE PICTURE. Landscape, 1536 x 1024 px. The same camera as in the screenshot: looking
 down at about 40 degrees, about 40 x 25 cells visible, no horizon, no sky, almost no
-perspective. Sun from the upper left, soft clear shadows to the lower right. Style:
-realistic, like a screenshot of a beautiful modern 3D strategy game; natural muted
-colours. No buildings, no people, no text, no frame, no interface.
+perspective. Sun from the upper left, soft clear shadows to the lower right. Style: the
+ground and the stones must look as if they belong to the world of the STYLE picture -
+hand-painted surfaces, warm palette, soft warm shadows that are never black - but
+shown as a real 3D game with a freely rotating camera, like Desperados III or
+Caesar IV. Not a photo, no photographic noise, no plastic 3D-render look. No
+buildings, no people, no text, no frame, no interface.
 ```
 
 ### 5Б. Лист форм камней — 1 картинка
@@ -520,7 +546,8 @@ only a faint contact shadow. Realistic naturalistic illustration.
 
 ### 5В. Поверхность камня — 3 картинки
 
-Сначала вставить блок «Правила» из набора 4Б (тот же самый), потом по одной строке:
+Приложить образец стиля, вставить блок «Правила» из набора 4Б (тот же самый), потом по
+одной строке:
 
 ```
 Rock 5: SURFACE OF A WEATHERED LIMESTONE BOULDER, close view. The square shows about 1 x 1 m. Pale cream-grey limestone, pitted and slightly rough, with shallow solution hollows, a few hairline cracks, small rust-ochre stains and pale grey lichen specks.
