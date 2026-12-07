@@ -23,22 +23,33 @@ static func texture(name: String) -> Texture2D:
 	return _textures[path]
 
 
-## Верхняя грань плитки-ромба (2:1) в точках картинки. Левый угол грани — первая
-## непрозрачная точка у левого края картинки; ниже него идёт боковая стенка плитки.
+## Верхняя грань плитки-ромба (2:1) в точках картинки: левый и правый углы грани —
+## крайние непрозрачные столбцы картинки (их верхние точки), ниже идут боковые стенки.
 static func diamond(name: String) -> PackedVector2Array:
 	texture(name)
 	return _diamonds.get(name, PackedVector2Array())
 
 
 static func _find_diamond(image: Image) -> PackedVector2Array:
-	var w := float(image.get_width())
-	var x := 2
-	var y_left := image.get_height() * 0.5
+	var w := image.get_width()
+	var h := image.get_height()
+	var x0 := 0
+	var x1 := w - 1
+	while x0 < w - 1 and _top_opaque(image, x0) < 0:
+		x0 += 1
+	while x1 > 0 and _top_opaque(image, x1) < 0:
+		x1 -= 1
+	var y_mid := (_top_opaque(image, mini(x0 + 1, w - 1)) + _top_opaque(image, maxi(x1 - 1, 0))) * 0.5
+	var width := float(x1 - x0)
+	var cx := x0 + width * 0.5
+	return PackedVector2Array([
+		Vector2(cx, y_mid - width * 0.25), Vector2(x1, y_mid), Vector2(cx, y_mid + width * 0.25), Vector2(x0, y_mid),
+	])
+
+
+## Верхняя непрозрачная точка столбца x; -1 — столбец пуст.
+static func _top_opaque(image: Image, x: int) -> float:
 	for y in image.get_height():
 		if image.get_pixel(x, y).a > 0.5:
-			y_left = y
-			break
-	var half_h := w * 0.25
-	return PackedVector2Array([
-		Vector2(w * 0.5, y_left - half_h), Vector2(w, y_left), Vector2(w * 0.5, y_left + half_h), Vector2(0, y_left),
-	])
+			return y
+	return -1.0

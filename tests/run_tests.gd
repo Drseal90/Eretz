@@ -83,6 +83,7 @@ func _init() -> void:
 	_test_house_info()
 	_test_house_catalog()
 	_test_rain_cisterns()
+	_test_water_flow_drawing()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2892,3 +2893,15 @@ func _test_rain_cisterns() -> void:
 		b.erase("silt")
 	copy = World.from_dict(JSON.parse_string(JSON.stringify(old)))
 	_check(copy != null and _building(copy, Vector2i(5, 5))["silt"] == 0, "сохранение этапа 4 читается: ила нет")
+
+
+## Вода на карте: куда течёт вода в желобах и из каких частей рисуется желоб.
+func _test_water_flow_drawing() -> void:
+	var MapView = load("res://view/map_view.gd")
+	var r := _rain_world()
+	var net: Dictionary = Water.networks(r)[r.building_at(Vector2i(5, 5))]
+	_check(net["down"].get(Vector2i(9, 5)) == Vector2i(8, 5) and net["down"].get(Vector2i(7, 5)) == Vector2i(6, 5), "вода в желобах течёт к цистерне: из 9 в 8, из 7 в цистерну")
+	_check(MapView.channel_parts([Vector2i(1, 0), Vector2i(0, 1)], 0.2).size() == 3, "поворот желоба: середина и две полосы")
+	_check(MapView.channel_parts([Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1)], 0.2).size() == 4, "развилка желоба: середина и три полосы")
+	var parts: Array = MapView.channel_parts([Vector2i(-1, 0)], 0.2)
+	_check(parts[1][1] == Vector2(0.0, 0.3) and parts[1][2] == Vector2(0.0, 0.7), "полоса желоба выходит на середину стороны клетки: соседние клетки стыкуются")

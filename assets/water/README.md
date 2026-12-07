@@ -15,9 +15,9 @@
 | `house_cistern_closed/open/cutaway.png` | 02, 02.1, 02.2 | на потом (окно дома) |
 | `cistern_summer/rain/empty.png` | 03, 03.1, 03.2 | общая цистерна: есть вода / идёт дождь и вода течёт / пусто |
 | `cistern_cut_full/half/low/leak/chalk/granary.png` | 04.4, 04, 04.5, 04.1, 04.2, 04.3 | на потом (окно цистерны, трещины, мел) |
-| `pool_full/half/dry.png` | 06.2, 06, 06.1 | водоём по запасу воды |
-| `channel_ne/nw_dry/wet.png`, `settling_*`, `catchment_*` | лист 7 | желоба, отстойник, водосбор |
-| `channel_turn_*`, `channel_tee_*`, `channel_end`, `channel_broken`, `street_gutter` | лист 7 | пока не используются: повороты и развилки рисуются линиями |
+| `pool_full/half/dry.png` | 06.2, 06, 06.1 (отражена) | водоём по запасу воды |
+| `settling_*`, `catchment_*` | лист 7 | отстойник, водосбор; камень `catchment_dry` идёт и на бортики желобов |
+| `channel_*`, `street_gutter` | лист 7 | не используются: канавки на листе не выходят на середины сторон клетки, плитки не стыкуются. Желоб любой формы рисует игра сама (`view/map_view.gd`), бортик — камнем с площадки |
 | `walker_water_woman.png` | лист 8, строка 1 | жительницы с кувшинами, 8 направлений |
 | `walker_water_donkey.png` | лист 8, строка 2 | на потом (ослик для крепости) |
 | `icon_*.png`, `water_icons.png` | лист 9 | кувшин и ил над цистерной на слое «вода» (F1) |
@@ -26,3 +26,6 @@
 
 Скрипт вырезки фона (Python + Pillow + numpy) лежит в `tools/cut_water.py`:
 `python3 tools/cut_water.py <папка с pNN.jpg> assets/water`.
+
+Живая вода (бег воды по желобам, круги в отстойнике и цистерне, блики на водоёме,
+дождь) рисуется поверх карты в `view/water_fx.gd`; шаг жительниц — в `view/walkers_view.gd`.

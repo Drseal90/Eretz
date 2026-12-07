@@ -14,7 +14,8 @@ const SIDES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1),
 
 
 ## Номер приёмника -> {gain: кувшинов за дождливый месяц, settled: есть ли отстойник
-## на пути воды, paths: номера желобов и отстойников, sources: клетки водосбора}.
+## на пути воды, paths: номера желобов и отстойников, sources: клетки водосбора,
+## down: клетка желоба -> соседняя клетка, куда из неё течёт вода}.
 static func networks(world: RefCounted) -> Dictionary:
 	var result := {}
 	var claimed_paths := {}
@@ -24,7 +25,7 @@ static func networks(world: RefCounted) -> Dictionary:
 	for id: int in ids:
 		if not world.buildings[id]["type"] in Balance.WATER_RECEIVERS:
 			continue
-		var net := {"gain": 0, "settled": false, "paths": [], "sources": []}
+		var net := {"gain": 0, "settled": false, "paths": [], "sources": [], "down": {}}
 		# Клетки, по которым течёт вода к приёмнику: сам приёмник и желоба.
 		var wet: Array[Vector2i] = world.building_cells(id)
 		var k := 0
@@ -40,6 +41,7 @@ static func networks(world: RefCounted) -> Dictionary:
 					continue
 				claimed_paths[other] = id
 				net["paths"].append(other)
+				net["down"][n] = c
 				if world.buildings[other]["type"] == "settling":
 					net["settled"] = true
 				wet.append(n)

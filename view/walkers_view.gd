@@ -17,6 +17,8 @@ const Overlay = preload("res://view/overlay_view.gd")
 const WaterArt = preload("res://view/water_art.gd")
 ## Высота кадра жительницы с кувшином на экране, в точках.
 const WOMAN_HEIGHT := 30.0
+## Сколько шагов делает жительница на одну клетку пути.
+const STEPS_PER_CELL := 2.0
 
 var world: RefCounted
 ## Множитель скорости игры; 0 — пауза.
@@ -111,7 +113,7 @@ func _draw() -> void:
 		var a := Iso.cell_center(path[k], world.level_at(path[k]))
 		var b := Iso.cell_center(path[k + 1], world.level_at(path[k + 1]))
 		var p := a.lerp(b, walker["at"] - k)
-		if walker["kind"] == WATER and _draw_woman(p, b - a):
+		if walker["kind"] == WATER and _draw_woman(p, b - a, walker["at"]):
 			pass
 		elif walker["kind"] == WATER:
 			draw_line(p, p + Vector2(0, -9), Color(0.72, 0.30, 0.26), 4.0)
@@ -134,7 +136,7 @@ func _draw() -> void:
 ## Жительница с кувшином из листа assets/water/walker_water_woman.png: 8 кадров по
 ## направлениям (вниз, вниз-влево, влево, вверх-влево, вверх, вверх-вправо, вправо,
 ## вниз-вправо). Возвращает false, если картинки нет.
-func _draw_woman(p: Vector2, move: Vector2) -> bool:
+func _draw_woman(p: Vector2, move: Vector2, walked: float) -> bool:
 	var tex := WaterArt.texture("walker_water_woman")
 	if tex == null:
 		return false
@@ -144,5 +146,14 @@ func _draw_woman(p: Vector2, move: Vector2) -> bool:
 	var fw := tex.get_width() / 8.0
 	var fh := float(tex.get_height())
 	var size := Vector2(fw, fh) * (WOMAN_HEIGHT / fh)
-	draw_texture_rect_region(tex, Rect2(p - Vector2(size.x * 0.5, size.y - 2.0), size), Rect2(frame * fw, 0, fw, fh))
+	# Шаг: на каждую клетку пути два шага — фигура чуть приподнимается и
+	# покачивается с ноги на ногу, тень под ногами остаётся на месте.
+	var step := walked * TAU * STEPS_PER_CELL
+	var lift := absf(sin(step)) * 1.6
+	var sway := sin(step) * 0.05
+	draw_set_transform(p, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, size.x * 0.18, Color(0, 0, 0, 0.25))
+	draw_set_transform(p + Vector2(0, -lift), sway, Vector2.ONE)
+	draw_texture_rect_region(tex, Rect2(Vector2(-size.x * 0.5, -(size.y - 2.0)), size), Rect2(frame * fw, 0, fw, fh))
+	draw_set_transform(Vector2.ZERO)
 	return true

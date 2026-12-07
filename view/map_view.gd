@@ -713,15 +713,7 @@ func _draw_water_cell(id: int, b: Dictionary, c: Vector2i, diamond: PackedVector
 	match type:
 		"channel":
 			var to: int = _paths_to.get(id, 0)
-			var wet: bool = rainy and to != 0 and _nets[to]["gain"] > 0
-			var links := _water_links(c)
-			var along_x: bool = links == [Vector2i(-1, 0), Vector2i(1, 0)] or links == [Vector2i(-1, 0)] or links == [Vector2i(1, 0)]
-			var along_y: bool = links == [Vector2i(0, -1), Vector2i(0, 1)] or links == [Vector2i(0, -1)] or links == [Vector2i(0, 1)]
-			if along_x or along_y:
-				var name := ("channel_ne_" if along_x else "channel_nw_") + ("wet" if wet else "dry")
-				if _draw_water_tile(name, diamond):
-					return true
-			_draw_channel_lines(c, diamond, links, wet)
+			_draw_channel(c, diamond, _water_links(c), rainy and to != 0 and _nets[to]["gain"] > 0)
 			return true
 		"catchment":
 			return _draw_water_tile("catchment_wet" if rainy else "catchment_dry", diamond)
@@ -772,26 +764,61 @@ func _draw_water_tile(name: String, diamond: PackedVector2Array) -> bool:
 	return true
 
 
-## Поворот, развилка или конец желоба: каменная канавка от середины клетки к соседям.
-func _draw_channel_lines(c: Vector2i, diamond: PackedVector2Array, links: Array, wet: bool) -> void:
-	var mid := (diamond[0] + diamond[2]) * 0.5
-	# Середины сторон ромба: к x-1 — верх-лево, к x+1 — низ-право, к y-1 — верх-право, к y+1 — низ-лево.
-	var edge := {
-		Vector2i(-1, 0): (diamond[3] + diamond[0]) * 0.5, Vector2i(1, 0): (diamond[1] + diamond[2]) * 0.5,
-		Vector2i(0, -1): (diamond[0] + diamond[1]) * 0.5, Vector2i(0, 1): (diamond[2] + diamond[3]) * 0.5,
-	}
-	var ends := []
-	for d in links:
-		ends.append(edge[d])
-	if ends.is_empty():
-		ends.append(mid.lerp(edge[Vector2i(1, 0)], 0.6))
-	for e in ends:
-		draw_line(mid, e, Color(0.78, 0.70, 0.57), 9.0)
-	draw_circle(mid, 4.5, Color(0.78, 0.70, 0.57))
-	var groove := Color(0.24, 0.46, 0.46) if wet else Color(0.58, 0.50, 0.40)
-	for e in ends:
-		draw_line(mid, e, groove, 4.0)
-	draw_circle(mid, 2.0, groove)
+## Ширина каменного бортика желоба и канавки в долях клетки.
+const KERB_HALF := 0.24
+const GROOVE_HALF := 0.09
+const GROOVE_DRY := Color(0.42, 0.34, 0.26)
+const GROOVE_WET := Color(0.22, 0.40, 0.40)
+
+
+## Желоб любой формы: прямой, поворот, развилка, крест или конец. Бортик — камень с
+## картинки водосборной площадки, канавка идёт от середины клетки к серединам сторон,
+## поэтому соседние клетки стыкуются точно. Текущую воду поверх рисует view/water_fx.gd.
+func _draw_channel(c: Vector2i, diamond: PackedVector2Array, links: Array, wet: bool) -> void:
+	if links.is_empty():
+		links = [Vector2i(1, 0)]
+	var stone := WaterArt.texture("catchment_dry")
+	var stone_d := WaterArt.diamond("catchment_dry")
+	for half in [KERB_HALF, GROOVE_HALF]:
+		var parts := channel_parts(links, half)
+		for part in parts:
+			var pts := PackedVector2Array()
+			var uv := PackedVector2Array()
+			for q: Vector2 in part:
+				pts.append(cell_point(diamond, q))
+				if stone != null:
+					uv.append((stone_d[0] + q.x * (stone_d[1] - stone_d[0]) + q.y * (stone_d[3] - stone_d[0])) / stone.get_size())
+			if half == KERB_HALF:
+				if stone != null:
+					draw_colored_polygon(pts, Color(0.88, 0.84, 0.78), uv, stone)
+				else:
+					draw_colored_polygon(pts, Color(0.78, 0.70, 0.57))
+				draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.30, 0.24, 0.18, 0.55), 1.0)
+			else:
+				draw_colored_polygon(pts, GROOVE_WET if wet else GROOVE_DRY)
+
+
+## Части желоба в долях клетки (0..1 по x и y): квадрат в середине и полоса к каждой
+## стороне из links. half — полуширина полосы.
+static func channel_parts(links: Array, half: float) -> Array:
+	var parts := []
+	var lo := 0.5 - half
+	var hi := 0.5 + half
+	parts.append([Vector2(lo, lo), Vector2(hi, lo), Vector2(hi, hi), Vector2(lo, hi)])
+	for d: Vector2i in links:
+		if d.x != 0:
+			var e := 0.0 if d.x < 0 else 1.0
+			parts.append([Vector2(0.5, lo), Vector2(e, lo), Vector2(e, hi), Vector2(0.5, hi)])
+		else:
+			var e := 0.0 if d.y < 0 else 1.0
+			parts.append([Vector2(lo, 0.5), Vector2(lo, e), Vector2(hi, e), Vector2(hi, 0.5)])
+	return parts
+
+
+## Точка внутри ромба клетки по долям клетки: (0,0) — верхний угол, x — к правому,
+## y — к левому.
+static func cell_point(diamond: PackedVector2Array, q: Vector2) -> Vector2:
+	return diamond[0] + q.x * (diamond[1] - diamond[0]) + q.y * (diamond[3] - diamond[0])
 
 
 ## Ромб квадрата size×size клеток, top — его дальний угол.

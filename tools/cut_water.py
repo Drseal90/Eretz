@@ -89,6 +89,10 @@ for src, n in [("p04.4.jpg", "cistern_cut_full"), ("p04.jpg", "cistern_cut_half"
 # Водоём (файлы 06 = промпт 5)
 for src, n in [("p06.2.jpg", "pool_full"), ("p06.jpg", "pool_half"), ("p06.1.jpg", "pool_dry")]:
     one(src, n, 512)
+# У сухого водоёма ступени нарисованы с другой стороны: отражаем, чтобы совпал с остальными.
+from PIL import ImageOps
+p = os.path.join(OUT, "pool_dry.png")
+ImageOps.mirror(Image.open(p)).save(p, optimize=True)
 # Плитки (файл 7 = промпт 6): лист 4×4
 grid("p07.jpg", 4, 4, [
     "channel_ne_dry", "channel_nw_dry", "channel_turn_dry", "channel_tee_dry",

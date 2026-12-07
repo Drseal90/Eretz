@@ -10,6 +10,7 @@ const Iso = preload("res://view/iso.gd")
 const MapView = preload("res://view/map_view.gd")
 const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
+const WaterFx = preload("res://view/water_fx.gd")
 const OverlayView = preload("res://view/overlay_view.gd")
 const Hud = preload("res://ui/hud.gd")
 const HousePanel = preload("res://ui/house_panel.gd")
@@ -39,6 +40,7 @@ const ZOOM_STEP := 1.15
 var world: RefCounted
 var clock := Clock.new()
 var walkers: Node2D
+var water_fx: Node2D
 var overlay: Node2D
 var map_view: Node2D
 var cursor: Node2D
@@ -65,6 +67,8 @@ func _ready() -> void:
 	TranslationServer.set_locale("ru")
 	map_view = MapView.new()
 	add_child(map_view)
+	water_fx = WaterFx.new()
+	add_child(water_fx)
 	overlay = OverlayView.new()
 	add_child(overlay)
 	walkers = WalkersView.new()
@@ -99,6 +103,7 @@ func _use_world(w: RefCounted) -> void:
 	world.changed.connect(_update_counts)
 	map_view.set_world(world)
 	walkers.set_world(world)
+	water_fx.set_world(world)
 	overlay.set_world(world)
 	clock.progress = 0.0
 	var mid := Vector2i(world.width / 2, world.height / 2)
@@ -940,6 +945,11 @@ func _build_water_demo() -> void:
 		world.place_building("catchment", o + Vector2i(k, 1))
 	world.place_building("channel", o + Vector2i(4, 1))
 	world.place_building("channel", o + Vector2i(4, 2))
+	# Водоём ниже по улице: первое годное место под желобами.
+	for k in range(0, 12):
+		if world.place_building("pool", o + Vector2i(k, 3)) == "":
+			world.buildings[world.building_at(o + Vector2i(k, 3))]["stock"] = 220
+			break
 	world.month = 10
 	world.buildings[world.building_at(o)]["stock"] = 160
 	world.changed.emit()
