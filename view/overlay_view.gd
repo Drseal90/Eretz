@@ -11,6 +11,7 @@ const Roads = preload("res://sim/roads.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const World = preload("res://sim/world.gd")
 const Month = preload("res://sim/month.gd")
+const Water = preload("res://sim/water.gd")
 
 const LAYERS := ["water", "bread", "services", "troubles"]
 const SERVICES := ["trader", "priest", "judge", "scribe", "healer", "guard"]
@@ -57,6 +58,8 @@ func set_preview(type: String, c: Vector2i) -> void:
 
 ## Дальность постройки по дороге; 0 — у постройки нет зоны.
 static func reach_of(type: String) -> int:
+	if type == "source":
+		return Balance.CARRIER_REACH
 	if type == "well" or Balance.RAIN_STORES.has(type):
 		return Balance.WATER_FAR
 	if type == "bakery":
@@ -82,6 +85,9 @@ func _draw() -> void:
 
 
 func _draw_water() -> void:
+	if Water.is_on(world):
+		_draw_water_carriers()
+		return
 	var from := PackedInt32Array()
 	for i in world.terrain.size():
 		if world.terrain[i] == Terrain.SPRING:
@@ -155,6 +161,9 @@ func _draw_preview() -> void:
 			return
 	var access := Roads.access(world, cells)
 	# Зона службы обрывается на заставах, как и путь её ходока.
+	if Water.is_on(world) and (_preview_type == "source" or Water.FEED_ORDER.has(_preview_type)):
+		_draw_channel_preview(access)
+		return
 	var dist := Roads.distances(world, access, Balance.BUILDINGS[_preview_type].has("service"))
 	var reach := reach_of(_preview_type)
 	_tint_roads(dist, reach, Color(0.30, 1.0, 0.45, 0.40))
@@ -207,3 +216,67 @@ func _frame(c: Vector2i, color: Color) -> void:
 	var pts := _diamond(c, 0.95)
 	pts.append(pts[0])
 	draw_polyline(pts, color, 3.0)
+
+
+## Середина постройки на экране.
+func _building_mid(at: Vector2i, size: int) -> Vector2:
+	return (relief.center(at) + relief.center(at + Vector2i(size - 1, size - 1))) * 0.5
+
+
+func _channel(from: Vector2, to: Vector2, color: Color) -> void:
+	draw_line(from, to, Color(0.05, 0.10, 0.20, 0.55), 5.0)
+	draw_line(from, to, color, 2.5)
+	draw_circle(to, 4.0, color)
+
+
+## Слой воды на карте с климатом (ТЗ C5): каналы от хранилищ к источникам и дороги,
+## по которым ходят водоносы. Жёлтая рамка — хранилище без канала, красная — источник
+## без воды.
+func _draw_water_carriers() -> void:
+	var dist := Roads.distances(world, _access_of(["source"], false), true)
+	_tint_roads(dist, Balance.CARRIER_REACH, Color(0.40, 0.70, 1.0, 0.50))
+	var fed := {}
+	for id in world.buildings:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] != "source":
+			continue
+		var feeders := Water.feeders(world, id)
+		var to := _building_mid(Vector2i(b["x"], b["y"]), Balance.BUILDINGS["source"]["size"])
+		for feeder: Array in feeders:
+			fed[feeder[1]] = true
+			var size: int = 1 if feeder[0] == "spring" else Balance.BUILDINGS[feeder[0]]["size"]
+			_channel(_building_mid(feeder[2], size), to, Color(0.30, 0.65, 1.0))
+		if feeders.is_empty():
+			for c in world.building_cells(id):
+				_frame(c, BAD)
+	for id in world.buildings:
+		if Water.FEED_ORDER.has(world.buildings[id]["type"]) and not fed.has(id):
+			for c in world.building_cells(id):
+				_frame(c, WARN)
+	for i in world.houses:
+		var hs: Dictionary = world.houses[i]
+		if hs["people"] > 0:
+			_frame(world.cell_of(i), [BAD, WARN, Color(0.25, 0.55, 1.0)][hs["water"]])
+		elif world.report.has("arrived") and world.house_has_road(world.cell_of(i)):
+			_frame(world.cell_of(i), GOOD if hs["water_ok"] else BAD)
+
+
+## Зона будущей постройки воды на карте с климатом: у источника — каналы от хранилищ
+## и дороги водоноса; у хранилища — каналы к источникам, которые возьмут его воду.
+func _draw_channel_preview(access: PackedInt32Array) -> void:
+	var size: int = Balance.BUILDINGS[_preview_type]["size"]
+	var mid := _building_mid(_preview_cell, size)
+	if _preview_type == "source":
+		var dist := Roads.distances(world, access, true)
+		_tint_roads(dist, Balance.CARRIER_REACH, Color(0.30, 1.0, 0.45, 0.40))
+		for feeder: Array in Water.feeders_at(world, _preview_cell, size):
+			var feeder_size: int = 1 if feeder[0] == "spring" else Balance.BUILDINGS[feeder[0]]["size"]
+			_channel(_building_mid(feeder[2], feeder_size), mid, GOOD)
+		for i in world.houses:
+			var d := Roads.nearest(dist, Roads.access(world, [world.cell_of(i)]))
+			if d >= 0 and d <= Balance.CARRIER_REACH:
+				_frame(world.cell_of(i), GOOD)
+		return
+	for id: int in Water.sources_near(world, _preview_type, _preview_cell):
+		var b: Dictionary = world.buildings[id]
+		_channel(mid, _building_mid(Vector2i(b["x"], b["y"]), Balance.BUILDINGS["source"]["size"]), GOOD)

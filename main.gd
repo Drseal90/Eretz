@@ -11,12 +11,14 @@ const MapView = preload("res://view/map_view.gd")
 const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
 const OverlayView = preload("res://view/overlay_view.gd")
+const WeatherView = preload("res://view/weather_view.gd")
 const Hud = preload("res://ui/hud.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
 const Clock = preload("res://sim/clock.gd")
 const Month = preload("res://sim/month.gd")
+const Water = preload("res://sim/water.gd")
 const MapFile = preload("res://sim/map_file.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
 const MapCheck = preload("res://sim/map_check.gd")
@@ -36,6 +38,7 @@ const ZOOM_STEP := 1.15
 var world: RefCounted
 var clock := Clock.new()
 var walkers: Node2D
+var weather: Node2D
 var overlay: Node2D
 var map_view: Node2D
 var cursor: Node2D
@@ -62,6 +65,10 @@ func _ready() -> void:
 	add_child(walkers)
 	overlay.relief = map_view.relief
 	walkers.relief = map_view.relief
+	weather = WeatherView.new()
+	add_child(weather)
+	weather.relief = map_view.relief
+	weather.map_view = map_view
 	cursor = CursorView.new()
 	add_child(cursor)
 	camera = Camera2D.new()
@@ -89,6 +96,7 @@ func _use_world(w: RefCounted) -> void:
 	world.changed.connect(_update_counts)
 	map_view.set_world(world)
 	walkers.set_world(world)
+	weather.set_world(world)
 	overlay.set_world(world)
 	clock.progress = 0.0
 	var mid := Vector2i(world.width / 2, world.height / 2)
@@ -96,7 +104,7 @@ func _use_world(w: RefCounted) -> void:
 	camera.position = map_view.relief.center(mid)
 	_hover = Iso.NO_CELL
 	if _editor:
-		hud.set_editor(true, world.map_name)
+		hud.set_editor(true, world.map_name, world.climate)
 	_update_counts()
 
 
@@ -105,7 +113,8 @@ func _process(delta: float) -> void:
 		var month_rep := Month.advance(world)
 		if month_rep["caravan"] != "":
 			hud.show_message(_caravan_text(), 12.0)
-	walkers.speed = clock.multiplier()
+	# Под дождём люди на улицах спешат.
+	walkers.speed = clock.multiplier() * (1.0 + 0.5 * weather.rain())
 
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -238,7 +247,9 @@ func _update_cursor() -> void:
 	cursor.show_cell(corner, map_view.relief.height_at(Vector2(corner) + Vector2(size, size) * 0.5), color, size)
 	var info := " · ".join(_cell_info(_hover))
 	if World.cost_of(_tool) > 0:
-		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), World.cost_of(_tool)] + " · " + info
+		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), world.cost_at(_tool, _hover)] + " · " + info
+		if _tool == "well" and Water.is_on(world):
+			info += " · " + (tr("INFO_WELL_DEPTH") % [Water.well_depth(world, _hover), world.cost_at(_tool, _hover)] if Water.can_dig_well(world, _hover) else tr("INFO_WELL_NO"))
 	hud.set_info(info)
 
 
@@ -254,7 +265,7 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 	if c == world.exit_point:
 		parts.append(tr("INFO_EXIT"))
 	if world.terrain_at(c) == Terrain.SPRING:
-		parts.append(tr("INFO_SERVES") % Balance.SPRING_JUGS)
+		parts.append(tr("INFO_SERVES") % Water.spring_jugs(world, world.month))
 	elif world.has_road(c):
 		parts.append(tr("INFO_ROADBLOCK") if world.has_roadblock(c) else tr("INFO_ROAD"))
 	elif world.has_house(c):
@@ -311,8 +322,41 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 			parts.append(tr("INFO_WALKER") % Balance.SERVICE_REACH)
 		match type:
 			"garden": parts.append(tr("INFO_GARDEN"))
-			"well": parts.append(tr("INFO_SERVES") % Balance.WELL_JUGS)
-			"pool", "cistern": parts.append(tr("INFO_POOL") % [b["stock"], Balance.RAIN_STORES[type]["cap"]])
+			"well":
+				if Water.is_on(world):
+					parts.append(tr("INFO_WELL_FLOW") % Water.well_jugs(world))
+					parts.append(tr("INFO_LINKED") if Water.linked(world, id) else tr("INFO_NOT_LINKED"))
+				else:
+					parts.append(tr("INFO_SERVES") % Water.well_jugs(world))
+			"source":
+				var feeds: int = Water.feeders(world, id).size()
+				if feeds == 0:
+					parts.append(tr("INFO_SOURCE_NONE"))
+				else:
+					parts.append(tr("INFO_SOURCE") % [feeds, b["stock"], Balance.CARRIER_JUGS * b["workers"]])
+				if b["workers"] == 1:
+					parts.append(tr("INFO_SOURCE_ONE") % ceili(Balance.CARRIER_JUGS * Balance.CARRIER_BUSY_SHARE))
+				parts.append(tr("INFO_WALKER") % Balance.CARRIER_REACH)
+			"lime_kiln": parts.append(tr("INFO_KILN"))
+			"pool", "cistern", "flood_store":
+				parts.append(tr("INFO_POOL") % [b["stock"], Water.capacity(world, id)])
+				if Water.is_on(world):
+					parts.append(tr("INFO_LINKED") if Water.linked(world, id) else tr("INFO_NOT_LINKED"))
+					if type == "flood_store":
+						parts.append(tr("INFO_FLOOD"))
+					else:
+						parts.append(tr("INFO_CATCH") % Water.catchments(world)[id])
+					if type in Balance.PLASTER_TYPES:
+						if b["plaster"]:
+							parts.append(tr("INFO_PLASTERED"))
+						elif Water.in_rock(world, id):
+							parts.append(tr("INFO_HOLDS_ROCK"))
+						else:
+							parts.append(tr("INFO_LEAKS") % Balance.LEAK_SHARE)
+					if Water.canal_gain(world, id) > 0:
+						parts.append(tr("INFO_CANAL") % Water.canal_gain(world, id))
+					if b["silt"] > 0:
+						parts.append(tr("INFO_SILT") % b["silt"])
 			"field":
 				parts.append(tr("INFO_FIELD") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100), b["stock"]])
 			"granary": parts.append(tr("INFO_GRANARY") % [b["stock"], Balance.GRANARY_CAPACITY])
@@ -343,6 +387,13 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 				parts.append(tr("INFO_YOUNG") % wait)
 		if Balance.FIELDS.has(type) or type in Balance.TOOLS_MONTHLY_USERS:
 			parts.append(tr("INFO_TOOLED") if b["tooled"] else tr("INFO_NO_TOOLS"))
+		if Water.is_on(world):
+			if Balance.WATER_USERS.has(type):
+				parts.append(tr("INFO_DRY_WORK") if b["dry"] else tr("INFO_NEEDS_WATER") % Balance.WATER_USERS[type])
+			if Balance.FIELDS.has(type):
+				parts.append(tr("INFO_CROP_RAIN") % roundi(Water.crop_factor(world) * 100))
+			elif Balance.ORCHARDS.has(type) or type == "pasture":
+				parts.append(tr("INFO_CROP_RAIN") % roundi(Water.tree_factor(world) * 100))
 		if Balance.WORKSHOPS.has(type):
 			parts.append(tr("INFO_TAKES_FROM") % tr("BUILD_" + Balance.WORKSHOPS[type]["from"].to_upper()))
 		var product := World.product_of(type)
@@ -373,6 +424,18 @@ func _update_counts() -> void:
 		tr(Calendar.farm_key(m)),
 		tr("INFO_MAP_TEST") if world.map_name == "" else tr("INFO_MAP") % world.map_name,
 	])
+	if Water.is_on(world):
+		# Движок воды: какой год по дождю и на сколько месяцев хватит запаса.
+		var rain: int = Water.rain_now(world)
+		var store: int = Water.months_of_store(world)
+		hud.set_calendar("%s, %s · %s · %s · %s\n%s" % [
+			month_name, tr("INFO_YEAR") % world.year,
+			tr("SEASON_RAINY") if Calendar.is_rainy(m) else tr("SEASON_DRY"),
+			tr(Calendar.farm_key(m)),
+			tr("INFO_MAP") % world.map_name if world.map_name != "" else tr("INFO_MAP_TEST"),
+			tr("INFO_RAIN") % [tr(Water.YEAR_KEYS[Water.year_kind(rain, world.climate)]), rain]
+				+ ("" if store < 0 else " · " + tr("INFO_WATER_STORE") % [store, Water.months_to_rain(m)]),
+		])
 	var people: int = world.population()
 	hud.set_population(tr("INFO_POPULATION") % [
 		people, world.free_housing(), world.fields_feed(), world.report.get("employed", 0), world.report.get("jobs", 0),
@@ -450,7 +513,7 @@ func _on_action(action: String) -> void:
 			_open_map(next)
 		"editor":
 			_editor = not _editor
-			hud.set_editor(_editor, world.map_name)
+			hud.set_editor(_editor, world.map_name, world.climate)
 			if _editor:
 				_on_action("speed0")
 				hud.show_message(tr("MSG_EDITOR_ON"), 12.0)
@@ -466,6 +529,11 @@ func _on_action(action: String) -> void:
 			world.map_name = map_name
 			var saved := MapFile.save(world, MapFile.ROOT.path_join(map_name))
 			hud.set_editor_report(tr("MSG_MAP_SAVED") % map_name if saved else tr("MSG_MAP_SAVE_FAILED"))
+			_update_counts()
+		"map_climate":
+			var kinds: Array = [""] + Balance.WATER_CLIMATES.keys()
+			world.climate = kinds[(kinds.find(world.climate) + 1) % kinds.size()]
+			hud.set_editor_climate(world.climate)
 			_update_counts()
 		"map_check":
 			hud.set_editor_report(_map_check_text())
@@ -581,6 +649,15 @@ func _run_debug_args() -> void:
 				_use_world(_new_world(FIRST_SEED))
 			else:
 				_open_map(arg.trim_prefix("--map="))
+		elif arg.begins_with("--climate="):
+			# Включить движок воды: --climate=<hills|shephelah|negev|aravah>
+			world.climate = arg.trim_prefix("--climate=")
+			if world.map_name == "":
+				_add_sources()
+			world.changed.emit()
+		elif arg.begins_with("--weather="):
+			# Погода для снимка: rain, storm, dust, calm
+			weather.force = arg.trim_prefix("--weather=")
 		elif arg == "--editor":
 			_on_action("editor")
 		elif arg == "--map-check":
@@ -653,6 +730,8 @@ func _build_town() -> void:
 	var w := World.new()
 	w.setup(80, 24)
 	w.terrain.fill(Terrain.FERTILE)
+	# Дожди пробного города (нужны на карте с климатом): первые годы без засух.
+	w.seed_value = 2
 	# Пробный город строится даром: казна в нём — как у богатого старого города.
 	_use_world(w)
 	for x in 80:
@@ -749,6 +828,29 @@ func _build_town() -> void:
 	# Заставы: ходоки служб и торговец не уходят в хозяйственный квартал.
 	w.place_roadblock(Vector2i(40, 10))
 	w.place_roadblock(Vector2i(39, 12))
+
+
+## Пробному городу на карте с климатом нужны источники (ТЗ C5): у каждого колодца,
+## водоёма и цистерны, от которых ещё не идёт канал, ставим «Источник» на ближайшем
+## свободном месте у дороги.
+func _add_sources() -> void:
+	for id: int in world.buildings.keys():
+		var b: Dictionary = world.buildings[id]
+		if not Water.FEED_ORDER.has(b["type"]) or Water.linked(world, id):
+			continue
+		var from := Vector2i(b["x"], b["y"])
+		var placed := false
+		for r in range(1, Balance.CHANNEL_REACH + 2):
+			for dy in range(-r, r + 1):
+				for dx in range(-r, r + 1):
+					var c := from + Vector2i(dx, dy)
+					if placed or maxi(absi(dx), absi(dy)) != r or world.check_building("source", c) != "":
+						continue
+					world.place_building("source", c)
+					if Water.linked(world, id) and not Roads.access(world, world.building_cells(world.building_at(c))).is_empty():
+						placed = true
+					else:
+						world.demolish(c)
 
 
 func _build_demo() -> void:

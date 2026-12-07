@@ -1,5 +1,6 @@
 extends Node2D
-## Люди на улицах: жительницы с кувшинами идут к воде и обратно (ТЗ C5),
+## Люди на улицах: жительницы с кувшинами идут к воде и обратно, а на карте с
+## климатом воду от источника разносят водоносы (ТЗ C5),
 ## носильщики несут зерно и муку. Это только картинка: расчёт воды и товаров
 ## делает sim/month.gd раз в месяц, а здесь показано, кто куда ходил.
 
@@ -12,6 +13,14 @@ const SPAWN_SECONDS := 0.5
 const WATER := 0
 const GOODS := 1
 const SERVICE := 2
+const CARRIER := 3
+const Water = preload("res://sim/water.gd")
+## Лист водоносов (готовит tools/prepare_water_art.gd): 8 направлений в ряд; верхний
+## ряд — женщина с кувшином, нижний — погонщик с ослом и бурдюками.
+const CARRIER_ART := "res://assets/walkers/carriers.png"
+const CARRIER_FRAME := 96
+## Столбец листа по шагу пути: к зрителю вправо, от зрителя влево, к зрителю влево, от зрителя вправо.
+const CARRIER_COLUMN := {Vector2i(1, 0): 7, Vector2i(-1, 0): 3, Vector2i(0, 1): 1, Vector2i(0, -1): 5}
 const Balance = preload("res://data/balance.gd")
 const Overlay = preload("res://view/overlay_view.gd")
 
@@ -24,6 +33,12 @@ var speed := 1.0
 ## Каждый: path — клетки пути, at — пройдено клеток, kind — WATER или GOODS.
 var _walkers := []
 var _spawn_left := 0.0
+var _carrier_art: Texture2D
+
+
+func _ready() -> void:
+	if ResourceLoader.exists(CARRIER_ART):
+		_carrier_art = load(CARRIER_ART)
 
 
 func set_world(new_world: RefCounted) -> void:
@@ -85,6 +100,29 @@ func spawn() -> void:
 		var pair: Array = world.transfers.pick_random()
 		if world.buildings.has(pair[0]) and world.buildings.has(pair[1]):
 			path = Roads.path(world, Roads.access(world, world.building_cells(pair[0])), Roads.access(world, world.building_cells(pair[1])))
+	elif Water.is_on(world):
+		# Карта с климатом: водонос идёт от источника по своей округе и обратно.
+		var taps := []
+		for id in world.buildings:
+			if world.buildings[id]["type"] == "source" and world.buildings[id]["workers"] > 0 and world.buildings[id]["stock"] > 0:
+				taps.append(id)
+		if not taps.is_empty():
+			kind = CARRIER
+			var from := Roads.access(world, world.building_cells(taps.pick_random()))
+			var dist := Roads.distances(world, from, true)
+			var ends := []
+			for i in world.houses:
+				if world.houses[i]["people"] == 0:
+					continue
+				var door := Roads.access(world, [world.cell_of(i)])
+				var d := Roads.nearest(dist, door)
+				if d > 0 and d <= Balance.CARRIER_REACH:
+					ends.append(door)
+			if not ends.is_empty():
+				path = Roads.path(world, from, ends.pick_random(), true)
+				var back := path.duplicate()
+				back.reverse()
+				path.append_array(back)
 	else:
 		var with_water := []
 		for i in world.houses:
@@ -98,7 +136,8 @@ func spawn() -> void:
 			back.reverse()
 			path.append_array(back)
 	if path.size() >= 2:
-		_walkers.append({"path": path, "at": 0.0, "kind": kind, "service": service})
+		# Каждый четвёртый водонос — погонщик с ослом: он возит воду стадам и мастерским.
+		_walkers.append({"path": path, "at": 0.0, "kind": kind, "service": service, "donkey": kind == CARRIER and randi() % 4 == 0})
 
 
 func _draw() -> void:
@@ -113,7 +152,13 @@ func _draw() -> void:
 		var a: Vector2 = relief.center(path[k])
 		var b: Vector2 = relief.center(path[k + 1])
 		var p: Vector2 = a.lerp(b, walker["at"] - k)
-		if walker["kind"] == WATER:
+		if walker["kind"] == CARRIER and _carrier_art != null:
+			# Картинка водоноса: кадр по направлению шага, лёгкое покачивание на ходу.
+			var column: int = CARRIER_COLUMN.get(path[k + 1] - path[k], 0)
+			var side := 44.0 if walker["donkey"] else 34.0
+			var bob := absf(sin(walker["at"] * PI * 2.0)) * 1.2
+			draw_texture_rect_region(_carrier_art, Rect2(p.x - side * 0.5, p.y - side * 0.92 - bob, side, side), Rect2(column * CARRIER_FRAME, (1 if walker["donkey"] else 0) * CARRIER_FRAME, CARRIER_FRAME, CARRIER_FRAME))
+		elif walker["kind"] == WATER or walker["kind"] == CARRIER:
 			draw_line(p, p + Vector2(0, -9), Color(0.72, 0.30, 0.26), 4.0)
 			draw_circle(p + Vector2(0, -11), 2.6, Color(0.78, 0.60, 0.46))
 			# Кувшин на голове: полный на обратном пути.

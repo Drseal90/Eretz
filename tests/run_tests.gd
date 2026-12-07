@@ -17,6 +17,7 @@ const MapFile = preload("res://sim/map_file.gd")
 const MapDraw = preload("res://sim/map_draw.gd")
 const MapCheck = preload("res://sim/map_check.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
+const Water = preload("res://sim/water.gd")
 
 var _passed := 0
 var _failed := 0
@@ -84,6 +85,9 @@ func _init() -> void:
 	_test_mountains()
 	_test_terraces()
 	_test_giva_relief()
+	_test_water_engine()
+	_test_water_rules()
+	_test_water_carriers()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2288,10 +2292,37 @@ func _buy(w: RefCounted, tool: String, c: Vector2i) -> bool:
 
 
 func _test_big_town() -> void:
+	_big_town("")
+	_big_town("hills")
+
+
+## Большой город на 10 лет. climate "" — карта без климата (прежние правила воды);
+## "hills" — горы с движком воды: источники, водоносы, цистерны, печь извести, а на
+## восьмой год — засуха.
+func _big_town(climate: String) -> void:
 	var w := World.new()
 	w.setup(60, 24)
 	w.terrain.fill(Terrain.FERTILE)
 	_refused = 0
+	var hills := climate != ""
+	# Вода в горах: [с какого числа жителей, что, где]. Сначала по источнику у колодцев
+	# каждой улицы, потом третий источник, каменоломня с печью извести и две цистерны.
+	var water_plan := [
+		[0, "source", 13, 11], [0, "source", 44, 14], [60, "source", 19, 11],
+		[60, "quarry", 50, 17], [60, "lime_kiln", 52, 17], [80, "cistern", 15, 12], [80, "cistern", 16, 12],
+	]
+	var water_built := 0
+	var tanks := [Vector2i(15, 12), Vector2i(16, 12)]
+	var left_thirst := 0
+	var before_drought := 0
+	var drought_low := 100000
+	var drought_hungry := 0
+	if hills:
+		w.climate = climate
+		# Дожди этой карты: первые годы обычные, на восьмой год — засуха (35% дождя).
+		w.seed_value = 3
+		for rx in [50, 51]:
+			w.terrain[w.index_of(Vector2i(rx, 20))] = Terrain.ROCK
 	for x in 60:
 		_buy(w, "road", Vector2i(x, 10))
 		_buy(w, "road", Vector2i(x, 16))
@@ -2359,7 +2390,21 @@ func _test_big_town() -> void:
 		while goods_built < goods_plan.size() and people >= goods_plan[goods_built][0] and w.can_afford(goods_plan[goods_built][1]):
 			_buy(w, goods_plan[goods_built][1], Vector2i(goods_plan[goods_built][2], 17))
 			goods_built += 1
+		if hills:
+			while water_built < water_plan.size() and people >= water_plan[water_built][0] and w.can_afford(water_plan[water_built][1]):
+				_buy(w, water_plan[water_built][1], Vector2i(water_plan[water_built][2], water_plan[water_built][3]))
+				water_built += 1
+			# Цистерну обмазывают, как только печь нажгла извести.
+			for c: Vector2i in tanks:
+				if w.building_at(c) != 0 and w.check_care("plaster", c) == "" and w.can_afford("plaster"):
+					_buy(w, "plaster", c)
 		var rep := Month.advance(w)
+		left_thirst += rep["left_thirst"]
+		if hills and i == 83:
+			before_drought = w.population()
+		if hills and i >= 84 and i < 108:
+			drought_low = mini(drought_low, w.population())
+			drought_hungry += rep["houses_hungry"]
 		lowest = mini(lowest, w.treasury)
 		if i % 12 == 11:
 			money += " %d" % w.treasury
@@ -2376,8 +2421,30 @@ func _test_big_town() -> void:
 	for i in w.houses:
 		if w.houses[i]["level"] == 5:
 			level_5 += 1
-	print("Большой город, жителей по годам:" + line + "; домов 5-го уровня: %d; работают %d из %d" % [level_5, w.report["employed"], w.report["jobs"]])
-	print("Большой город, казна по годам:" + money + "; самое малое: %d; отказов в стройке: %d; налоги и жалованье за прошлый год: %d и %d" % [lowest, _refused, w.books_last["tax"], w.books_last["wages"]])
+	var title := "Большой город в горах" if hills else "Большой город"
+	print(title + ", жителей по годам:" + line + "; домов 5-го уровня: %d; работают %d из %d" % [level_5, w.report["employed"], w.report["jobs"]])
+	print(title + ", казна по годам:" + money + "; самое малое: %d; отказов в стройке: %d; налоги и жалованье за прошлый год: %d и %d" % [lowest, _refused, w.books_last["tax"], w.books_last["wages"]])
+	if hills:
+		var rains := ""
+		for y in range(1, 11):
+			rains += " %d" % Water.season_rain(w.seed_value, y - 1, climate)
+		print(title + ", дождь по годам, %% от обычного:" + rains + "; перед засухой жителей %d, меньше всего за два года после неё %d, голодных домов-месяцев %d; ушло от жажды за 10 лет %d; извести на складе %d" % [before_drought, drought_low, drought_hungry, left_thirst, w.goods_total("lime")])
+		# Баланс воды (ТЗ C5): город в горах растёт не хуже города без климата, засуха
+		# бьёт ощутимо, но не насмерть, и город после неё поднимается.
+		_check(_refused == 0 and water_built == water_plan.size(), "город в горах: вся вода построена на деньги казны (отказов: %d)" % _refused)
+		_check(lowest >= 0 and w.treasury > 0, "город в горах: казна не уходит в долг (самое малое: %d)" % lowest)
+		_check(left_thirst == 0, "город в горах: за 10 лет никто не ушёл от жажды (ушло: %d)" % left_thirst)
+		_check(before_drought >= 200, "город в горах: к восьмому году вырос не хуже города без климата (жителей: %d)" % before_drought)
+		_check(drought_hungry > 0 and drought_low < before_drought, "город в горах: засуха ощутима — после неё голод, часть жителей уходит (голодных домов-месяцев: %d)" % drought_hungry)
+		_check(drought_low * 10 >= before_drought * 7, "город в горах: засуха не губит город — остаётся не меньше 70%% жителей (%d из %d)" % [drought_low, before_drought])
+		_check(w.population() >= before_drought, "город в горах: через два года после засухи жителей не меньше, чем до неё (%d)" % w.population())
+		_check(level_5 >= 12 and goods_built == goods_plan.size(), "город в горах: дома растут до двухэтажных, всё хозяйство построено (%d домов 5-го уровня)" % level_5)
+		var plastered := 0
+		for c: Vector2i in tanks:
+			if w.building_at(c) != 0 and _building(w, c)["plaster"]:
+				plastered += 1
+		_check(plastered == tanks.size() and w.goods_total("lime") > 0, "город в горах: печь даёт известь, обе цистерны обмазаны")
+		return
 	_check(_refused == 0, "город целиком построен на деньги казны: ни одного отказа (отказов: %d)" % _refused)
 	_check(lowest >= -Balance.DEBT_LIMIT, "казна ни разу не ушла в долг глубже 5000 (самое малое: %d)" % lowest)
 	_check(w.treasury > 0 and w.books_last["tax"] * 10 >= w.books_last["wages"] * 8, "город без торговли за 10 лет не разорился: налоги покрывают почти всё жалованье (казна: %d)" % w.treasury)
@@ -2583,6 +2650,7 @@ func _check_world() -> RefCounted:
 	w.terrain[w.index_of(Vector2i(40, 40))] = Terrain.SPRING
 	w.terrain[w.index_of(Vector2i(10, 10))] = Terrain.ROCK
 	w.terrain[w.index_of(Vector2i(20, 10))] = Terrain.FOREST
+	w.climate = "hills"
 	return w
 
 
@@ -2643,8 +2711,12 @@ func _test_map_check() -> void:
 	w = _check_world()
 	w.terrain[w.index_of(Vector2i(40, 40))] = Terrain.FERTILE
 	_check(MapCheck.check(w).is_empty(), "родника нет, но есть низина под колодец — вода есть")
-	w.levels.fill(1)
+	w.levels.fill(2)  # в горах вода глубоко: на втором уровне колодец уже не выкопать
+
 	_check(_has_problem(MapCheck.check(w), MapCheck.NO_WATER), "ни родника, ни низины под колодец — воды нет")
+	w.climate = ""
+	_check(_has_problem(MapCheck.check(w), MapCheck.NO_CLIMATE), "карте не задан климат — замечание")
+	w.climate = "hills"
 	w.terrain[w.index_of(Vector2i(70, 40))] = Terrain.SPRING
 	_check(not _has_problem(MapCheck.check(w), MapCheck.NO_WATER), "родник на высоте — вода есть")
 	for y in 80:
@@ -2738,8 +2810,8 @@ func _test_giva_map() -> void:
 			giva.place_building("well", c + Vector2i(1, 0))
 			giva.place_house(c + Vector2i(-1, 0))
 			giva.place_house(c + Vector2i(-2, 0))
-			placed = true
-	_check(placed, "Гива: у древней дороги есть низина, где ставятся колодец и жильё")
+			placed = _source_near(giva, c + Vector2i(1, 0))
+	_check(placed, "Гива: у древней дороги есть низина, где ставятся колодец, источник и жильё")
 	for i in 3:
 		Month.advance(giva)
 	_check(giva.population() > 0, "Гива: у дороги с колодцем селятся переселенцы")
@@ -3234,8 +3306,532 @@ func _test_giva_relief() -> void:
 						if homes < 2 and giva.check_house(near + e) == "":
 							giva.place_house(near + e)
 							homes += 1
-			placed = homes == 2
-	_check(placed, "Гива по модели: у древней дороги ставятся колодец и жильё")
+			placed = homes == 2 and _source_near(giva, c + d)
+	_check(placed, "Гива по модели: у древней дороги ставятся колодец, источник и жильё")
 	for i in 3:
 		Month.advance(giva)
 	_check(giva.population() > 0, "Гива по модели: у дороги с колодцем селятся переселенцы")
+
+
+# ================= Движок воды (ТЗ C5) =================
+
+## Год начала дождливой поры с нужным видом года для карты с этим зерном.
+func _season_of_kind(seed_value: int, climate: String, kind: int) -> int:
+	for season in range(1, 400):
+		if Water.year_kind(Water.season_rain(seed_value, season, climate), climate) == kind:
+			return season
+	return -1
+
+
+func _test_water_engine() -> void:
+	# Дождливая пора и дождь года.
+	_check(Water.season_year(5, 8) == 5 and Water.season_year(5, 12) == 5, "пора дождей начинается в 8-м месяце своего года")
+	_check(Water.season_year(5, 1) == 4 and Water.season_year(5, 7) == 4, "1-й месяц и сухие месяцы относятся к поре прошлого года")
+	_check(Water.season_rain(7, 3, "") == 100 and Water.season_rain(7, 3, "нет такого") == 100, "без климата дождь всегда 100%")
+	_check(Water.season_rain(7, 3, "hills") == Water.season_rain(7, 3, "hills"), "дождь года для одной карты всегда один и тот же")
+	var droughts := 0
+	var in_range := true
+	var differ := false
+	var hills_sum := 0
+	var negev_sum := 0
+	for season in range(1, 201):
+		var rain := Water.season_rain(7, season, "hills")
+		hills_sum += rain
+		negev_sum += Water.season_rain(7, season, "negev")
+		if rain != Water.season_rain(7, 1, "hills"):
+			differ = true
+		if rain == Balance.DROUGHT_RAIN:
+			droughts += 1
+		elif rain < 70 or rain > 130:
+			in_range = false
+	_check(in_range, "в горах обычный год даёт от 70 до 130% дождя")
+	_check(differ, "годы по дождю разные")
+	_check(droughts >= 5 and droughts <= 45, "в горах засуха примерно раз в десять лет (за 200 лет: %d)" % droughts)
+	_check(negev_sum * 2 < hills_sum, "в Негеве дождя больше чем вдвое меньше, чем в горах")
+	_check(Water.year_kind(35, "hills") == Water.YEAR_DROUGHT and Water.year_kind(70, "hills") == Water.YEAR_LEAN, "35% — засуха, 70% — скудный год")
+	_check(Water.year_kind(100, "hills") == Water.YEAR_NORMAL and Water.year_kind(125, "hills") == Water.YEAR_RICH, "100% — обычный год, 125% — обильный")
+	_check(Water.year_kind(40, "negev") == Water.YEAR_NORMAL, "год меряется по своей местности: 40% для Негева — обычный")
+
+	# Дождь по месяцам.
+	var w := _flat_world()
+	_check(not Water.is_on(w) and Water.month_rain(w, 10) == 100 and Water.month_rain(w, 5) == 0, "карта без климата: дождливый месяц 100%, сухой 0")
+	w.climate = "hills"
+	w.seed_value = 7
+	w.year = _season_of_kind(7, "hills", Water.YEAR_NORMAL)
+	var rain_year := Water.season_rain(7, w.year, "hills")
+	_check(Water.is_on(w) and Water.month_rain(w, 5) == 0, "с климатом в сухой месяц дождя нет")
+	_check(Water.month_rain(w, 10) == rain_year * 150 / 100 and Water.month_rain(w, 8) == rain_year * 50 / 100, "середина зимы втрое дождливее раннего дождя")
+	w.month = 3
+	_check(Water.rain_now(w) == Water.season_rain(7, w.year - 1, "hills"), "летом помнится дождь прошедшей зимы")
+
+	# Сток с клетки.
+	var r := _flat_world()
+	r.climate = "hills"
+	_check(Water.runoff_at(r, Vector2i(1, 1), 0) == Balance.RUNOFF_GROUND, "с голой земли стекает 40%")
+	r.terrain[r.index_of(Vector2i(2, 1))] = Terrain.ROCK
+	r.terrain[r.index_of(Vector2i(3, 1))] = Terrain.FERTILE
+	r.terrain[r.index_of(Vector2i(4, 1))] = Terrain.FOREST
+	_check(Water.runoff_at(r, Vector2i(2, 1), 0) == 100 and Water.runoff_at(r, Vector2i(3, 1), 0) == 20 and Water.runoff_at(r, Vector2i(4, 1), 0) == 0, "со скалы стекает всё, с травы мало, из леса ничего")
+	r.place_road(Vector2i(1, 3))
+	r.place_house(Vector2i(2, 3))
+	r.place_building("garden", Vector2i(3, 3))
+	r.place_building("granary", Vector2i(5, 3))
+	_check(Water.runoff_at(r, Vector2i(1, 3), 0) == 80 and Water.runoff_at(r, Vector2i(2, 3), 0) == 80 and Water.runoff_at(r, Vector2i(5, 3), 0) == 80, "с дороги, двора и крыши стекает 80%")
+	_check(Water.runoff_at(r, Vector2i(3, 3), 0) == 0, "сад пьёт дождь сам и стока не даёт")
+	_check(Water.runoff_at(r, Vector2i(1, 1), 1) == 0 and Water.runoff_at(r, Vector2i(-1, 0), 0) == 0, "клетка ниже хранилища и клетка за краем карты воды не дают")
+
+	# Водосбор хранилища.
+	var c := _flat_world(12)
+	c.place_building("cistern", Vector2i(5, 5))
+	var id: int = c.building_at(Vector2i(5, 5))
+	_check(Water.catchments(c)[id] == 100, "карта без климата: водосбор 100%")
+	c.climate = "hills"
+	_check(Water.catchment_cells(c, id).size() == 24 and Water.catchments(c)[id] == 100, "цистерна на ровной голой земле: 24 клетки водосбора, 100%")
+	c.place_building("garden", Vector2i(4, 5))
+	_check(Water.catchments(c)[id] < 100, "сад рядом отнимает воду у цистерны")
+	for cell: Vector2i in Water.catchment_cells(c, id):
+		if c.building_at(cell) == 0:
+			c.terrain[c.index_of(cell)] = Terrain.ROCK
+	_check(Water.catchments(c)[id] > 200 and Water.catchments(c)[id] <= Balance.CATCH_MAX, "цистерна среди скал собирает больше чем вдвое")
+	var two := _flat_world(12)
+	two.climate = "hills"
+	two.place_building("cistern", Vector2i(5, 5))
+	two.place_building("cistern", Vector2i(6, 5))
+	var both: Dictionary = Water.catchments(two)
+	_check(both[two.building_at(Vector2i(5, 5))] < 100 and both[two.building_at(Vector2i(5, 5))] == both[two.building_at(Vector2i(6, 5))], "две цистерны рядом делят водосбор поровну")
+	var edge := _flat_world(12)
+	edge.climate = "hills"
+	edge.place_building("cistern", Vector2i(0, 0))
+	_check(Water.catchments(edge)[edge.building_at(Vector2i(0, 0))] < 50, "у края карты водосбор меньше")
+	var top := _flat_world(12)
+	top.climate = "hills"
+	top.levels[top.index_of(Vector2i(5, 5))] = 1
+	top.place_building("cistern", Vector2i(5, 5))
+	_check(Water.catchments(top)[top.building_at(Vector2i(5, 5))] == Balance.CATCH_MIN, "цистерна на бугре выше всего вокруг собирает только дождь со своей площадки")
+	top.levels.fill(2)
+	top.levels[top.index_of(Vector2i(5, 5))] = 1
+	_check(Water.catchments(top)[top.building_at(Vector2i(5, 5))] == 100, "цистерна под склоном собирает воду сверху")
+	var p := _flat_world(12)
+	p.climate = "hills"
+	p.place_building("pool", Vector2i(5, 5))
+	_check(Water.catchment_cells(p, p.building_at(Vector2i(5, 5))).size() == 32 and Water.catchments(p)[p.building_at(Vector2i(5, 5))] == 100, "водоём 2×2: 32 клетки водосбора")
+
+	# Набор воды за месяц.
+	_check(Water.store_gain(30, 100, 100) == 30 and Water.store_gain(30, 150, 200) == 90 and Water.store_gain(30, 52, 100) == 15, "набор = обычный набор × дождь × водосбор")
+	var m := _flat_world(12)
+	m.climate = "hills"
+	m.seed_value = 7
+	m.year = _season_of_kind(7, "hills", Water.YEAR_NORMAL)
+	m.month = 10
+	m.place_building("cistern", Vector2i(5, 5))
+	_building(m, Vector2i(5, 5))["plaster"] = true
+	var normal_gain := Water.store_gain(Balance.CISTERN_RAIN_GAIN, Water.month_rain(m, 10), 100)
+	Month.advance(m)
+	_check(_building(m, Vector2i(5, 5))["stock"] == normal_gain and normal_gain > Balance.CISTERN_RAIN_GAIN, "в месячном расчёте цистерна набирает по дождю года: в середине зимы больше обычного (%d)" % normal_gain)
+	var d := _flat_world(12)
+	d.climate = "hills"
+	d.seed_value = 7
+	d.year = _season_of_kind(7, "hills", Water.YEAR_DROUGHT)
+	d.month = 10
+	d.place_building("cistern", Vector2i(5, 5))
+	_building(d, Vector2i(5, 5))["plaster"] = true
+	Month.advance(d)
+	_check(_building(d, Vector2i(5, 5))["stock"] * 2 < normal_gain, "в засуху цистерна набирает меньше половины (%d)" % _building(d, Vector2i(5, 5))["stock"])
+	var season_total := 0
+	# Пора дождей: 8–12-й месяцы этого года и 1-й месяц следующего.
+	for month: int in Balance.RAINY_MONTHS:
+		if month == 1:
+			d.year += 1
+		season_total += Water.store_gain(Balance.CISTERN_RAIN_GAIN, Water.month_rain(d, month), 100)
+	_check(season_total > 0 and season_total * 2 < Balance.CISTERN_RAIN_GAIN * 6, "за засушливую зиму цистерна набирает меньше половины обычного (%d из %d)" % [season_total, Balance.CISTERN_RAIN_GAIN * 6])
+
+	# Родник и колодец.
+	var s := _flat_world()
+	_check(Water.spring_jugs(s, 2) == Balance.SPRING_JUGS and Water.well_jugs(s) == Balance.WELL_JUGS, "карта без климата: родник и колодец дают прежние числа")
+	s.climate = "hills"
+	s.seed_value = 7
+	s.year = _season_of_kind(7, "hills", Water.YEAR_DROUGHT) + 1
+	s.month = 7
+	_check(Water.ground_water(s, Balance.SPRING_MIN) == Balance.SPRING_MIN, "после засухи родник слабеет до половины, но не ниже")
+	_check(Water.spring_jugs(s, 7) == Balance.SPRING_JUGS * 80 * 50 / 10000 and Water.spring_jugs(s, 7) > 0, "родник после засухи к осени: %d кувшинов — слаб, но не иссяк" % Water.spring_jugs(s, 7))
+	_check(Water.well_jugs(s) == Balance.WELL_JUGS * Balance.WELL_MIN / 100, "колодец после засухи даёт 70%")
+	s.year = _season_of_kind(7, "hills", Water.YEAR_RICH) + 1
+	_check(Water.spring_jugs(s, 2) > Balance.SPRING_JUGS and Water.well_jugs(s) == Balance.WELL_JUGS, "после обильной зимы родник полнее обычного, колодец — не больше своего")
+	_check(Water.spring_jugs(s, 2) > Water.spring_jugs(s, 7), "весной родник полнее, чем к осени")
+
+	# Домашняя цистерна.
+	_check(Water.house_cistern_gain(_flat_world(), 10, 60) == 60 and Water.house_cistern_gain(_flat_world(), 5, 60) == 0, "карта без климата: домашняя цистерна за дождливый месяц полна")
+	_check(Water.house_cistern_gain(m, 5, 60) == 0, "в сухой месяц домашняя цистерна не наполняется")
+	_check(Water.house_cistern_gain(m, 10, 60) == ceili(60 * Water.month_rain(m, 10) / 300.0), "с климатом домашняя цистерна наполняется за три обычных дождливых месяца")
+
+	# Запас и прогноз.
+	var f := _road_world(20, 10, 5)
+	_check(Water.months_of_store(f) == -1, "в пустом городе прогноза запаса нет")
+	f.place_building("cistern", Vector2i(0, 4))
+	_building(f, Vector2i(0, 4))["stock"] = 40
+	_settle(f, Vector2i(3, 4), 8)
+	_check(Water.months_of_store(f) == 5, "40 кувшинов на восьмерых — запаса на 5 месяцев")
+	_check(Water.months_to_rain(8) == 0 and Water.months_to_rain(2) == 6 and Water.months_to_rain(7) == 1, "до дождей: со 2-го месяца — шесть месяцев, с 7-го — один")
+
+	# Сохранение и файл карты.
+	var saved := _flat_world()
+	saved.climate = "negev"
+	var copy = World.from_dict(saved.to_dict())
+	_check(copy != null and copy.climate == "negev", "климат карты сохраняется")
+	var bad: Dictionary = saved.to_dict()
+	bad["climate"] = "марс"
+	_check(World.from_dict(bad) == null, "неизвестный климат в сохранении — отказ")
+	var old: Dictionary = saved.to_dict()
+	old.erase("climate")
+	var old_world = World.from_dict(old)
+	_check(old_world != null and old_world.climate == "", "сохранение без климата читается: движок воды выключен")
+	var from_file = MapFile.build(MapFile.terrain_image(saved), MapFile.height_image(saved), MapFile.objects(saved))
+	_check(from_file != null and from_file.climate == "negev", "климат записывается в файл карты и читается из него")
+
+
+## Карта с климатом «горы», дорогой вдоль y = 5 и нужным видом прошедшей зимы.
+func _hills_world(kind: int, month: int = 3, width: int = 40) -> RefCounted:
+	var w := _road_world(width, 12, 5)
+	w.climate = "hills"
+	w.seed_value = 7
+	w.year = _season_of_kind(7, "hills", kind) + 1
+	w.month = month
+	return w
+
+
+func _test_water_rules() -> void:
+	# Урожай от дождя.
+	_check(Water.crop_factor(_flat_world()) == 1.0 and Water.tree_factor(_flat_world()) == 1.0, "карта без климата: дождь на урожай не влияет")
+	var dry_year := _hills_world(Water.YEAR_DROUGHT)
+	var good_year := _hills_world(Water.YEAR_NORMAL)
+	_check(is_equal_approx(Water.crop_factor(dry_year), 0.48), "после засухи (35% дождя) поле даёт 48% урожая")
+	_check(is_equal_approx(Water.tree_factor(dry_year), 0.74), "деревья и пастбище переносят засуху легче: 74%")
+	_check(Water.crop_factor(_hills_world(Water.YEAR_RICH)) > 1.0 and Water.crop_factor(_hills_world(Water.YEAR_RICH)) <= 1.2, "после обильной зимы урожай больше обычного, но не более 120%")
+	dry_year.month = 8
+	_check(is_equal_approx(Water.tree_factor(dry_year), 0.74), "осенний сбор (8-й месяц) считается по прошедшей зиме, а не по начавшейся")
+	var crops := []
+	for w: RefCounted in [_hills_world(Water.YEAR_DROUGHT, Balance.HARVEST_MONTH), _hills_world(Water.YEAR_NORMAL, Balance.HARVEST_MONTH)]:
+		_settle(w, Vector2i(3, 4))
+		_settle(w, Vector2i(4, 4))
+		w.place_building("field", Vector2i(6, 6))
+		var field := _building(w, Vector2i(6, 6))
+		field["sown"] = 1.0
+		Month.advance(w)
+		crops.append(field["stock"])
+	_check(crops[0] > 0 and crops[0] * 3 < crops[1] * 2, "в месячном расчёте жатва после засухи меньше двух третей обычной (%d против %d)" % crops)
+
+	# Штукатурка и течь.
+	var soft := _hills_world(Water.YEAR_NORMAL)
+	soft.place_building("cistern", Vector2i(2, 4))
+	var soft_id: int = soft.building_at(Vector2i(2, 4))
+	var soft_b := _building(soft, Vector2i(2, 4))
+	soft_b["stock"] = 100
+	_check(not Water.in_rock(soft, soft_id) and not Water.holds_water(soft, soft_id) and Water.leak(soft, soft_id) == 15, "цистерна в мягкой земле без обмазки теряет 15% воды в месяц")
+	Month.advance(soft)
+	_check(soft_b["stock"] == 85, "в месячном расчёте из текущей цистерны ушло 15 кувшинов")
+	var money: int = soft.treasury
+	_check(soft.buy("plaster", Vector2i(2, 4)) == World.REFUSE_NO_LIME and not soft_b["plaster"] and soft.treasury == money, "без извести на складе цистерну не обмазать")
+	_lime(soft, Vector2i(30, 3), 25)
+	money = soft.treasury
+	_check(soft.buy("plaster", Vector2i(2, 4)) == "" and soft_b["plaster"] and soft.treasury == money - Balance.COSTS["plaster"] and soft.goods_total("lime") == 25 - Balance.PLASTER_LIME, "обмазка берёт %d извести со склада и %d шек." % [Balance.PLASTER_LIME, Balance.COSTS["plaster"]])
+	_check(Water.holds_water(soft, soft_id) and Water.leak(soft, soft_id) == 0, "обмазанная цистерна воду держит")
+	_check(soft.buy("plaster", Vector2i(2, 4)) == World.REFUSE_NO_NEED, "второй раз обмазывать не нужно")
+	_check(soft.buy("plaster", Vector2i(9, 9)) == World.REFUSE_NOT_STORE, "обмазать можно только хранилище воды")
+	soft.place_building("pool", Vector2i(10, 3))
+	_check(Water.holds_water(soft, soft.building_at(Vector2i(10, 3))) and soft.buy("plaster", Vector2i(10, 3)) == World.REFUSE_NO_NEED, "водоём обмазан при постройке")
+	var hard := _hills_world(Water.YEAR_NORMAL)
+	hard.terrain[hard.index_of(Vector2i(2, 3))] = Terrain.ROCK
+	hard.place_building("cistern", Vector2i(2, 4))
+	_check(Water.in_rock(hard, hard.building_at(Vector2i(2, 4))) and Water.holds_water(hard, hard.building_at(Vector2i(2, 4))), "цистерна у скалы вырублена в камне и держит воду без обмазки")
+	var plain := _road_world(40, 12, 5)
+	plain.place_building("cistern", Vector2i(2, 4))
+	_check(Water.holds_water(plain, plain.building_at(Vector2i(2, 4))), "карта без климата: цистерны не текут")
+
+	# Ил и чистка.
+	var silty := _hills_world(Water.YEAR_NORMAL, 10)
+	silty.year -= 1
+	silty.place_building("cistern", Vector2i(2, 4))
+	var silty_b := _building(silty, Vector2i(2, 4))
+	silty_b["plaster"] = true
+	_check(silty.buy("clean", Vector2i(2, 4)) == World.REFUSE_NO_NEED, "чистую цистерну чистить не нужно")
+	Month.advance(silty)
+	var gained: int = silty_b["stock"]
+	_check(gained > 0 and silty_b["silt"] == gained * Balance.SILT_SHARE / 100 and silty_b["silt"] > 0, "с дождевой водой в цистерну идёт ил: %d кувшинов из %d" % [silty_b["silt"], gained])
+	_check(Water.capacity(silty, silty.building_at(Vector2i(2, 4))) == Balance.CISTERN_CAPACITY - silty_b["silt"], "ил отнимает вместимость")
+	silty_b["silt"] = 50
+	silty_b["stock"] = 120
+	silty.month = 4
+	Month.advance(silty)
+	_check(silty_b["stock"] == 70, "заиленная цистерна вмещает меньше: 120 − 50 ила")
+	money = silty.treasury
+	_check(silty.buy("clean", Vector2i(2, 4)) == "" and silty_b["silt"] == 0 and silty.treasury == money - Balance.COSTS["clean"], "чистка убирает ил за %d шек." % Balance.COSTS["clean"])
+	_check(Water.silt_from("flood_store", 100) == 3 * Water.silt_from("cistern", 100), "паводок несёт втрое больше ила")
+	_check(Water.silt_limit("cistern") == 72, "ил не занимает больше 60% цистерны")
+
+	# Глубина колодца.
+	var flat := _flat_world()
+	_check(Water.can_dig_well(flat, Vector2i(1, 1)) and Water.well_cost(flat, Vector2i(1, 1)) == Balance.COSTS["well"], "карта без климата: колодец по-прежнему в низине и за прежнюю цену")
+	var deep := _hills_world(Water.YEAR_NORMAL)
+	deep.levels[deep.index_of(Vector2i(8, 8))] = 1
+	deep.levels[deep.index_of(Vector2i(9, 8))] = 2
+	_check(Water.well_depth(deep, Vector2i(7, 8)) == 2 and Water.well_cost(deep, Vector2i(7, 8)) == 25, "в горах в низине до воды 2 ступени: колодец стоит 25")
+	_check(Water.well_depth(deep, Vector2i(8, 8)) == 3 and Water.well_cost(deep, Vector2i(8, 8)) == 35, "выше по склону колодец глубже и дороже: 35")
+	_check(deep.check_building("well", Vector2i(9, 8)) == World.REFUSE_WELL_DEEP, "ещё выше до воды слишком глубоко — отказ")
+	money = deep.treasury
+	_check(deep.buy("well", Vector2i(8, 8)) == "" and deep.treasury == money - 35, "казна платит за колодец по его глубине")
+	var negev := _flat_world()
+	negev.climate = "negev"
+	negev.levels[negev.index_of(Vector2i(2, 2))] = 1
+	_check(Water.can_dig_well(negev, Vector2i(1, 1)) and Water.well_cost(negev, Vector2i(1, 1)) == 35 and not Water.can_dig_well(negev, Vector2i(2, 2)), "в Негеве колодец глубокий и дорогой даже в низине")
+
+	# Вода для стад и мастерских.
+	var herds := []
+	for stock: int in [10, 200]:
+		var w := _hills_world(Water.YEAR_NORMAL)
+		_settle(w, Vector2i(3, 4))
+		_settle(w, Vector2i(4, 4))
+		w.place_building("cistern", Vector2i(2, 4))
+		_building(w, Vector2i(2, 4))["plaster"] = true
+		_building(w, Vector2i(2, 4))["stock"] = stock
+		w.place_building("source", Vector2i(6, 3))
+		w.place_building("pasture", Vector2i(6, 6))
+		var rep := Month.advance(w)
+		var first: int = _building(w, Vector2i(6, 6))["stock"]
+		var was_dry: bool = _building(w, Vector2i(6, 6))["dry"]
+		Month.advance(w)
+		herds.append([was_dry, rep["dry_buildings"], first, _building(w, Vector2i(6, 6))["stock"] - first, _building(w, Vector2i(2, 4))["stock"]])
+	_check(herds[0][0] and herds[0][1] == 1, "стаду не хватило воды после людей — пастбище без воды, беда посчитана")
+	_check(not herds[1][0] and herds[1][1] == 0, "воды хватает и людям, и стаду")
+	_check(herds[0][2] == herds[1][2] and herds[0][2] > 0, "в первый месяц оба пастбища дают поровну (%d)" % herds[0][2])
+	_check(herds[0][3] > 0 and herds[0][3] * 2 <= herds[1][3] + 1, "пастбище без воды в следующем месяце даёт половину (%d против %d)" % [herds[0][3], herds[1][3]])
+	_check(herds[1][4] <= 200 - 2 * (8 + Balance.WATER_USERS["pasture"]), "стадо пьёт из той же цистерны, что и люди (осталось %d)" % herds[1][4])
+	var no_herd := _road_world(40, 12, 5)
+	_settle(no_herd, Vector2i(3, 4))
+	no_herd.place_building("pasture", Vector2i(6, 6))
+	_check(Month.advance(no_herd)["dry_buildings"] == 0 and not _building(no_herd, Vector2i(6, 6))["dry"], "карта без климата: стада воды не просят")
+
+	# Сбор паводка.
+	var wadi := _hills_world(Water.YEAR_NORMAL, 10)
+	wadi.year -= 1
+	_check(wadi.check_building("flood_store", Vector2i(10, 8)) == World.REFUSE_NEED_WADI, "хранилище паводка вдали от русла — отказ")
+	wadi.terrain[wadi.index_of(Vector2i(12, 10))] = Terrain.WADI
+	_check(wadi.place_building("flood_store", Vector2i(10, 8)) == "", "у сухого русла хранилище паводка ставится")
+	var flood_id: int = wadi.building_at(Vector2i(10, 8))
+	_check(Water.catchments(wadi)[flood_id] == 100 and Water.holds_water(wadi, flood_id), "паводку не нужен водосбор, хранилище не течёт")
+	var flood_gain := Water.store_gain(Balance.FLOOD_GAIN, Water.month_rain(wadi, 10), 100)
+	Month.advance(wadi)
+	_check(wadi.buildings[flood_id]["stock"] == flood_gain and flood_gain > Balance.FLOOD_GAIN, "в середине зимы паводок наполняет хранилище: %d кувшинов" % flood_gain)
+	_check(wadi.buildings[flood_id]["silt"] == Water.silt_from("flood_store", flood_gain), "паводок оставляет много ила: %d" % wadi.buildings[flood_id]["silt"])
+	wadi.month = 5
+	Month.advance(wadi)
+	_check(wadi.buildings[flood_id]["stock"] == flood_gain, "в сухой месяц паводка нет, вода под крышкой не испаряется")
+
+	# Канал от родника.
+	var canal := _hills_world(Water.YEAR_NORMAL, 5)
+	canal.terrain[canal.index_of(Vector2i(20, 8))] = Terrain.SPRING
+	canal.place_building("pool", Vector2i(22, 8))
+	canal.place_building("pool", Vector2i(30, 8))
+	var near_id: int = canal.building_at(Vector2i(22, 8))
+	_check(Water.spring_near(canal, near_id) and not Water.spring_near(canal, canal.building_at(Vector2i(30, 8))), "канал дотягивается до водоёма не дальше 3 клеток от родника")
+	var by_canal := Water.canal_gain(canal, near_id)
+	Month.advance(canal)
+	_check(by_canal > 0 and canal.buildings[near_id]["stock"] == by_canal and _building(canal, Vector2i(30, 8))["stock"] == 0, "в сухой месяц водоём у родника наполняется по каналу (%d), дальний — пуст" % by_canal)
+	canal.place_building("cistern", Vector2i(21, 6))
+	_check(Water.canal_gain(canal, canal.building_at(Vector2i(21, 6))) == 0, "канал ведут только в водоём")
+
+	# Сохранение и карты Гивы.
+	soft_b["silt"] = 7
+	var copy = World.from_dict(soft.to_dict())
+	_check(copy != null and _building(copy, Vector2i(2, 4))["plaster"] and _building(copy, Vector2i(2, 4))["silt"] == 7, "обмазка и ил сохраняются")
+	var bad: Dictionary = soft.to_dict()
+	bad["buildings"][0]["silt"] = -3
+	_check(World.from_dict(bad) == null, "отрицательный ил в сохранении — отказ")
+	var old: Dictionary = soft.to_dict()
+	for record in old["buildings"]:
+		record.erase("plaster")
+		record.erase("silt")
+	_check(World.from_dict(old) != null, "сохранение без обмазки и ила читается")
+	for map_name in ["giva", "giva_relief"]:
+		var giva = MapFile.load_map(MapFile.ROOT.path_join(map_name))
+		_check(giva != null and giva.climate == "hills", "на карте %s включён климат «горы»" % map_name)
+	var wanted := ["TOOL_FLOOD_STORE", "BUILD_FLOOD_STORE", "TOOL_PLASTER", "TOOL_CLEAN", "REFUSE_NEED_WADI", "REFUSE_WELL_DEEP", "REFUSE_NOT_STORE", "REFUSE_NO_NEED", "TROUBLE_DRY_WORK", "RAIN_DROUGHT", "RAIN_RICH", "INFO_RAIN", "INFO_LEAKS", "INFO_CATCH"]
+	var csv := FileAccess.get_file_as_string("res://locale/strings.csv")
+	var missing := []
+	for key: String in wanted:
+		if not csv.contains("\n" + key + ","):
+			missing.append(key)
+	_check(missing.is_empty(), "строки интерфейса для воды есть в таблице (нет: %s)" % str(missing))
+
+
+# ================= Источник и водонос (ТЗ C5) =================
+
+## Склад с известью: без неё цистерну не обмазать.
+func _lime(w: RefCounted, at: Vector2i, amount: int) -> void:
+	w.place_building("warehouse", at)
+	_shelf(w, at)["lime"] = amount
+
+
+## Обмазанная цистерна с запасом воды.
+func _tank(w: RefCounted, at: Vector2i, stock: int) -> Dictionary:
+	w.place_building("cistern", at)
+	var b := _building(w, at)
+	b["plaster"] = true
+	b["stock"] = stock
+	return b
+
+
+## Ставит «Источник» у дороги так, чтобы к нему шёл канал от хранилища в клетке from.
+func _source_near(w: RefCounted, from: Vector2i) -> bool:
+	var id: int = w.building_at(from)
+	for r in range(1, Balance.CHANNEL_REACH + 2):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var c := from + Vector2i(dx, dy)
+				if maxi(absi(dx), absi(dy)) != r or w.check_building("source", c) != "":
+					continue
+				w.place_building("source", c)
+				if Water.linked(w, id) and not Roads.access(w, w.building_cells(w.building_at(c))).is_empty():
+					return true
+				w.demolish(c)
+	return false
+
+
+func _test_water_carriers() -> void:
+	# Каналы от хранилищ к источнику.
+	_check(Water.gap(Vector2i(0, 0), 2, Vector2i(2, 0), 1) == 0 and Water.gap(Vector2i(0, 0), 2, Vector2i(8, 1), 1) == 6 and Water.gap(Vector2i(5, 5), 1, Vector2i(0, 0), 2) == 3, "расстояние между постройками считается от края до края")
+	var w := _hills_world(Water.YEAR_NORMAL)
+	_check(w.place_building("source", Vector2i(10, 3)) == "", "источник ставится у дороги")
+	var src: int = w.building_at(Vector2i(10, 3))
+	_check(Water.feeders(w, src).is_empty(), "к источнику без хранилищ не идёт ни один канал")
+	w.place_building("cistern", Vector2i(18, 3))
+	w.place_building("cistern", Vector2i(19, 1))
+	w.place_building("well", Vector2i(8, 3))
+	w.place_building("pool", Vector2i(13, 1))
+	w.terrain[w.index_of(Vector2i(10, 0))] = Terrain.SPRING
+	var kinds := []
+	for feeder: Array in Water.feeders(w, src):
+		kinds.append(feeder[0])
+	_check(kinds == ["spring", "well", "pool", "cistern"], "канал идёт от родника, колодца, водоёма и цистерны не дальше %d клеток; сперва берут проточную воду (%s)" % [Balance.CHANNEL_REACH, kinds])
+	_check(Water.linked(w, w.building_at(Vector2i(18, 3))) and not Water.linked(w, w.building_at(Vector2i(19, 1))), "цистерна в 6 клетках от источника связана каналом, в 7 — нет")
+	var hill := _hills_world(Water.YEAR_NORMAL)
+	for c: Vector2i in [Vector2i(10, 3), Vector2i(11, 3), Vector2i(10, 4), Vector2i(11, 4), Vector2i(14, 3)]:
+		hill.levels[hill.index_of(c)] = 1
+	_check(hill.place_building("source", Vector2i(10, 3)) == "", "источник ставится на уступе")
+	hill.place_building("cistern", Vector2i(14, 3))
+	hill.place_building("cistern", Vector2i(8, 3))
+	var up := Water.feeders(hill, hill.building_at(Vector2i(10, 3)))
+	_check(up.size() == 1 and up[0][2] == Vector2i(14, 3), "вода течёт вниз: цистерна ниже источника канала не даёт")
+
+	# Водонос берёт воду у источника и разносит по домам.
+	var town := _hills_world(Water.YEAR_NORMAL, 3, 60)
+	town.place_building("source", Vector2i(10, 3))
+	var tank := _tank(town, Vector2i(13, 4), 100)
+	var near := _settle(town, Vector2i(14, 4))
+	var far := _settle(town, Vector2i(50, 4))
+	var rep := Month.advance(town)
+	var tap := _building(town, Vector2i(10, 3))
+	_check(tap["workers"] == 1, "пока воды нужно немного, у источника один водонос")
+	_check(near["water"] == World.WATER_FULL and tank["stock"] == 96 and tap["stock"] == 4, "водонос принёс в дом 4 кувшина из цистерны (в цистерне %d)" % tank["stock"])
+	_check(far["water"] == World.WATER_NONE and far["water_why"] == "WHY_NO_CARRIER" and rep["houses_thirsty"] == 1, "до дома дальше %d клеток по дороге водонос не доходит" % Balance.CARRIER_REACH)
+	_check(rep["no_source"] == 0 and rep["sources_dry"] == 0, "источник с водой и водоносами — бед нет")
+
+	# Застава останавливает водоноса.
+	var gate := _hills_world(Water.YEAR_NORMAL)
+	gate.place_building("source", Vector2i(10, 3))
+	_tank(gate, Vector2i(13, 4), 100)
+	var inside := _settle(gate, Vector2i(8, 4))
+	var outside := _settle(gate, Vector2i(20, 4))
+	gate.place_roadblock(Vector2i(16, 5))
+	Month.advance(gate)
+	_check(inside["water"] == World.WATER_FULL and outside["water"] == World.WATER_NONE and outside["water_why"] == "WHY_NO_CARRIER", "за заставу водонос не ходит")
+
+	# Сколько успевают разнести два водоноса.
+	var crowd := _hills_world(Water.YEAR_NORMAL, 3, 60)
+	crowd.place_building("source", Vector2i(10, 3))
+	var tank_a := _tank(crowd, Vector2i(13, 3), 120)
+	var tank_b := _tank(crowd, Vector2i(14, 3), 120)
+	var homes := []
+	for x in range(16, 35):
+		homes.append(_settle(crowd, Vector2i(x, 4)))
+		homes.append(_settle(crowd, Vector2i(x, 6)))
+	var busy := _building(crowd, Vector2i(10, 3))
+	rep = Month.advance(crowd)
+	_check(busy["workers"] == 1 and busy["stock"] == Balance.CARRIER_JUGS and tank_a["stock"] + tank_b["stock"] == 240 - Balance.CARRIER_JUGS, "один водонос разносит не больше %d кувшинов в месяц" % Balance.CARRIER_JUGS)
+	# Первый водонос разнёс всё, что мог, — в следующем месяце выходит второй.
+	for home: Dictionary in homes:
+		home["thirst"] = 0
+	tank_a["stock"] = 120
+	tank_b["stock"] = 120
+	rep = Month.advance(crowd)
+	var limit: int = Balance.CARRIER_JUGS * 2
+	_check(busy["workers"] == 2 and busy["stock"] == limit and tank_a["stock"] + tank_b["stock"] == 240 - limit, "когда первому не хватает рук, выходит второй водонос: вдвоём разносят до %d кувшинов" % limit)
+	_check(homes[0]["water"] == World.WATER_FULL and rep["houses_thirsty"] == 3 and homes[37]["water_why"] == "WHY_SOURCE_SHORT", "ближние дома напоены, трём дальним не хватило рук водоносов")
+	crowd.place_building("source", Vector2i(12, 6))
+	for home: Dictionary in homes:
+		home["thirst"] = 0
+	tank_a["stock"] = 120
+	tank_b["stock"] = 120
+	rep = Month.advance(crowd)
+	_check(rep["houses_thirsty"] == 0 and rep["houses_low_water"] == 0, "второй источник у тех же цистерн — воды хватает всем")
+
+	# Проточная вода — первой, и один колодец не поит дважды.
+	var flow := _hills_world(Water.YEAR_NORMAL)
+	flow.place_building("source", Vector2i(10, 3))
+	flow.place_building("well", Vector2i(8, 3))
+	var spare := _tank(flow, Vector2i(13, 4), 100)
+	_settle(flow, Vector2i(14, 4))
+	Month.advance(flow)
+	_check(spare["stock"] == 100 and _building(flow, Vector2i(10, 3))["stock"] == 4, "пока хватает колодца, цистерну не трогают")
+	var twin := _hills_world(Water.YEAR_NORMAL, 3, 60)
+	twin.place_building("source", Vector2i(10, 3))
+	twin.place_building("source", Vector2i(10, 6))
+	twin.place_building("well", Vector2i(8, 3))
+	for x in range(14, 34):
+		_settle(twin, Vector2i(x, 4))
+	Month.advance(twin)
+	var carried: int = _building(twin, Vector2i(10, 3))["stock"] + _building(twin, Vector2i(10, 6))["stock"]
+	_check(carried == Water.well_jugs(twin) and carried < 80, "два источника у одного колодца делят его воду, а не удваивают (%d кувшинов)" % carried)
+
+	# Первые переселенцы: источник ещё без водоносов, но вода в цистерне есть.
+	var fresh := _hills_world(Water.YEAR_NORMAL)
+	fresh.place_building("source", Vector2i(10, 3))
+	_tank(fresh, Vector2i(13, 4), 100)
+	fresh.place_house(Vector2i(14, 4))
+	fresh.place_house(Vector2i(15, 4))
+	rep = Month.advance(fresh)
+	_check(rep["plots_no_water"] == 0 and rep["arrived"] == 8, "на участки у источника с водой переселенцы приходят, хотя водоносов ещё нет")
+	Month.advance(fresh)
+	_check(_building(fresh, Vector2i(10, 3))["workers"] == 1 and fresh.houses[fresh.index_of(Vector2i(14, 4))]["water"] == World.WATER_FULL, "первые переселенцы идут в водоносы и поят город")
+	var barren := _hills_world(Water.YEAR_NORMAL)
+	barren.place_building("source", Vector2i(10, 3))
+	barren.place_house(Vector2i(14, 4))
+	rep = Month.advance(barren)
+	_check(rep["arrived"] == 0 and rep["plots_no_water"] == 1, "к источнику без канала от хранилища переселенцы не идут")
+
+	# Беды.
+	var lost := _hills_world(Water.YEAR_NORMAL)
+	_tank(lost, Vector2i(13, 4), 100)
+	var no_tap := _settle(lost, Vector2i(14, 4))
+	rep = Month.advance(lost)
+	_check(rep["no_source"] == 1 and no_tap["water"] == World.WATER_NONE and _has_problem(Month.troubles(lost), "TROUBLE_NO_SOURCE"), "цистерна есть, а источника нет — воду никто не разносит, беда в списке")
+	lost.place_building("source", Vector2i(30, 3))
+	_settle(lost, Vector2i(29, 4))
+	rep = Month.advance(lost)
+	_check(rep["no_source"] == 0 and rep["sources_dry"] == 1 and _has_problem(Month.troubles(lost), "TROUBLE_SOURCE_DRY"), "источник вдали от хранилищ стоит без воды — беда в списке")
+
+	# Карта без климата: вода по старым правилам, без источников.
+	var old := _road_world(40, 12, 5)
+	old.place_building("well", Vector2i(5, 4))
+	var old_home := _settle(old, Vector2i(6, 4))
+	rep = Month.advance(old)
+	_check(old_home["water"] == World.WATER_FULL and rep["no_source"] == 0, "карта без климата: дом берёт воду у колодца сам, источник не нужен")
+
+	# Печь извести.
+	var kiln := _craft_world()
+	kiln.terrain[kiln.index_of(Vector2i(20, 1))] = Terrain.ROCK
+	for entry in [["warehouse", 10, 3], ["quarry", 20, 3], ["lime_kiln", 23, 3]]:
+		_check(kiln.place_building(entry[0], Vector2i(entry[1], entry[2])) == "", "построено: %s" % entry[0])
+	Month.advance(kiln)
+	_check(kiln.goods_total("lime") == 10 and kiln.goods_total("stone") == 10, "печь за месяц пережгла 10 камня каменоломни в 10 извести")
+	var saved = World.from_dict(town.to_dict())
+	_check(saved != null and _building(saved, Vector2i(10, 3))["type"] == "source" and saved.climate == "hills" and Water.feeders(saved, saved.building_at(Vector2i(10, 3))).size() == 1, "источник, его канал и климат карты сохраняются")

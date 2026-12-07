@@ -6,6 +6,7 @@ extends RefCounted
 const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
+const Water = preload("res://sim/water.gd")
 
 const SAVE_VERSION := 7
 const MAX_SIZE := 512
@@ -25,8 +26,13 @@ const REFUSE_HAS_ROADBLOCK := "REFUSE_HAS_ROADBLOCK"
 const REFUSE_NO_MONEY := "REFUSE_NO_MONEY"
 const REFUSE_NEED_ROCK := "REFUSE_NEED_ROCK"
 const REFUSE_NEED_FOREST := "REFUSE_NEED_FOREST"
+const REFUSE_NEED_WADI := "REFUSE_NEED_WADI"
+const REFUSE_WELL_DEEP := "REFUSE_WELL_DEEP"
+const REFUSE_NOT_STORE := "REFUSE_NOT_STORE"
+const REFUSE_NO_NEED := "REFUSE_NO_NEED"
+const REFUSE_NO_LIME := "REFUSE_NO_LIME"
 ## Названия земли в Balance.NEAR -> тип клетки и отказ, если её рядом нет.
-const NEAR_LAND := {"rock": [Terrain.ROCK, REFUSE_NEED_ROCK], "forest": [Terrain.FOREST, REFUSE_NEED_FOREST]}
+const NEAR_LAND := {"rock": [Terrain.ROCK, REFUSE_NEED_ROCK], "forest": [Terrain.FOREST, REFUSE_NEED_FOREST], "wadi": [Terrain.WADI, REFUSE_NEED_WADI]}
 
 ## Значения клетки в массиве дорог: 0 — нет дороги, 1 — дорога, 2 — дорога с заставой.
 const ROADBLOCK := 2
@@ -87,6 +93,9 @@ var caravan_log := {}
 var carry := {"tax": 0.0, "wages": 0.0, "interest": 0.0}
 ## Название карты (папка в missions/); пусто — пробная карта из генератора.
 var map_name := ""
+## Климат карты (ТЗ C5): ключ из Balance.WATER_CLIMATES или "" — движок воды выключен,
+## дождь каждый год одинаковый.
+var climate := ""
 ## Клетки, где переселенцы входят на карту и уходят с неё (ТЗ E3); NO_CELL — не заданы.
 var entry := NO_CELL
 var exit_point := NO_CELL
@@ -118,6 +127,7 @@ func setup(w: int, h: int) -> void:
 	caravan_log = {}
 	carry = {"tax": 0.0, "wages": 0.0, "interest": 0.0}
 	map_name = ""
+	climate = ""
 	entry = NO_CELL
 	exit_point = NO_CELL
 
@@ -315,7 +325,7 @@ static func new_house() -> Dictionary:
 		"people": 0, "level": 1, "bread": 0, "cistern": 0,
 		"thirst": 0, "hunger": 0, "lack": {}, "goods": {}, "used": {}, "why": {}, "tax": 0,
 		"water": WATER_NONE, "sources": PackedInt32Array(),
-		"status": {}, "bakery": false, "water_ok": false, "water_room": 0,
+		"status": {}, "bakery": false, "water_ok": false, "water_room": 0, "water_why": "",
 	}
 
 
@@ -369,8 +379,8 @@ func check_building(type: String, origin: Vector2i) -> String:
 			return REFUSE_TERRAIN
 		if level_at(c) != lv:
 			return REFUSE_UNEVEN
-	if type == "well" and lv > Balance.WELL_MAX_LEVEL:
-		return REFUSE_WELL_HIGH
+	if type == "well" and not Water.can_dig_well(self, origin):
+		return REFUSE_WELL_DEEP if Water.is_on(self) else REFUSE_WELL_HIGH
 	if Balance.NEAR.has(type):
 		var land: Array = NEAR_LAND[Balance.NEAR[type]]
 		if not _land_near(cells, land[0]):
@@ -395,7 +405,7 @@ func place_building(type: String, origin: Vector2i) -> String:
 	if refusal == "":
 		var id := next_building_id
 		next_building_id += 1
-		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year, "tooled": false}
+		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year, "tooled": false, "plaster": false, "silt": 0, "dry": false}
 		for c in building_cells(id):
 			occupied[index_of(c)] = id
 		changed.emit()
@@ -470,6 +480,18 @@ func goods_total(good: String) -> int:
 	for id in buildings:
 		n += buildings[id]["goods"].get(good, 0)
 	return n
+
+
+## Забирает со складов города amount единиц товара (склады — по порядку постройки).
+func _take_goods(good: String, amount: int) -> void:
+	var ids := buildings.keys()
+	ids.sort()
+	for id in ids:
+		var shelf: Dictionary = buildings[id]["goods"]
+		var take: int = mini(amount, shelf.get(good, 0))
+		if take > 0:
+			shelf[good] -= take
+			amount -= take
 
 
 ## Скольких человек круглый год кормят поля города: считается только то, что
@@ -558,10 +580,47 @@ static func cost_of(tool: String) -> int:
 	return Balance.COSTS.get(tool, 0)
 
 
+## Цена в клетке c: колодец тем дороже, чем глубже до воды (ТЗ C5).
+func cost_at(tool: String, c: Vector2i) -> int:
+	return Water.well_cost(self, c) if tool == "well" else cost_of(tool)
+
+
 ## Хватает ли казны: стройка не может увести её в долг глубже DEBT_LIMIT.
-func can_afford(tool: String) -> bool:
-	var cost := cost_of(tool)
+func can_afford(tool: String, c: Vector2i = NO_CELL) -> bool:
+	var cost := cost_at(tool, c)
 	return cost == 0 or treasury - cost >= -Balance.DEBT_LIMIT
+
+
+## Уход за хранилищем воды (ТЗ C5): «plaster» — обмазать цистерну известью, чтобы
+## не текла; «clean» — вычистить ил, который отнимает вместимость.
+func check_care(tool: String, c: Vector2i) -> String:
+	if not in_bounds(c):
+		return REFUSE_OUT
+	var id := building_at(c)
+	if id == 0 or not Balance.RAIN_STORES.has(buildings[id]["type"]):
+		return REFUSE_NOT_STORE
+	var b: Dictionary = buildings[id]
+	if tool == "plaster" and (not (b["type"] in Balance.PLASTER_TYPES) or b["plaster"]):
+		return REFUSE_NO_NEED
+	# Обмазка требует извести: её жгут в печи из камня и держат на складе.
+	if tool == "plaster" and goods_total("lime") < Balance.PLASTER_LIME:
+		return REFUSE_NO_LIME
+	if tool == "clean" and b["silt"] <= 0:
+		return REFUSE_NO_NEED
+	return ""
+
+
+func care(tool: String, c: Vector2i) -> String:
+	var refusal := check_care(tool, c)
+	if refusal == "":
+		var b: Dictionary = buildings[building_at(c)]
+		if tool == "plaster":
+			b["plaster"] = true
+			_take_goods("lime", Balance.PLASTER_LIME)
+		else:
+			b["silt"] = 0
+		changed.emit()
+	return refusal
 
 
 func _place(tool: String, c: Vector2i, only_check: bool) -> String:
@@ -570,13 +629,14 @@ func _place(tool: String, c: Vector2i, only_check: bool) -> String:
 		"house": return check_house(c) if only_check else place_house(c)
 		"roadblock": return check_roadblock(c) if only_check else place_roadblock(c)
 		"demolish": return check_demolish(c) if only_check else demolish(c)
+		"plaster", "clean": return check_care(tool, c) if only_check else care(tool, c)
 	return check_building(tool, c) if only_check else place_building(tool, c)
 
 
 ## Можно ли игроку построить это здесь: сначала место, потом деньги.
 func check_buy(tool: String, c: Vector2i) -> String:
 	var refusal := _place(tool, c, true)
-	if refusal == "" and not can_afford(tool):
+	if refusal == "" and not can_afford(tool, c):
 		return REFUSE_NO_MONEY
 	return refusal
 
@@ -586,8 +646,8 @@ func check_buy(tool: String, c: Vector2i) -> String:
 func buy(tool: String, c: Vector2i) -> String:
 	var refusal := check_buy(tool, c)
 	if refusal == "":
+		var cost := cost_at(tool, c)
 		_place(tool, c, false)
-		var cost := cost_of(tool)
 		treasury -= cost
 		spent += cost
 		books["build"] += cost
@@ -646,7 +706,7 @@ func to_dict() -> Dictionary:
 		var b: Dictionary = buildings[id]
 		building_list.append({
 			"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"], "grown": b["grown"],
-			"goods": b["goods"].duplicate(), "planted": b["planted"],
+			"goods": b["goods"].duplicate(), "planted": b["planted"], "plaster": b["plaster"], "silt": b["silt"],
 		})
 	return {
 		"version": SAVE_VERSION,
@@ -667,6 +727,7 @@ func to_dict() -> Dictionary:
 		"trade": trade.duplicate(),
 		"carry": carry.duplicate(),
 		"map": map_name,
+		"climate": climate,
 		"entry": [entry.x, entry.y],
 		"exit": [exit_point.x, exit_point.y],
 	}
@@ -769,6 +830,12 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		world.buildings[id]["stock"] = int(value["stock"])
 		world.buildings[id]["sown"] = sown
 		world.buildings[id]["grown"] = grown
+		# Обмазка и ил появились с движком воды; в старых файлах их нет.
+		if value.has("plaster") or value.has("silt"):
+			if not (value.get("plaster") is bool) or not _has_numbers(value, ["silt"]) or int(value["silt"]) < 0:
+				return null
+			world.buildings[id]["plaster"] = value["plaster"]
+			world.buildings[id]["silt"] = int(value["silt"])
 		if version >= 4:
 			var goods = _read_goods(value.get("goods"))
 			if goods == null or not _has_numbers(value, ["planted"]):
@@ -817,6 +884,11 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		if not (d.get("map") is String):
 			return null
 		world.map_name = d["map"]
+		# Климат появился с движком воды; в старых файлах его нет.
+		if d.has("climate"):
+			if not (d["climate"] is String) or not (d["climate"] == "" or Balance.WATER_CLIMATES.has(d["climate"])):
+				return null
+			world.climate = d["climate"]
 		for pair in [["entry", "set_entry"], ["exit", "set_exit"]]:
 			var c = _read_cell(d.get(pair[0]))
 			if c == null:

@@ -15,6 +15,7 @@ const MapFile = preload("res://sim/map_file.gd")
 const MapCheck = preload("res://sim/map_check.gd")
 const MapTop = preload("res://view/map_top.gd")
 const Terrain = preload("res://sim/terrain.gd")
+const Balance = preload("res://data/balance.gd")
 
 
 func _init() -> void:
@@ -50,6 +51,11 @@ func _run(mission: String) -> int:
 			print("ОШИБКА: рисунки не годятся (размер карты, размер рисунков)")
 			return 1
 	world.map_name = mission
+	var climate: String = str(cfg.get("climate", ""))
+	if climate != "" and not Balance.WATER_CLIMATES.has(climate):
+		print("ОШИБКА: в draw.json неизвестный климат «%s»; годятся: %s" % [climate, ", ".join(Balance.WATER_CLIMATES.keys())])
+		return 1
+	world.climate = climate
 	if not MapFile.save(world, dir):
 		print("ОШИБКА: не удалось записать файлы карты в %s" % dir)
 		return 1

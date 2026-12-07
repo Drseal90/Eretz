@@ -10,6 +10,7 @@ const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const World = preload("res://sim/world.gd")
+const Water = preload("res://sim/water.gd")
 
 
 ## Завершает текущий месяц мира и переводит календарь. Возвращает итоги месяца.
@@ -24,7 +25,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"left_downgrade": 0, "plots_no_water": 0, "food_low": 0,
 		"goods_waiting": 0, "markets_no_warehouse": 0,
 		"tax": 0, "wages": 0, "interest": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
-		"caravan": "", "sold": 0, "bought": 0, "yards_no_warehouse": 0,
+		"caravan": "", "sold": 0, "bought": 0, "yards_no_warehouse": 0, "dry_buildings": 0, "sources_dry": 0, "no_source": 0,
 	}
 	world.transfers = []
 
@@ -54,7 +55,12 @@ static func advance(world: RefCounted) -> Dictionary:
 	_caravans(world, rep, m, ids, dist)
 	_bread(world, rep, ids, dist, house_ids, house_access)
 	_trade(world, rep, ids, dist, walk, house_ids, house_access)
-	_water(world, rep, m, ids, dist, house_ids, house_access)
+	# На карте с климатом воду разносят водоносы от источников; на карте без климата —
+	# прежнее правило: домочадцы сами ходят к воде.
+	if Water.is_on(world):
+		_water_carriers(world, rep, m, ids, house_ids, house_access)
+	else:
+		_water(world, rep, m, ids, dist, house_ids, house_access)
 	var served := _services(world, ids, walk, house_ids, house_access)
 	_levels_and_leaving(world, rep, house_ids, served)
 	_treasury(world, rep, ids, house_ids, served)
@@ -71,7 +77,9 @@ static func advance(world: RefCounted) -> Dictionary:
 
 
 ## Работники идут из домов в постройки не дальше WORK_REACH по дороге, из ближних домов
-## сначала. Если людей на всех не хватает: сперва хлебные постройки и службы получают
+## сначала. Первыми людей получают источники воды (ТЗ C5), ближние к жилью — раньше:
+## по одному водоносу, а второго — только если первому не хватает рук.
+## Если людей на всех не хватает: сперва хлебные постройки и службы получают
 ## по одному работнику, чтобы ни одна не стояла пустой; потом добирают людей те, кто
 ## делает хлеб (поля, гумна, зернотёрки, пекарни). Только когда хлеб обеспечен
 ## людьми, работников получают склады и постройки, которые делают товары: сначала
@@ -82,13 +90,17 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 		free[i] = World.house_workers(world.houses[i]["people"], world.houses[i]["level"])
 	var hiring := []
 	var nearby := {}
+	var wanted := {}
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		var need: int = Balance.BUILDINGS[b["type"]]["workers"]
 		b["workers"] = 0
+		if b["type"] == "source":
+			need = _carriers_wanted(b) if _has_clients(world, id, ids, dist, house_ids, house_access) else 0
 		if need == 0:
 			continue
 		rep["jobs"] += need
+		wanted[id] = need
 		hiring.append(id)
 		nearby[id] = _houses_by_distance(dist[id], house_ids, house_access, Balance.WORK_REACH)
 	# Очередь: хлебные постройки, потом товары, потом службы.
@@ -96,11 +108,15 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 	for id: int in hiring:
 		rank[id] = _hire_rank(world.buildings[id]["type"])
 	var queue := []
+	# Источники — от ближних к жилью: первым получает водоносов тот, что стоит у домов.
+	var taps: Array = hiring.filter(func(id): return rank[id] == 0)
+	taps.sort_custom(func(a, b): return _door_distance(world, dist[a], nearby[a], house_access) < _door_distance(world, dist[b], nearby[b], house_access))
+	queue.append_array(taps)
 	for r in [1, 2, 3]:
 		queue.append_array(hiring.filter(func(id): return rank[id] == r))
 	hiring = queue
 	# Круги: [какие очереди, только ли по одному работнику].
-	for round: Array in [[[1, 3], true], [[1], false], [[2], true], [[2], false], [[3], false]]:
+	for round: Array in [[[0], false], [[1, 3], true], [[1], false], [[2], true], [[2], false], [[3], false]]:
 		var hired := true
 		while hired:
 			hired = false
@@ -108,7 +124,7 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 				var b: Dictionary = world.buildings[id]
 				if not rank[id] in round[0]:
 					continue
-				if b["workers"] >= (1 if round[1] else Balance.BUILDINGS[b["type"]]["workers"]):
+				if b["workers"] >= (1 if round[1] else wanted[id]):
 					continue
 				for i: int in nearby[id]:
 					if free[i] > 0:
@@ -122,8 +138,45 @@ static func _assign_workers(world: RefCounted, rep: Dictionary, ids: Array, dist
 			rep["idle_buildings"] += 1
 
 
-## Очередь найма: 1 — хлебные постройки, 2 — склады и товары, 3 — службы.
+## Сколько водоносов нужно источнику: один, а когда за прошлый месяц он разнёс почти
+## всё, что по силам одному (CARRIER_BUSY_SHARE), — выходит второй. «Запас» источника —
+## кувшины, разнесённые за прошлый месяц.
+static func _carriers_wanted(b: Dictionary) -> int:
+	var one := Balance.CARRIER_JUGS * Balance.CARRIER_BUSY_SHARE
+	return clampi(floori(b["stock"] / one) + 1, 1, Balance.BUILDINGS["source"]["workers"])
+
+
+## Есть ли источнику кому носить воду: жилой дом или стадо с мастерской не дальше
+## обхода водоноса. Источник, которому носить некому, людей не нанимает.
+static func _has_clients(world: RefCounted, id: int, ids: Array, dist: Dictionary, house_ids: Array, house_access: Dictionary) -> bool:
+	for i: int in house_ids:
+		if world.houses[i]["people"] == 0:
+			continue
+		var d := Roads.nearest(dist[id], house_access[i])
+		if d >= 0 and d <= Balance.CARRIER_REACH:
+			return true
+	for other: int in ids:
+		if not Balance.WATER_USERS.has(world.buildings[other]["type"]):
+			continue
+		var d := Roads.nearest(dist[id], Roads.access(world, world.building_cells(other)))
+		if d >= 0 and d <= Balance.CARRIER_REACH:
+			return true
+	return false
+
+
+## Расстояние по дороге от постройки до ближайшего жилого дома (нет такого — очень далеко).
+static func _door_distance(world: RefCounted, from: PackedInt32Array, houses: Array, house_access: Dictionary) -> int:
+	for i: int in houses:
+		if world.houses[i]["people"] > 0:
+			return Roads.nearest(from, house_access[i])
+	return 1000000
+
+
+## Очередь найма: 0 — источники воды (без воды люди уходят раньше, чем без хлеба),
+## 1 — хлебные постройки, 2 — склады и товары, 3 — службы.
 static func _hire_rank(type: String) -> int:
+	if type == "source":
+		return 0
 	if type in Balance.BREAD_BUILDINGS:
 		return 1
 	return 3 if Balance.BUILDINGS[type].has("service") else 2
@@ -144,17 +197,28 @@ static func _houses_by_distance(from: PackedInt32Array, house_ids: Array, house_
 
 
 ## Водоёмы и цистерны наполняются в дождливые месяцы; открытый водоём в сухие
-## месяцы испаряется, закрытая цистерна — нет.
+## месяцы испаряется, закрытая цистерна — нет. На карте с климатом набор зависит от
+## дождя этого года и от водосбора хранилища (sim/water.gd).
 static func _rain_and_pools(world: RefCounted, m: int, ids: Array) -> void:
+	var rain := Water.month_rain(world, m)
+	var catch := Water.catchments(world)
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		if not Balance.RAIN_STORES.has(b["type"]):
 			continue
 		var store: Dictionary = Balance.RAIN_STORES[b["type"]]
 		if Calendar.is_rainy(m):
-			b["stock"] = mini(store["cap"], b["stock"] + store["gain"])
+			var gained := Water.store_gain(store["gain"], rain, catch[id])
+			b["stock"] += gained
+			# Со стоком в хранилище идёт грязь: ил отнимает вместимость, пока его не вычистят.
+			if Water.is_on(world):
+				b["silt"] = mini(Water.silt_limit(b["type"]), b["silt"] + Water.silt_from(b["type"], gained))
 		else:
 			b["stock"] = maxi(0, b["stock"] - store["loss"])
+		# Канал от родника наполняет водоём круглый год; цистерна без обмазки течёт.
+		b["stock"] += Water.canal_gain(world, id)
+		b["stock"] -= Water.leak(world, id)
+		b["stock"] = clampi(b["stock"], 0, Water.capacity(world, id))
 
 
 ## Поле сеют в месяцы сева, жнут раз в год. Урожай зависит от того, какую долю поля
@@ -177,7 +241,8 @@ static func _fields(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist
 		if m == crop_info["harvest"]:
 			b["tooled"] = staff > 0.0 and b["sown"] > 0.0 and _take_tools(world, id, ids, dist, Balance.TOOLS_PER_HARVEST)
 			var bonus: float = 1.0 + Balance.TOOLS_BONUS if b["tooled"] else 1.0
-			var crop := roundi(crop_info["yield"] * world.field_fertility(id) * b["sown"] * bonus) if staff > 0.0 else 0
+			# Сколько дождя за зиму, столько и хлеба (движок воды, ТЗ C5).
+			var crop := roundi(crop_info["yield"] * world.field_fertility(id) * b["sown"] * bonus * Water.crop_factor(world)) if staff > 0.0 else 0
 			b["stock"] += crop
 			b["sown"] = 0.0
 			if b["type"] == "field":
@@ -196,12 +261,14 @@ static func _orchards_and_digs(world: RefCounted, rep: Dictionary, m: int, ids: 
 			var info: Dictionary = Balance.ORCHARDS[type]
 			if m == info["harvest"] and world.years_to_bear(id) == 0:
 				rep["lost_harvest"] += b["stock"]
-				b["stock"] = roundi(info["yield"] * world.staffing(id))
+				b["stock"] = roundi(info["yield"] * world.staffing(id) * Water.tree_factor(world))
 		elif Balance.DIGS.has(type):
 			var info: Dictionary = Balance.DIGS[type]
 			var share := 1.0
 			if info.has("land"):
-				share = world.land_share(id, Terrain.PASTURE)
+				share = world.land_share(id, Terrain.PASTURE) * Water.tree_factor(world)
+			if b["dry"]:
+				share *= Balance.WATER_DRY_SHARE
 			if type in Balance.TOOLS_MONTHLY_USERS:
 				b["tooled"] = b["workers"] > 0 and b["stock"] < World.stock_cap(type) and _take_tools(world, id, ids, dist, Balance.TOOLS_PER_MONTH)
 				if b["tooled"]:
@@ -376,7 +443,7 @@ static func _make(world: RefCounted, type: String, from_type: String, per_month:
 		var b: Dictionary = world.buildings[id]
 		if b["type"] != type:
 			continue
-		var can := floori(per_month * world.staffing(id))
+		var can := floori(per_month * world.staffing(id) * (Balance.WATER_DRY_SHARE if b["dry"] else 1.0))
 		_pull(world, id, from_type, mini(can, World.stock_cap(type) - b["stock"]), ids, dist)
 
 
@@ -513,11 +580,11 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 	for i in world.terrain.size():
 		if world.terrain[i] == Terrain.SPRING:
 			var at := Roads.access(world, [world.cell_of(i)])
-			sources.append([Roads.distances(world, at), Balance.SPRING_JUGS, at, 0])
+			sources.append([Roads.distances(world, at), Water.spring_jugs(world, m), at, 0])
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
 		if b["type"] == "well":
-			sources.append([dist[id], Balance.WELL_JUGS, Roads.access(world, world.building_cells(id)), 0])
+			sources.append([dist[id], Water.well_jugs(world), Roads.access(world, world.building_cells(id)), 0])
 		elif Balance.RAIN_STORES.has(b["type"]):
 			sources.append([dist[id], b["stock"], Roads.access(world, world.building_cells(id)), id])
 
@@ -561,8 +628,7 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 					world.buildings[src[3]]["stock"] -= take
 		var capacity := World.cistern_capacity(hs["level"])
 		if capacity > 0:
-			if Calendar.is_rainy(m):
-				hs["cistern"] = capacity
+			hs["cistern"] = mini(capacity, hs["cistern"] + Water.house_cistern_gain(world, m, capacity))
 			var from_cistern: int = mini(need - got, hs["cistern"])
 			hs["cistern"] -= from_cistern
 			got += from_cistern
@@ -616,6 +682,170 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 				src[1] -= take
 				got += take
 			hs["water_room"] += got / Balance.WATER_PER_PERSON
+
+
+## Вода на карте с климатом (решение руководителя 2026-12-07). Хранилища — цистерна,
+## водоём, сбор паводка, колодец, родник — отдают воду по каналам в источник; от
+## источника её разносят водоносы: обходят дороги не дальше CARRIER_REACH (за заставу
+## не идут) и поят дома, потом пастбища и мастерские. Один водонос разносит
+## CARRIER_JUGS кувшинов в месяц. Дом с цистерной добирает недостающее из неё.
+static func _water_carriers(world: RefCounted, rep: Dictionary, m: int, ids: Array, house_ids: Array, house_access: Dictionary) -> void:
+	# Сколько воды осталось в каждом хранилище на этот месяц: ключ хранилища -> кувшины.
+	var avail := {}
+	# Источники с водоносами: id, budget — сколько ещё разнесут, keys — хранилища, walk — пути.
+	var taps := []
+	var any_source := false
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		if b["type"] != "source":
+			continue
+		any_source = true
+		# У источника «запас» — сколько кувшинов разнесено за месяц.
+		b["stock"] = 0
+		var keys := []
+		var has := 0
+		for feeder: Array in Water.feeders(world, id):
+			if not avail.has(feeder[1]):
+				avail[feeder[1]] = Water.feeder_jugs(world, feeder, m)
+			keys.append(feeder[1])
+			has += avail[feeder[1]]
+		if has == 0 and b["workers"] > 0:
+			rep["sources_dry"] += 1
+		var at := Roads.access(world, world.building_cells(id))
+		taps.append({"id": id, "budget": Balance.CARRIER_JUGS * int(b["workers"]), "idle": b["workers"] == 0, "keys": keys, "walk": Roads.distances(world, at, true)})
+	if not any_source and world.population() > 0:
+		rep["no_source"] = 1
+
+	# Очередь: дома от ближних к источнику к дальним.
+	var order := []
+	var options := {}
+	var empty_plots := []
+	for i: int in house_ids:
+		var hs: Dictionary = world.houses[i]
+		options[i] = _taps_near(taps, house_access[i])
+		hs["sources"] = PackedInt32Array()
+		hs["water_why"] = ""
+		if hs["people"] == 0:
+			hs["water"] = World.WATER_NONE
+			empty_plots.append(i)
+			continue
+		order.append((options[i][0] / 1000 if not options[i].is_empty() else 999999) * 1000000 + i)
+	order.sort()
+
+	for k: int in order:
+		var i := k % 1000000
+		var hs: Dictionary = world.houses[i]
+		var need: int = hs["people"] * Balance.WATER_PER_PERSON
+		var low := ceili(need * Balance.WATER_LOW_SHARE)
+		var got := 0
+		for option: int in options[i]:
+			got += _tap_take(world, taps[option % 1000], avail, need - got, true)
+		var capacity := World.cistern_capacity(hs["level"])
+		if capacity > 0:
+			hs["cistern"] = mini(capacity, hs["cistern"] + Water.house_cistern_gain(world, m, capacity))
+			var from_cistern: int = mini(need - got, hs["cistern"])
+			hs["cistern"] -= from_cistern
+			got += from_cistern
+		if got >= need:
+			hs["water"] = World.WATER_FULL
+			hs["thirst"] = 0
+			continue
+		hs["water_why"] = "WHY_NO_CARRIER" if options[i].is_empty() else "WHY_SOURCE_SHORT"
+		if got >= low:
+			hs["water"] = World.WATER_LOW
+			hs["thirst"] = 0
+			rep["houses_low_water"] += 1
+		else:
+			hs["water"] = World.WATER_NONE
+			hs["thirst"] += 1
+			rep["houses_thirsty"] += 1
+
+	# После людей водонос поит стада и мастерские (ТЗ C5). Кому не хватило —
+	# в следующем месяце работает вполсилы.
+	for id: int in ids:
+		var b: Dictionary = world.buildings[id]
+		b["dry"] = false
+		if not Balance.WATER_USERS.has(b["type"]) or b["workers"] == 0:
+			continue
+		var want: int = Balance.WATER_USERS[b["type"]]
+		for option: int in _taps_near(taps, Roads.access(world, world.building_cells(id))):
+			want -= _tap_take(world, taps[option % 1000], avail, want, true)
+		if want > 0:
+			b["dry"] = true
+			rep["dry_buildings"] += 1
+
+	# Пустые участки: хватит ли оставшейся воды будущей семье. Источник, у которого ещё
+	# нет водоносов, считается готовым: первые же переселенцы пойдут в водоносы.
+	for tap: Dictionary in taps:
+		if tap["idle"]:
+			tap["budget"] = Balance.CARRIER_JUGS
+	# Пустые участки: хватит ли оставшейся воды будущей семье.
+	for i: int in empty_plots:
+		var need: int = World.house_capacity(1) * Balance.WATER_PER_PERSON
+		var can := 0
+		for option: int in options[i]:
+			can += _tap_has(taps[option % 1000], avail)
+		world.houses[i]["water_ok"] = can >= ceili(need * Balance.WATER_LOW_SHARE)
+		if world.houses[i]["water_ok"]:
+			var got := 0
+			for option: int in options[i]:
+				got += _tap_take(world, taps[option % 1000], avail, need - got, false)
+
+	# Жилые дома: скольких новых жильцов напоит то, что осталось. Сначала — на свободные
+	# места нынешнего уровня, потом — про запас на уровень выше.
+	for ahead in 2:
+		for k: int in order:
+			var hs: Dictionary = world.houses[k % 1000000]
+			if ahead == 0:
+				hs["water_room"] = 0
+			var level: int = mini(hs["level"] + ahead, Balance.MAX_HOUSE_LEVEL)
+			var want: int = (World.house_capacity(level) - hs["people"] - hs["water_room"]) * Balance.WATER_PER_PERSON
+			if hs["water"] != World.WATER_FULL or want <= 0:
+				continue
+			var got := 0
+			for option: int in options[k % 1000000]:
+				got += _tap_take(world, taps[option % 1000], avail, want - got, false)
+			hs["water_room"] += got / Balance.WATER_PER_PERSON
+
+
+## Источники, чей водонос доходит до этих клеток дороги: расстояние × 1000 + номер, от ближних.
+static func _taps_near(taps: Array, at: PackedInt32Array) -> Array:
+	var list := []
+	for t in taps.size():
+		var d := Roads.nearest(taps[t]["walk"], at)
+		if d >= 0 and d <= Balance.CARRIER_REACH:
+			list.append(d * 1000 + t)
+	list.sort()
+	return list
+
+
+## Сколько кувшинов источник ещё может разнести в этом месяце.
+static func _tap_has(tap: Dictionary, avail: Dictionary) -> int:
+	var has := 0
+	for key: int in tap["keys"]:
+		has += avail[key]
+	return mini(has, tap["budget"])
+
+
+## Водонос берёт у источника до amount кувшинов: вода приходит из хранилищ по порядку.
+## real — вода и правда выпита (иначе это запас для будущих жильцов: хранилища не трогаем).
+static func _tap_take(world: RefCounted, tap: Dictionary, avail: Dictionary, amount: int, real: bool) -> int:
+	var want: int = mini(amount, tap["budget"])
+	var got := 0
+	for key: int in tap["keys"]:
+		if got >= want:
+			break
+		var take: int = mini(want - got, avail[key])
+		if take <= 0:
+			continue
+		avail[key] -= take
+		got += take
+		if real and key > 0 and Balance.RAIN_STORES.has(world.buildings[key]["type"]):
+			world.buildings[key]["stock"] -= take
+	tap["budget"] -= got
+	if real:
+		world.buildings[tap["id"]]["stock"] += got
+	return got
 
 
 ## Ходоки (ТЗ C4): ходок постройки с работниками обходит все дороги не дальше
@@ -791,7 +1021,8 @@ static func _immigration(world: RefCounted, rep: Dictionary, house_ids: Array) -
 	if rep["left_thirst"] > 0 or rep["left_hunger"] > 0:
 		return
 	# Сверх первопоселенцев приходят, только пока поля могут всех прокормить.
-	var room: int = maxi(Balance.PIONEERS, world.fields_feed()) - world.population()
+	# В скудный на дожди год поля прокормят меньше — и новые семьи не идут (ТЗ C5).
+	var room: int = maxi(Balance.PIONEERS, floori(world.fields_feed() * Water.crop_factor(world))) - world.population()
 	var budget: int = mini(Balance.IMMIGRANTS_PER_MONTH, room)
 	# Город в долгу манит меньше: приходит только часть обычного числа.
 	if world.treasury < 0:
@@ -843,7 +1074,7 @@ static func troubles(world: RefCounted) -> Array:
 		["houses_thirsty", "TROUBLE_THIRST"], ["houses_low_water", "TROUBLE_LOW_WATER"],
 		["houses_at_risk", "TROUBLE_AT_RISK"], ["houses_downgraded", "TROUBLE_DOWNGRADED"],
 		["houses_hungry", "TROUBLE_HUNGER"], ["left_thirst", "TROUBLE_LEFT_THIRST"],
-		["left_hunger", "TROUBLE_LEFT_HUNGER"], ["idle_buildings", "TROUBLE_NO_WORKERS"],
+		["left_hunger", "TROUBLE_LEFT_HUNGER"], ["idle_buildings", "TROUBLE_NO_WORKERS"], ["dry_buildings", "TROUBLE_DRY_WORK"], ["sources_dry", "TROUBLE_SOURCE_DRY"], ["no_source", "TROUBLE_NO_SOURCE"],
 		["fields_waiting", "TROUBLE_FIELD_WAITING"], ["lost_harvest", "TROUBLE_LOST_HARVEST"],
 		["goods_waiting", "TROUBLE_GOODS_WAITING"], ["markets_no_warehouse", "TROUBLE_MARKET_NO_WAREHOUSE"],
 		["houses_untaxed", "TROUBLE_UNTAXED"], ["yards_no_warehouse", "TROUBLE_YARD_NO_WAREHOUSE"],

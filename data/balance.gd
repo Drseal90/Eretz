@@ -84,7 +84,99 @@ const CISTERN_RAIN_GAIN := 30
 const RAIN_STORES := {
 	"pool": {"cap": POOL_CAPACITY, "gain": POOL_RAIN_GAIN, "loss": POOL_EVAPORATION},
 	"cistern": {"cap": CISTERN_CAPACITY, "gain": CISTERN_RAIN_GAIN, "loss": 0},
+	"flood_store": {"cap": FLOOD_CAPACITY, "gain": FLOOD_GAIN, "loss": 0, "flood": true},
 }
+
+# --- Движок воды (ТЗ C5, начат 2026-12-07; все числа стартовые, предложены ИИ) ---
+## Работает только на карте, у которой задан климат (world.climate). На карте без
+## климата вода идёт по прежним ровным числам.
+## Климат: mean — сколько дождя в обычный год (в процентах от горного года),
+## spread — на сколько процентов год гуляет вверх и вниз, drought — шанс засухи, %.
+const WATER_CLIMATES := {
+	"hills": {"mean": 100, "spread": 30, "drought": 10},
+	"shephelah": {"mean": 75, "spread": 30, "drought": 15},
+	"negev": {"mean": 40, "spread": 40, "drought": 30},
+	"aravah": {"mean": 8, "spread": 50, "drought": 40},
+}
+## В засуху выпадает эта доля обычного дождя, %.
+const DROUGHT_RAIN := 35
+## Как назвать год по дождю (в процентах от обычного года этой местности).
+const RAIN_LEAN_BELOW := 80
+const RAIN_DROUGHT_BELOW := 50
+const RAIN_RICH_FROM := 120
+## Как дождь делится по месяцам: ранний дождь (8-й месяц) и поздний (1-й) слабее,
+## середина зимы сильнее. В среднем 100.
+const RAIN_MONTH_WEIGHT := {8: 50, 9: 100, 10: 150, 11: 150, 12: 100, 1: 50}
+## Водосбор: хранилище собирает сток с клеток не дальше этого числа вокруг себя.
+const CATCH_RADIUS := 2
+## Сколько воды стекает с клетки, %: скала и утоптанное — много, пашня и сад пьют сами.
+const RUNOFF_ROCK := 100
+const RUNOFF_HARD := 80
+const RUNOFF_GROUND := 40
+const RUNOFF_GREEN := 20
+## Постройки, которые впитывают дождь сами и стока не дают.
+const RUNOFF_SOAK := ["field", "lentil_field", "fig_orchard", "olive_grove", "vineyard", "pasture", "garden"]
+## Водосбор не может дать больше этого, % от обычного набора.
+const CATCH_MAX := 250
+## Родник по месяцам, % от своей силы: полнее всего после зимы, слабее всего к осени.
+const SPRING_SEASON := {1: 110, 2: 120, 3: 115, 4: 105, 5: 95, 6: 85, 7: 80, 8: 80, 9: 85, 10: 90, 11: 100, 12: 105}
+## Родник и колодец слабеют после сухой зимы, но не иссякают (ТЗ C5): не ниже и не выше, %.
+const SPRING_MIN := 50
+const SPRING_MAX := 120
+const WELL_MIN := 70
+## За сколько месяцев обычного дождя наполняется домашняя цистерна.
+const HOUSE_CISTERN_FILL_MONTHS := 3
+## Дождь, упавший на саму площадку цистерны: меньше этого водосбор не бывает, %.
+const CATCH_MIN := 15
+## Урожай от дождя (решение руководителя 2026-12-07): чем меньше дождя за зиму, тем
+## меньше хлеба. На поле действует доля CROP_RAIN_SHARE отклонения дождя от обычного:
+## засуха (35% дождя) оставляет 48% урожая, обильный год (120%) даёт 116%.
+const CROP_RAIN_SHARE := 0.8
+## Сам дождь для расчёта берётся не меньше и не больше этих границ.
+const CROP_RAIN_MIN := 25
+const CROP_RAIN_MAX := 120
+## Деревья, лоза и пастбище переносят сухой год легче: на них действует эта доля отклонения.
+const TREE_RAIN_SHARE := 0.4
+## Течь: цистерна в мягком грунте без известковой обмазки теряет эту долю воды в месяц, %.
+## В скале (скала не дальше ROCK_HOLD_REACH клеток) цистерна держит воду сама.
+const LEAK_SHARE := 15
+const ROCK_HOLD_REACH := 1
+## Ил: эта доля набранной воды оседает грязью и отнимает вместимость, %; паводок несёт втрое больше.
+const SILT_SHARE := 5
+const SILT_FLOOD_TIMES := 3
+## Ил не может занять больше этой доли хранилища, %.
+const SILT_MAX_SHARE := 60
+## Какие хранилища можно обмазать известью.
+const PLASTER_TYPES := ["cistern"]
+## Колодец: глубина до воды в ступенях = глубина местности + высота клетки. Глубже
+## WELL_MAX_DEPTH не копают; каждая ступень глубины добавляет к цене WELL_DEPTH_COST цен колодца.
+const WELL_BASE_DEPTH := {"hills": 2, "shephelah": 1, "negev": 3, "aravah": 0}
+const WELL_MAX_DEPTH := 3
+const WELL_DEPTH_COST := 2
+## Кому, кроме домов, нужна вода: кувшинов в месяц. Без воды постройка даёт WATER_DRY_SHARE.
+const WATER_USERS := {"pasture": 12, "pottery": 6, "brickyard": 6, "winery": 4, "oil_press": 4, "spinnery": 2}
+const WATER_DRY_SHARE := 0.5
+## Водонос (решение руководителя 2026-12-07). На карте с климатом вода идёт так:
+## хранилища (цистерна, водоём, сбор паводка, колодец, родник) → каналы → источник →
+## водонос → дома и мастерские. Канал сам тянется от хранилища к источнику, если между
+## ними не больше CHANNEL_REACH клеток и источник стоит не выше хранилища.
+const CHANNEL_REACH := 6
+## Сколько кувшинов в месяц разносит один водонос источника.
+const CARRIER_JUGS := 70
+## Второй водонос выходит, когда первый за месяц разнёс не меньше этой доли своих кувшинов.
+const CARRIER_BUSY_SHARE := 0.8
+## Как далеко по дороге от источника ходит водонос (за заставу не идёт).
+const CARRIER_REACH := 25
+## Дом, получивший меньше этой доли нужной воды, считается домом без воды.
+const WATER_LOW_SHARE := 0.5
+## Сколько извести со складов уходит на обмазку одной цистерны.
+const PLASTER_LIME := 10
+## Сбор паводка у вади: подземное хранилище, наполняется только паводком дождливых месяцев.
+const FLOOD_CAPACITY := 400
+const FLOOD_GAIN := 100
+## Канал: водоём не дальше CANAL_REACH клеток от родника получает его ночной сток круглый год.
+const CANAL_REACH := 3
+const CANAL_GAIN := 30
 
 ## С какого уровня у дома своя цистерна и сколько кувшинов на жильца она вмещает.
 ## Наполняется в дождливые месяцы, поит дом, когда воды из источников не хватает.
@@ -169,6 +261,7 @@ const WORKSHOPS := {
 	"spinnery": {"from": "pasture", "good": "yarn", "per_month": 40},
 	"weaver": {"from": "spinnery", "good": "cloth", "per_month": 40},
 	"brickyard": {"from": "clay_pit", "good": "brick", "per_month": 40},
+	"lime_kiln": {"from": "quarry", "good": "lime", "per_month": 10},
 	# Кузница берёт не у постройки, а привозное железо со склада (takes).
 	"smithy": {"from": "warehouse", "takes": "iron", "good": "tools", "per_month": 20},
 }
@@ -204,7 +297,7 @@ const DEBT_INTEREST := 10
 const DEBT_IMMIGRANT_SHARE := 0.5
 ## Цена постройки в шекелях. Снос бесплатный, деньги за снесённое не возвращаются.
 const COSTS := {
-	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80, "cistern": 30,
+	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80, "cistern": 30, "flood_store": 120, "plaster": 5, "clean": 5, "source": 60, "lime_kiln": 50,
 	"field": 40, "granary": 100, "quern": 40, "bakery": 40,
 	"market": 40, "altar": 50, "court": 75, "scribe_house": 50, "healer_house": 30,
 	"guard_post": 30, "tax_house": 75,
@@ -217,11 +310,11 @@ const COSTS := {
 # --- Материалы и торговля (ТЗ C7, C10; часть 3в, числа стартовые, утверждены
 # руководителем 2026-12-06) ---
 ## Материалы: лежат на складе вместе с товарами для домов, но домам не нужны.
-const MATERIALS := ["stone", "brick", "wood", "iron", "tools"]
+const MATERIALS := ["stone", "brick", "wood", "iron", "tools", "lime"]
 ## Всё, что хранит склад.
-const STORED := ["lentils", "figs", "pottery", "oil", "wine", "cloth", "stone", "brick", "wood", "iron", "tools"]
+const STORED := ["lentils", "figs", "pottery", "oil", "wine", "cloth", "stone", "brick", "wood", "iron", "tools", "lime"]
 ## Какая земля должна быть рядом с постройкой (не дальше NEAR_REACH клеток).
-const NEAR := {"quarry": "rock", "woodcutter": "forest"}
+const NEAR := {"quarry": "rock", "woodcutter": "forest", "flood_store": "wadi"}
 const NEAR_REACH := 2
 ## Орудия труда: постройка берёт их со склада не дальше GOODS_REACH и даёт больше.
 ## Поля берут TOOLS_PER_HARVEST к жатве, каменоломня — TOOLS_PER_MONTH каждый месяц.
@@ -284,6 +377,11 @@ const BUILDINGS := {
 	"well": {"size": 1, "workers": 0},
 	"pool": {"size": 2, "workers": 0},
 	"cistern": {"size": 1, "workers": 0},
+	"flood_store": {"size": 2, "workers": 0},
+	# Источник: сюда по каналам приходит вода хранилищ, отсюда её разносят водоносы.
+	"source": {"size": 2, "workers": 2},
+	# Печь для извести: жжёт камень каменоломни; известью обмазывают цистерны.
+	"lime_kiln": {"size": 2, "workers": 2},
 	"field": {"size": 3, "workers": 2},
 	"granary": {"size": 2, "workers": 2},
 	"quern": {"size": 1, "workers": 2},

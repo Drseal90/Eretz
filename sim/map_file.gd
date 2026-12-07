@@ -100,6 +100,7 @@ static func objects(world: RefCounted) -> Dictionary:
 	return {
 		"format": FORMAT,
 		"name": world.map_name,
+		"climate": world.climate,
 		"entry": [world.entry.x, world.entry.y],
 		"exit": [world.exit_point.x, world.exit_point.y],
 		"roads": road_list,
@@ -127,6 +128,8 @@ static func build(terrain_img: Image, height_img: Image, data: Dictionary) -> Re
 		return null
 	if data.get("name") is String:
 		world.map_name = data["name"]
+	if data.get("climate") is String and Balance.WATER_CLIMATES.has(data["climate"]):
+		world.climate = data["climate"]
 	if not (data.get("roads") is Array) or not (data.get("buildings") is Array):
 		return null
 	for value in data["roads"]:

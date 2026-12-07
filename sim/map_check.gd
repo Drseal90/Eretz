@@ -5,6 +5,7 @@ extends RefCounted
 
 const World = preload("res://sim/world.gd")
 const Terrain = preload("res://sim/terrain.gd")
+const Water = preload("res://sim/water.gd")
 const Balance = preload("res://data/balance.gd")
 const Roads = preload("res://sim/roads.gd")
 
@@ -18,6 +19,7 @@ const FERTILE := "MAPCHECK_FERTILE"
 const BUILDABLE := "MAPCHECK_BUILDABLE"
 const NO_ROCK := "MAPCHECK_NO_ROCK"
 const NO_FOREST := "MAPCHECK_NO_FOREST"
+const NO_CLIMATE := "MAPCHECK_NO_CLIMATE"
 
 
 ## Клетки, до которых можно дойти от from: 1 — можно, 0 — нет.
@@ -60,7 +62,7 @@ static func stats(world: RefCounted) -> Dictionary:
 	for i in seen.size():
 		var c: Vector2i = world.cell_of(i)
 		var t: int = world.terrain[i]
-		var can_well: bool = Terrain.can_build(t) and world.levels[i] <= Balance.WELL_MAX_LEVEL
+		var can_well: bool = Terrain.can_build(t) and Water.can_dig_well(world, world.cell_of(i))
 		if can_well:
 			s["wells_all"] += 1
 		if t == Terrain.SPRING:
@@ -120,4 +122,6 @@ static func check(world: RefCounted) -> Array:
 		problems.append([NO_ROCK])
 	if not s["forest"]:
 		problems.append([NO_FOREST])
+	if not Water.is_on(world):
+		problems.append([NO_CLIMATE])
 	return problems

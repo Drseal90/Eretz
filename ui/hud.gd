@@ -8,13 +8,15 @@ signal action_requested(action: String)
 ## Порядок совпадает с клавишами 1–9.
 const TOOLS := ["road", "house", "well", "pool", "field", "granary", "quern", "bakery", "demolish"]
 ## Застава и сад — в первой строке после сноса, без клавиш.
-const TOOLS_1B := ["roadblock", "garden", "cistern"]
+const TOOLS_1B := ["roadblock", "garden"]
 ## Службы и сборщик налогов — вторая строка, без клавиш.
 const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "guard_post", "tax_house"]
 ## Хозяйство части 3а — третья строка, без клавиш.
 const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "pottery", "olive_grove", "oil_press", "vineyard", "winery", "pasture", "spinnery", "weaver"]
 ## Материалы и торговля части 3в — четвёртая строка, без клавиш.
 const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
+## Вода (ТЗ C5): хранилища, источник для водоносов, печь извести, обмазка и чистка.
+const TOOLS_5 := ["cistern", "source", "flood_store", "lime_kiln", "plaster", "clean"]
 const LAYERS := ["water", "bread", "services", "troubles"]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
@@ -44,6 +46,7 @@ var _tool_group: ButtonGroup
 var _editor_panel: PanelContainer
 var _editor_name: LineEdit
 var _editor_report: Label
+var _editor_climate: Button
 var _brush_buttons := {}
 
 
@@ -100,6 +103,9 @@ func _ready() -> void:
 	var tool_row_4 := HBoxContainer.new()
 	tool_row_4.add_theme_constant_override("separation", 6)
 	rows.add_child(tool_row_4)
+	var tool_row_5 := HBoxContainer.new()
+	tool_row_5.add_theme_constant_override("separation", 6)
+	rows.add_child(tool_row_5)
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 6)
 	rows.add_child(action_row)
@@ -115,6 +121,8 @@ func _ready() -> void:
 		tool_row_2.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_3:
 		tool_row_3.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
+	for tool in TOOLS_5:
+		tool_row_5.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_4:
 		tool_row_4.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	tool_row_2.add_child(VSeparator.new())
@@ -220,6 +228,10 @@ func _build_editor_panel() -> void:
 		button.custom_minimum_size = Vector2(150, 36)
 		button.pressed.connect(action_requested.emit.bind(entry[0]))
 		file_row.add_child(button)
+	_editor_climate = _button("")
+	_editor_climate.custom_minimum_size = Vector2(450, 36)
+	_editor_climate.pressed.connect(action_requested.emit.bind("map_climate"))
+	box.add_child(_editor_climate)
 	_editor_report = Label.new()
 	_editor_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_editor_report.custom_minimum_size.x = 450
@@ -236,10 +248,11 @@ func _small_label(key: String) -> Label:
 
 
 ## Показать или спрятать панель редактора; name — название открытой карты.
-func set_editor(on: bool, name: String) -> void:
+func set_editor(on: bool, name: String, climate: String = "") -> void:
 	_editor_panel.visible = on
 	_editor_name.text = name
 	_editor_name.release_focus()
+	set_editor_climate(climate)
 	_editor_report.text = ""
 
 
@@ -453,3 +466,8 @@ func _with_margin(content: Control) -> MarginContainer:
 		margin.add_theme_constant_override("margin_" + side, 10)
 	margin.add_child(content)
 	return margin
+
+
+## Кнопка климата карты в редакторе: climate — "" или ключ из Balance.WATER_CLIMATES.
+func set_editor_climate(climate: String) -> void:
+	_editor_climate.text = tr("EDITOR_CLIMATE") % tr("CLIMATE_" + (climate.to_upper() if climate != "" else "NONE"))

@@ -4,6 +4,7 @@
 	"size": 140,
 	"flip_plan": true,
 	"flip_height": false,
+	"climate": "hills",
 	"no_water": true,
 	"two_grounds": true,
 	"green_zones": 2

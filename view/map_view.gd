@@ -116,6 +116,8 @@ const QUAD := [0, 1, 2, 0, 2, 3]
 const GROUND_SHADER := "
 shader_type canvas_item;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+// Сила и сторона ветра (её задаёт view/weather_view.gd): деревья качаются.
+uniform float wind = 0.3;
 varying float v_edge;
 varying vec4 v_color;
 
@@ -123,6 +125,13 @@ void vertex() {
 	v_edge = floor(UV.x / 1000.0 + 0.5);
 	UV.x -= 1000.0 * v_edge;
 	v_color = COLOR;
+	// Деревья помечены прозрачностью 0.98: верх картинки качается, корни стоят.
+	if (COLOR.a > 0.975 && COLOR.a < 0.985) {
+		float top = 1.0 - UV.y;
+		float gust = sin(TIME * 1.6 + VERTEX.x * 0.013 + VERTEX.y * 0.009) + 0.5 * sin(TIME * 3.7 + VERTEX.x * 0.031);
+		VERTEX.x += (gust * 2.2 + 3.0) * wind * top;
+		v_color.a = 1.0;
+	}
 }
 
 void fragment() {
@@ -222,6 +231,11 @@ func _ready() -> void:
 		var tex := _load_art(ART_BUILDINGS + type + ".png")
 		if tex != null:
 			_building_art[type] = tex
+		# Варианты: «_empty» — хранилище без воды, «_work» — постройка за работой.
+		for state in ["_empty", "_work"]:
+			var other := _load_art(ART_BUILDINGS + type + state + ".png")
+			if other != null:
+				_building_art[type + state] = other
 
 
 ## Картинка из проекта с уменьшенными копиями — чтобы не рябила при отдалении.
@@ -797,6 +811,9 @@ func _draw_object(file: String, pick: int, foot: Vector2, width: float, foot_sha
 	var rect := Rect2(foot.x - width * 0.5, foot.y - height * foot_share, width, height)
 	if (pick >> 5) % 2 == 1:
 		rect = Rect2(rect.position.x + width, rect.position.y, -width, height)
+	# Деревья помечаются для шейдера: он качает их на ветру.
+	if file != "spring":
+		tint.a = 0.98
 	draw_texture_rect(tex, rect, false, tint)
 	return true
 
@@ -881,6 +898,12 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 	var top := Iso.cell_top(origin, relief.height_at(Vector2(origin) + Vector2(size, size) * 0.5))
 	var mid := top + Vector2(0, Iso.HALF_H * size)
 	var art: Texture2D = _building_art.get(type)
+	if art != null:
+		# Пустое хранилище и постройка за работой — со своей картинкой, если она есть.
+		if Balance.RAIN_STORES.has(type) and b["stock"] == 0:
+			art = _building_art.get(type + "_empty", art)
+		elif b["workers"] > 0:
+			art = _building_art.get(type + "_work", art)
 	# У постройки с картинкой земля остаётся как есть, заглушки не рисуются.
 	match type if art == null else "":
 		"field":
@@ -948,6 +971,10 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 		var side := (size + 1) * Iso.HALF_W * 2.0
 		draw_texture_rect(art, Rect2(mid.x - side * 0.5, mid.y - side * 0.5, side, side), false)
 	match type if art == null else "":
+		"flood_store":
+			# Подземное хранилище паводка: каменная крышка с устьем и отводной жёлоб от русла.
+			_draw_box(top, size * 0.78, 8.0, Color(0.70, 0.64, 0.52))
+			draw_circle(mid + Vector2(0, 6), 8.0, Color(0.10, 0.14, 0.18))
 		"cistern":
 			draw_circle(mid, 9.0, Color(0.62, 0.58, 0.50))
 			draw_circle(mid, 5.0, Color(0.10, 0.14, 0.18))
