@@ -594,6 +594,7 @@ func _build_plants() -> void:
 			multi.set_instance_color(i, items[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = multi
+		node.set_meta("flora", key)
 		node.material_override = _flora_mats[species]
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		node.extra_cull_margin = 4.0
@@ -655,6 +656,7 @@ func _sync_town() -> void:
 				_flora_mats[species] = Flora.material(species, wind)
 			var tree := MeshInstance3D.new()
 			tree.mesh = Flora.tree(species, plant[3])
+			tree.set_meta("flora", [species, plant[3]])
 			tree.material_override = _flora_mats[species]
 			tree.transform = Transform3D(Basis(Vector3.UP, (plant[3] % 16) / 16.0 * TAU).scaled(Vector3.ONE * plant[2]), plant[1])
 			node.add_child(tree)

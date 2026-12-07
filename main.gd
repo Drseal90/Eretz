@@ -13,6 +13,7 @@ const WalkersView = preload("res://view/walkers_view.gd")
 const OverlayView = preload("res://view/overlay_view.gd")
 const WeatherView = preload("res://view/weather_view.gd")
 const Land3D = preload("res://view/land3d.gd")
+const ModelExport = preload("res://view/model_export.gd")
 const Orbit = preload("res://view/orbit.gd")
 const Wind = preload("res://view/wind.gd")
 const Hud = preload("res://ui/hud.gd")
@@ -739,9 +740,11 @@ func _map_check_text() -> String:
 # --cam=<x,y>    навести камеру на клетку
 # --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
+# --model=<файл.glb>  выгрузить объёмную карту в файл модели (для Blender) и выйти
 
 func _run_debug_args() -> void:
 	var shot := ""
+	var model := ""
 	var wait := 0.0
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--demo":
@@ -846,6 +849,16 @@ func _run_debug_args() -> void:
 			wait = float(arg.trim_prefix("--wait="))
 		elif arg.begins_with("--shot="):
 			shot = arg.trim_prefix("--shot=")
+		elif arg.begins_with("--model="):
+			model = arg.trim_prefix("--model=")
+	if model != "":
+		# Выгрузить объёмную карту в файл модели .glb (view/model_export.gd).
+		for i in 12:
+			await get_tree().process_frame
+		var result: Error = await ModelExport.save(world3d, model)
+		print("MODEL %s: %s" % [model, error_string(result)])
+		if shot == "":
+			get_tree().quit()
 	if shot != "":
 		for i in 12:
 			await get_tree().process_frame

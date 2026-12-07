@@ -10,3 +10,6 @@ ERETZ_svodka_*
 
 # Служебные файлы Python
 __pycache__/
+
+# Выгруженные модели карт (собираются заново ключом --model, в git не храним)
+missions/*/export/

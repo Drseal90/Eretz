@@ -97,6 +97,7 @@ func _init() -> void:
 	_test_flora()
 	_test_water3d()
 	_test_hill_options()
+	_test_model_export()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -4632,3 +4633,51 @@ func _test_hill_options() -> void:
 				low_rock += 1
 	_check(green_tier > 100 and green_other == 0, "карта «Террасы»: плодородная земля только на третьем ярусе (%d клеток), остальное — песок" % green_tier)
 	_check(low_rock > 100 and TerraceGen.report(map)["cut"] <= 3 and TerraceGen.report(map)["summit_steps"] > 0, "карта «Террасы»: в низине стоят горы (%d клеток), вершина доступна" % low_rock)
+
+
+func _test_model_export() -> void:
+	var Flora = load("res://view/flora.gd")
+	var ModelExport = load("res://view/model_export.gd")
+	var bad := ""
+	for species: String in Flora.names():
+		var src: Dictionary = Flora.grow(species, 0)
+		var cards := 0
+		var plain := 0
+		var woody := 0
+		var pointed := 0
+		for t in range(0, src["order"].size(), 3):
+			var i: int = src["order"][t]
+			if src["colors"][i].a <= 0.001:
+				woody += 1
+			elif src["uv2"][i].length_squared() > 0.0:
+				cards += 1
+			else:
+				plain += 1
+				# Лист пальмы сходит в остриё: последняя грань у него и в игре без площади.
+				var p0: Vector3 = src["verts"][i]
+				var p1: Vector3 = src["verts"][src["order"][t + 1]]
+				var p2: Vector3 = src["verts"][src["order"][t + 2]]
+				if (p1 - p0).cross(p2 - p0).length() < 0.000001:
+					pointed += 1
+		var parts: Dictionary = ModelExport.plant_parts(species, 0)
+		var wood: Dictionary = parts["wood"]
+		var leaf: Dictionary = parts["leaf"]
+		if wood["order"].size() != woody * 3 or leaf["order"].size() != (cards * 3 + plain) * 3:
+			bad = species + ": число граней"
+		# У листа клуба есть площадь: его углы разведены, а не лежат в одной точке.
+		var flat := 0
+		for t in range(0, leaf["order"].size(), 3):
+			var a: Vector3 = leaf["verts"][leaf["order"][t]]
+			var b: Vector3 = leaf["verts"][leaf["order"][t + 1]]
+			var c: Vector3 = leaf["verts"][leaf["order"][t + 2]]
+			if (b - a).cross(c - a).length() < 0.000001:
+				flat += 1
+		if flat != pointed:
+			bad = species + ": листья без площади"
+		for part: Dictionary in [wood, leaf]:
+			if part["normals"].size() != part["verts"].size() or part["uv"].size() != part["verts"].size():
+				bad = species + ": вершины без нормалей"
+			for col: Color in part["colors"]:
+				if col.a < 1.0 or col.r > 1.0 or col.g > 1.0 or col.b > 1.0:
+					bad = species + ": краска вершины"
+	_check(bad == "", "модель карты: каждая порода переносится в файл целиком, клубы листвы — тремя скрещёнными листами (%s)" % bad)
