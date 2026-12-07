@@ -22,6 +22,7 @@ const Month = preload("res://sim/month.gd")
 const MapFile = preload("res://sim/map_file.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
 const MapCheck = preload("res://sim/map_check.gd")
+const Water = preload("res://sim/water.gd")
 
 ## Карта, с которой открывается игра; если её нет — пробная из генератора.
 const FIRST_MAP := "giva"
@@ -358,7 +359,19 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 		match type:
 			"garden": parts.append(tr("INFO_GARDEN"))
 			"well": parts.append(tr("INFO_SERVES") % Balance.WELL_JUGS)
-			"pool": parts.append(tr("INFO_POOL") % [b["stock"], Balance.POOL_CAPACITY])
+			"pool", "cistern":
+				var net: Dictionary = Water.networks(world)[id]
+				parts.append(tr("INFO_POOL") % [b["stock"], Water.capacity(b)])
+				parts.append(tr("INFO_CATCH") % (net["gain"] + (Balance.POOL_RAIN_GAIN if type == "pool" else 0)))
+				if type == "cistern":
+					if net["settled"]:
+						parts.append(tr("INFO_SETTLED"))
+					else:
+						parts.append(tr("INFO_SILT") % [b["silt"], Balance.SILT_PER_WINTER])
+			"channel", "settling":
+				parts.append(tr("INFO_CHANNEL_OK") if Water.receiver_of(world, id) != 0 else tr("INFO_CHANNEL_NONE"))
+			"catchment":
+				parts.append(tr("INFO_CATCHMENT_OK") % Balance.CATCH_JUGS["catchment"] if Water.source_of(world, c) != 0 else tr("INFO_CATCHMENT_NONE"))
 			"field":
 				parts.append(tr("INFO_FIELD") % [roundi(world.field_fertility(id) * 100), roundi(b["sown"] * 100), b["stock"]])
 			"granary": parts.append(tr("INFO_GRANARY") % [b["stock"], Balance.GRANARY_CAPACITY])
@@ -437,7 +450,7 @@ func _update_counts() -> void:
 		materials.append(world.goods_total(good))
 	for good in Balance.STORED:
 		stored[good] = world.goods_total(good)
-	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool")] + "\n" + tr("INFO_GOODS") % goods + "\n" + tr("INFO_MATERIALS") % materials)
+	hud.set_stocks(tr("INFO_STOCKS") % [world.wheat_total(), world.flour_total(), world.bread_total(), world.stock_of("pool") + world.stock_of("cistern")] + "\n" + tr("INFO_GOODS") % goods + "\n" + tr("INFO_MATERIALS") % materials)
 	hud.update_trade(stored, world.trade, _caravan_text())
 	var lines := PackedStringArray()
 	for trouble in Month.troubles(world):
@@ -601,6 +614,8 @@ func _map_check_text() -> String:
 # --- Отладка: запуск с параметрами после "--" ---
 # --demo         построить пробную улицу с участками
 # --town         ровная карта с продуманным городом: богатая улица, службы, рабочая улица
+# --water        квартал с цистерной на самом высоком годном месте открытой карты: улица,
+#                дома, отстойник, желоба, водосбор; месяц дождливый (после --map=…)
 # --save, --load  сохранить или загрузить игру тем же путём, что и кнопки
 # --paint-test   провести мышью с зажатой кнопкой и напечатать, что построилось
 # --months=<N>   сразу прожить N месяцев
@@ -625,6 +640,8 @@ func _run_debug_args() -> void:
 			_build_demo()
 		elif arg == "--town":
 			_build_town()
+		elif arg == "--water":
+			_build_water_demo()
 		elif arg == "--save":
 			_on_action("save")
 		elif arg == "--load":
@@ -867,6 +884,68 @@ func _build_demo() -> void:
 		_demo_building(type, mid)
 	for d in range(-12, 13, 3):
 		world.place_building("garden", mid + Vector2i(d, 1))
+
+
+## Квартал «Года цистерн»: ищет на карте самое высокое место, где цистерну 2×2 можно
+## поставить, а от неё вверх (или по ровному) провести желоб на 6 клеток с улицей
+## над ним. Ставит улицу, дома, отстойник, желоба и водосбор, наводит камеру.
+func _build_water_demo() -> void:
+	var best := Iso.NO_CELL
+	var best_score := -1
+	for y in range(3, world.height - 4):
+		for x in range(2, world.width - 12):
+			var o := Vector2i(x, y)
+			if world.check_building("cistern", o) != "":
+				continue
+			var ok := true
+			var prev: int = world.level_at(o)
+			for k in range(2, 10):
+				var c := o + Vector2i(k, 0)
+				var street := c + Vector2i(0, -1)
+				if world.check_building("channel", c) != "" or world.level_at(c) < prev:
+					ok = false
+					break
+				prev = world.level_at(c)
+				if world.check_road(street) != "" and not world.has_road(street):
+					ok = false
+					break
+				if world.check_house(street + Vector2i(0, -1)) != "":
+					ok = false
+					break
+			if not ok:
+				continue
+			var score: int = world.level_at(o) * 100 + world.level_at(o + Vector2i(9, 0)) - world.level_at(o)
+			if score > best_score:
+				best_score = score
+				best = o
+	if best == Iso.NO_CELL:
+		print("WATER: места для квартала не нашлось")
+		return
+	var o := best
+	for k in range(-1, 11):
+		world.place_road(o + Vector2i(k, -1))
+	for k in range(0, 10):
+		var c := o + Vector2i(k, -2)
+		if world.place_house(c) == "":
+			var hs: Dictionary = world.houses[world.index_of(c)]
+			hs["people"] = 8
+			hs["level"] = 3
+			hs["bread"] = 1000
+	world.place_building("cistern", o)
+	world.place_building("settling", o + Vector2i(2, 0))
+	for k in range(3, 9):
+		world.place_building("channel", o + Vector2i(k, 0))
+	world.place_building("catchment", o + Vector2i(9, 0))
+	for k in [5, 6, 7]:
+		world.place_building("catchment", o + Vector2i(k, 1))
+	world.place_building("channel", o + Vector2i(4, 1))
+	world.place_building("channel", o + Vector2i(4, 2))
+	world.month = 10
+	world.buildings[world.building_at(o)]["stock"] = 160
+	world.changed.emit()
+	camera.position = Iso.cell_center(o + Vector2i(4, 0), world.level_at(o)) + Vector2(40, -40)
+	var net: Dictionary = Water.networks(world)[world.building_at(o)]
+	print("WATER: квартал у %s, уровень %d, сбор %d кувшинов, отстойник %s" % [o, world.level_at(o), net["gain"], net["settled"]])
 
 
 ## Ставит постройку на ближайшее к mid место, с которого есть выход на дорогу.

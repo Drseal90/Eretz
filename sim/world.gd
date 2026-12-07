@@ -7,7 +7,7 @@ const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 
-const SAVE_VERSION := 7
+const SAVE_VERSION := 8
 const MAX_SIZE := 512
 ## Наибольшая высота клетки (ТЗ C1: уровни 0–4).
 const MAX_LEVEL := 4
@@ -58,7 +58,8 @@ var houses := {}
 ## workers (сколько работников пришло в последний месяц), goods (у склада:
 ## товар -> сколько лежит), planted (год постройки: по нему считается, когда
 ## сад, роща или виноградник начнут плодоносить), tooled (работает ли с орудиями
-## труда; пересчитывается, в сохранение не идёт).
+## труда; пересчитывается, в сохранение не идёт), silt (у цистерны: сколько кувшинов
+## вместимости занял ил).
 var buildings := {}
 ## Номер клетки -> номер постройки, 0 — пусто.
 var occupied := PackedInt32Array()
@@ -365,7 +366,7 @@ func check_building(type: String, origin: Vector2i) -> String:
 	for c in cells:
 		if not is_free(c):
 			return REFUSE_OCCUPIED
-		if not Terrain.can_build(terrain_at(c)):
+		if not Terrain.can_build(terrain_at(c)) and not (type in Balance.ROCK_CUT and terrain_at(c) == Terrain.ROCK):
 			return REFUSE_TERRAIN
 		if level_at(c) != lv:
 			return REFUSE_UNEVEN
@@ -395,7 +396,7 @@ func place_building(type: String, origin: Vector2i) -> String:
 	if refusal == "":
 		var id := next_building_id
 		next_building_id += 1
-		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year, "tooled": false}
+		buildings[id] = {"type": type, "x": origin.x, "y": origin.y, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": year, "tooled": false, "silt": 0}
 		for c in building_cells(id):
 			occupied[index_of(c)] = id
 		changed.emit()
@@ -634,7 +635,7 @@ func to_dict() -> Dictionary:
 		var b: Dictionary = buildings[id]
 		building_list.append({
 			"type": b["type"], "x": b["x"], "y": b["y"], "stock": b["stock"], "sown": b["sown"], "grown": b["grown"],
-			"goods": b["goods"].duplicate(), "planted": b["planted"],
+			"goods": b["goods"].duplicate(), "planted": b["planted"], "silt": b["silt"],
 		})
 	return {
 		"version": SAVE_VERSION,
@@ -667,6 +668,7 @@ func to_dict() -> Dictionary:
 ## Сохранения части 3а (версия 4) читаются целиком: казна в них — стартовая.
 ## Сохранения части 3б (версия 5) читаются целиком: торговля в них не настроена.
 ## Сохранения части 3в (версия 6) читаются целиком: входа и выхода в них нет.
+## Сохранения этапа 4 (версия 7) читаются целиком: ила в цистернах в них нет.
 static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
@@ -757,6 +759,12 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		world.buildings[id]["stock"] = int(value["stock"])
 		world.buildings[id]["sown"] = sown
 		world.buildings[id]["grown"] = grown
+		# Ил в цистерне появился с «Годом цистерн» (версия 8); в старых файлах его нет.
+		if _has_numbers(value, ["silt"]):
+			var silt := int(value["silt"])
+			if silt < 0 or silt > Balance.CISTERN_CAPACITY:
+				return null
+			world.buildings[id]["silt"] = silt
 		if version >= 4:
 			var goods = _read_goods(value.get("goods"))
 			if goods == null or not _has_numbers(value, ["planted"]):

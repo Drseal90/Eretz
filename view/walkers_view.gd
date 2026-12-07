@@ -14,6 +14,9 @@ const GOODS := 1
 const SERVICE := 2
 const Balance = preload("res://data/balance.gd")
 const Overlay = preload("res://view/overlay_view.gd")
+const WaterArt = preload("res://view/water_art.gd")
+## Высота кадра жительницы с кувшином на экране, в точках.
+const WOMAN_HEIGHT := 30.0
 
 var world: RefCounted
 ## Множитель скорости игры; 0 — пауза.
@@ -108,7 +111,9 @@ func _draw() -> void:
 		var a := Iso.cell_center(path[k], world.level_at(path[k]))
 		var b := Iso.cell_center(path[k + 1], world.level_at(path[k + 1]))
 		var p := a.lerp(b, walker["at"] - k)
-		if walker["kind"] == WATER:
+		if walker["kind"] == WATER and _draw_woman(p, b - a):
+			pass
+		elif walker["kind"] == WATER:
 			draw_line(p, p + Vector2(0, -9), Color(0.72, 0.30, 0.26), 4.0)
 			draw_circle(p + Vector2(0, -11), 2.6, Color(0.78, 0.60, 0.46))
 			# Кувшин на голове: полный на обратном пути.
@@ -124,3 +129,20 @@ func _draw() -> void:
 			draw_line(p, p + Vector2(0, -9), Color(0.45, 0.36, 0.24), 4.0)
 			draw_circle(p + Vector2(0, -11), 2.6, Color(0.78, 0.60, 0.46))
 			draw_rect(Rect2(p + Vector2(-4, -11), Vector2(4, 6)), Color(0.90, 0.80, 0.45))
+
+
+## Жительница с кувшином из листа assets/water/walker_water_woman.png: 8 кадров по
+## направлениям (вниз, вниз-влево, влево, вверх-влево, вверх, вверх-вправо, вправо,
+## вниз-вправо). Возвращает false, если картинки нет.
+func _draw_woman(p: Vector2, move: Vector2) -> bool:
+	var tex := WaterArt.texture("walker_water_woman")
+	if tex == null:
+		return false
+	# Угол от направления «вниз» по часовой стрелке экрана -> номер кадра.
+	var angle := fposmod(atan2(-move.x, move.y), TAU)
+	var frame := int(round(angle / (TAU / 8.0))) % 8
+	var fw := tex.get_width() / 8.0
+	var fh := float(tex.get_height())
+	var size := Vector2(fw, fh) * (WOMAN_HEIGHT / fh)
+	draw_texture_rect_region(tex, Rect2(p - Vector2(size.x * 0.5, size.y - 2.0), size), Rect2(frame * fw, 0, fw, fh))
+	return true

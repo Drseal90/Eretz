@@ -10,6 +10,7 @@ const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const World = preload("res://sim/world.gd")
+const Water = preload("res://sim/water.gd")
 
 
 ## Завершает текущий месяц мира и переводит календарь. Возвращает итоги месяца.
@@ -25,6 +26,7 @@ static func advance(world: RefCounted) -> Dictionary:
 		"goods_waiting": 0, "markets_no_warehouse": 0,
 		"tax": 0, "wages": 0, "interest": 0, "built": 0, "houses_untaxed": 0, "debt": 0,
 		"caravan": "", "sold": 0, "bought": 0, "yards_no_warehouse": 0,
+		"rain_caught": 0, "cisterns_cleaned": 0, "clean_cost": 0,
 	}
 	world.transfers = []
 
@@ -47,7 +49,7 @@ static func advance(world: RefCounted) -> Dictionary:
 			walk[id] = Roads.distances(world, Roads.access(world, world.building_cells(id)), true) if any_blocks else dist[id]
 
 	_assign_workers(world, rep, ids, dist, house_ids, house_access)
-	_rain_and_pools(world, m, ids)
+	_rain_and_pools(world, rep, m, ids)
 	_fields(world, rep, m, ids, dist)
 	_orchards_and_digs(world, rep, m, ids, dist)
 	_carry_and_make(world, rep, ids, dist)
@@ -143,16 +145,34 @@ static func _houses_by_distance(from: PackedInt32Array, house_ids: Array, house_
 	return result
 
 
-## Водоёмы наполняются в дождливые месяцы и испаряются в сухие.
-static func _rain_and_pools(world: RefCounted, m: int, ids: Array) -> void:
+## Дождь (art-prompts/water-system.md, «Год цистерн»). В дождливый месяц водоём
+## набирает POOL_RAIN_GAIN, а водоём и цистерна — ещё и воду со своего водосбора
+## (sim/water.gd). В начале каждой зимы цистерна без отстойника теряет часть
+## вместимости от ила. В сухой месяц водоём испаряется, а пустую цистерну с илом
+## чистят: ил уходит, казна платит CLEAN_COST.
+static func _rain_and_pools(world: RefCounted, rep: Dictionary, m: int, ids: Array) -> void:
+	var rainy := Calendar.is_rainy(m)
+	var nets := Water.networks(world) if rainy else {}
 	for id: int in ids:
 		var b: Dictionary = world.buildings[id]
-		if b["type"] != "pool":
+		if not b["type"] in Balance.WATER_RECEIVERS:
 			continue
-		if Calendar.is_rainy(m):
-			b["stock"] = mini(Balance.POOL_CAPACITY, b["stock"] + Balance.POOL_RAIN_GAIN)
-		else:
+		if rainy:
+			var net: Dictionary = nets[id]
+			if b["type"] == "cistern" and m == Balance.RAINY_MONTHS[0] and not net["settled"]:
+				b["silt"] = mini(Water.max_silt(), b["silt"] + Balance.SILT_PER_WINTER)
+			var gain: int = net["gain"] + (Balance.POOL_RAIN_GAIN if b["type"] == "pool" else 0)
+			var before: int = b["stock"]
+			b["stock"] = mini(Water.capacity(b), b["stock"] + gain)
+			rep["rain_caught"] += maxi(0, b["stock"] - before)
+		elif b["type"] == "pool":
 			b["stock"] = maxi(0, b["stock"] - Balance.POOL_EVAPORATION)
+		elif b["stock"] == 0 and b["silt"] > 0:
+			b["silt"] = 0
+			world.treasury -= Balance.CLEAN_COST
+			world.books["build"] += Balance.CLEAN_COST
+			rep["cisterns_cleaned"] += 1
+			rep["clean_cost"] += Balance.CLEAN_COST
 
 
 ## Поле сеют в месяцы сева, жнут раз в год. Урожай зависит от того, какую долю поля
@@ -516,7 +536,7 @@ static func _water(world: RefCounted, rep: Dictionary, m: int, ids: Array, dist:
 		var b: Dictionary = world.buildings[id]
 		if b["type"] == "well":
 			sources.append([dist[id], Balance.WELL_JUGS, Roads.access(world, world.building_cells(id)), 0])
-		elif b["type"] == "pool":
+		elif b["type"] in Balance.WATER_RECEIVERS:
 			sources.append([dist[id], b["stock"], Roads.access(world, world.building_cells(id)), id])
 
 	# Очередь: дома от ближних к воде к дальним.
@@ -845,6 +865,7 @@ static func troubles(world: RefCounted) -> Array:
 		["fields_waiting", "TROUBLE_FIELD_WAITING"], ["lost_harvest", "TROUBLE_LOST_HARVEST"],
 		["goods_waiting", "TROUBLE_GOODS_WAITING"], ["markets_no_warehouse", "TROUBLE_MARKET_NO_WAREHOUSE"],
 		["houses_untaxed", "TROUBLE_UNTAXED"], ["yards_no_warehouse", "TROUBLE_YARD_NO_WAREHOUSE"],
+		["cisterns_cleaned", "TROUBLE_CISTERN_CLEANED"],
 	]:
 		if rep.get(entry[0], 0) > 0:
 			list.append([entry[1], rep[entry[0]]])

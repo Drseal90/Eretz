@@ -18,6 +18,7 @@ const MapDraw = preload("res://sim/map_draw.gd")
 const MapCheck = preload("res://sim/map_check.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
 const HouseInfo = preload("res://sim/house_info.gd")
+const Water = preload("res://sim/water.gd")
 
 var _passed := 0
 var _failed := 0
@@ -81,6 +82,7 @@ func _init() -> void:
 	_test_giva_map()
 	_test_house_info()
 	_test_house_catalog()
+	_test_rain_cisterns()
 	print("\nПройдено: %d, провалено: %d" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -2370,7 +2372,7 @@ func _test_gates() -> void:
 	w.map_name = "proba"
 	var d: Dictionary = JSON.parse_string(JSON.stringify(w.to_dict()))
 	var copy: RefCounted = World.from_dict(d)
-	_check(copy != null and d["version"] == 7, "сохранение этапа 4 читается (версия 7)")
+	_check(copy != null and d["version"] == World.SAVE_VERSION, "сохранение с входом и выходом читается")
 	_check(copy.entry == w.entry and copy.exit_point == w.exit_point and copy.map_name == "proba", "вход, выход и имя карты сохранились")
 	var old: Dictionary = d.duplicate(true)
 	old["version"] = 6
@@ -2768,3 +2770,125 @@ func _test_house_catalog() -> void:
 		_check(info["showcase"] and info["kind"] == k, "дом выставки %s описан" % k)
 		var has_picture := FileAccess.file_exists("res://assets/houses/%s_closed.png" % k) or FileAccess.file_exists("res://assets/houses/%s_open.png" % k)
 		_check(has_picture, "у дома %s есть картинка" % k)
+
+
+## «Год цистерн»: водосбор, желоба вниз по склону, отстойник, ил и чистка.
+func _rain_world() -> RefCounted:
+	var w := _flat_world(20)
+	for x in 20:
+		w.place_road(Vector2i(x, 4))
+	w.place_building("cistern", Vector2i(5, 5))
+	for x in [7, 8, 9]:
+		w.place_building("channel", Vector2i(x, 5))
+	w.place_building("catchment", Vector2i(8, 6))
+	w.place_building("catchment", Vector2i(10, 5))
+	return w
+
+
+func _test_rain_cisterns() -> void:
+	var w := _flat_world(10)
+	w.terrain[w.index_of(Vector2i(2, 2))] = Terrain.ROCK
+	_check(w.place_building("cistern", Vector2i(2, 2)) == "", "цистерну можно вырубить в скале")
+	_check(w.place_building("channel", Vector2i(4, 2)) == "" and w.place_building("settling", Vector2i(5, 2)) == "" and w.place_building("catchment", Vector2i(6, 2)) == "", "желоб, отстойник и площадка ставятся по одной клетке")
+	w.terrain[w.index_of(Vector2i(7, 7))] = Terrain.ROCK
+	_check(w.place_building("well", Vector2i(7, 7)) == World.REFUSE_TERRAIN, "колодец на скале по-прежнему нельзя")
+	_check(World.cost_of("cistern") == 60 and World.cost_of("channel") == 2 and World.cost_of("catchment") == 8 and World.cost_of("settling") == 10, "цены: цистерна 60, желоб 2, площадка 8, отстойник 10")
+
+	# Водосбор: 2 дороги у цистерны (4), дороги у трёх желобов (6), две площадки (12).
+	var r := _rain_world()
+	var id: int = r.building_at(Vector2i(5, 5))
+	var net: Dictionary = Water.networks(r)[id]
+	_check(net["gain"] == 22, "цистерна собирает 22 кувшина за дождливый месяц (получено %d)" % net["gain"])
+	_check(net["paths"].size() == 3 and not net["settled"], "три желоба ведут к цистерне, отстойника нет")
+	_check(Water.receiver_of(r, r.building_at(Vector2i(9, 5))) == id and Water.source_of(r, Vector2i(10, 5)) == id, "дальний желоб и площадка отдают воду цистерне")
+	var lonely: int = r.building_at(Vector2i(9, 5))
+	r.demolish(Vector2i(8, 5))
+	_check(Water.receiver_of(r, lonely) == 0 and Water.networks(r)[id]["gain"] == 6, "без среднего желоба дальний обрывается: остаются 4 + 2")
+
+	# Вода не течёт вверх: цистерна и первый желоб выше остальных.
+	r = _rain_world()
+	for c in [Vector2i(5, 5), Vector2i(6, 5), Vector2i(5, 6), Vector2i(6, 6), Vector2i(7, 5)]:
+		r.levels[r.index_of(c)] = 1
+	_check(Water.networks(r)[r.building_at(Vector2i(5, 5))]["gain"] == 0, "цистерна выше дорог и желобов воды не собирает")
+	r = _rain_world()
+	for c in [Vector2i(8, 5), Vector2i(9, 5), Vector2i(10, 5), Vector2i(8, 6), Vector2i(8, 4), Vector2i(9, 4)]:
+		r.levels[r.index_of(c)] = 1
+	_check(Water.networks(r)[r.building_at(Vector2i(5, 5))]["gain"] == 22, "вода со склона выше стекает к цистерне так же")
+
+	# Крыши: дом с жильцами даёт 3, пустой участок — ничего.
+	r = _rain_world()
+	_settle(r, Vector2i(4, 5))
+	r.place_house(Vector2i(4, 6))
+	_check(Water.networks(r)[r.building_at(Vector2i(5, 5))]["gain"] == 25, "крыша жилого дома даёт 3 кувшина, пустой участок — 0")
+
+	# Месяц дождя: вода, ил без отстойника.
+	r = _rain_world()
+	var cis := _building(r, Vector2i(5, 5))
+	r.month = 8
+	var rep := Month.advance(r)
+	_check(cis["stock"] == 22 and rep["rain_caught"] == 22, "в дождливый месяц цистерна набрала 22 кувшина")
+	_check(cis["silt"] == 30 and Water.capacity(cis) == 270, "без отстойника зима принесла ил: вместимость 270")
+	Month.advance(r)
+	_check(cis["silt"] == 30 and cis["stock"] == 44, "ил приходит раз в зиму, вода копится дальше")
+	cis["silt"] = 140
+	r.month = 8
+	Month.advance(r)
+	_check(cis["silt"] == 150, "ила не больше половины цистерны")
+	cis["stock"] = 0
+	r.month = 3
+	var before: int = r.treasury
+	rep = Month.advance(r)
+	_check(cis["silt"] == 0 and r.treasury == before - 15 and rep["cisterns_cleaned"] == 1, "пустую цистерну летом почистили за 15 шекелей")
+	_check(Month.troubles(r).any(func(t): return t[0] == "TROUBLE_CISTERN_CLEANED"), "чистка видна в бедах города")
+	cis["stock"] = 100
+	cis["silt"] = 30
+	r.month = 3
+	Month.advance(r)
+	_check(cis["silt"] == 30 and cis["stock"] == 100, "цистерну с водой не чистят и летом она не испаряется")
+
+	# С отстойником ила нет.
+	r = _rain_world()
+	r.demolish(Vector2i(7, 5))
+	r.place_building("settling", Vector2i(7, 5))
+	cis = _building(r, Vector2i(5, 5))
+	_check(Water.networks(r)[r.building_at(Vector2i(5, 5))]["settled"], "отстойник на пути воды")
+	r.month = 8
+	Month.advance(r)
+	_check(cis["silt"] == 0 and cis["stock"] == 22, "с отстойником зима без ила, вода та же")
+
+	# Дом пьёт из цистерны.
+	r = _rain_world()
+	cis = _building(r, Vector2i(5, 5))
+	cis["stock"] = 100
+	var hs := _settle(r, Vector2i(12, 3))
+	r.month = 3
+	Month.advance(r)
+	_check(hs["water"] == World.WATER_FULL and cis["stock"] == 96, "дом у дороги берёт 4 кувшина из цистерны")
+	cis["stock"] = 500
+	r.month = 8
+	Month.advance(r)
+	_check(cis["stock"] <= Water.capacity(cis), "цистерна не вмещает больше своей вместимости")
+
+	# Водоём по желобу набирает сверх своего дождя.
+	var pw := _flat_world(20)
+	for x in 20:
+		pw.place_road(Vector2i(x, 4))
+	pw.place_building("pool", Vector2i(5, 5))
+	_check(Water.networks(pw)[pw.building_at(Vector2i(5, 5))]["gain"] == 0, "водоём без желобов сверх своего дождя не собирает")
+	pw.place_building("channel", Vector2i(7, 5))
+	_check(Water.networks(pw)[pw.building_at(Vector2i(5, 5))]["gain"] == 2, "желоб у дороги добавляет водоёму 2 кувшина")
+	pw.month = 8
+	Month.advance(pw)
+	_check(_building(pw, Vector2i(5, 5))["stock"] == 62, "водоём в дождь: 60 своих + 2 по желобу")
+
+	# Ил сохраняется.
+	r = _rain_world()
+	_building(r, Vector2i(5, 5))["silt"] = 60
+	var copy = World.from_dict(JSON.parse_string(JSON.stringify(r.to_dict())))
+	_check(copy != null and _building(copy, Vector2i(5, 5))["silt"] == 60, "ил цистерны сохраняется и читается")
+	var old: Dictionary = r.to_dict()
+	old["version"] = 7
+	for b in old["buildings"]:
+		b.erase("silt")
+	copy = World.from_dict(JSON.parse_string(JSON.stringify(old)))
+	_check(copy != null and _building(copy, Vector2i(5, 5))["silt"] == 0, "сохранение этапа 4 читается: ила нет")
