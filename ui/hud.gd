@@ -15,6 +15,8 @@ const TOOLS_2 := ["market", "altar", "court", "scribe_house", "healer_house", "g
 const TOOLS_3 := ["warehouse", "lentil_field", "fig_orchard", "clay_pit", "pottery", "olive_grove", "oil_press", "vineyard", "winery", "pasture", "spinnery", "weaver"]
 ## Материалы и торговля части 3в — четвёртая строка, без клавиш.
 const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
+## «Год цистерн»: дождевая вода — в четвёртой строке после материалов.
+const TOOLS_WATER := ["cistern", "channel", "catchment", "settling"]
 const LAYERS := ["water", "bread", "services", "troubles"]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"], ["showcase", "BTN_SHOWCASE"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
@@ -116,6 +118,9 @@ func _ready() -> void:
 	for tool in TOOLS_3:
 		tool_row_3.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	for tool in TOOLS_4:
+		tool_row_4.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
+	tool_row_4.add_child(VSeparator.new())
+	for tool in TOOLS_WATER:
 		tool_row_4.add_child(_tool_button("TOOL_" + tool.to_upper(), tool, group))
 	tool_row_2.add_child(VSeparator.new())
 	var layer_group := ButtonGroup.new()

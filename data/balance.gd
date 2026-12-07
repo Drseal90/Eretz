@@ -81,6 +81,27 @@ const POOL_EVAPORATION := 10
 const CISTERN_LEVEL := 4
 const CISTERN_JUGS_PER_PERSON := 6
 
+# --- «Год цистерн»: дождевая вода Гивы (числа стартовые, утверждены руководителем
+# 2026-12-07; описание — art-prompts/water-system.md, часть 2) ---
+## Общая цистерна квартала 2×2: сколько кувшинов вмещает. Под землёй не испаряется.
+const CISTERN_CAPACITY := 300
+## Сколько кувшинов за дождливый месяц даёт клетка водосбора: дорога, крыша жилого
+## дома, водосборная площадка. Клетка считается, если она не ниже цистерны (или
+## желоба), рядом с которой лежит: вода течёт только вниз или по ровному.
+const CATCH_JUGS := {"road": 2, "roof": 3, "catchment": 6}
+## Без отстойника каждую зиму ил отнимает столько кувшинов вместимости цистерны,
+## но не больше этой доли от полной вместимости.
+const SILT_PER_WINTER := 30
+const SILT_MAX_SHARE := 0.5
+## Летом, когда цистерна пуста, её чистят сами горожане; казна платит столько шекелей.
+const CLEAN_COST := 15
+## Что принимает воду из желобов.
+const WATER_RECEIVERS := ["cistern", "pool"]
+## Что вода проходит по пути к цистерне.
+const WATER_PATHS := ["channel", "settling"]
+## Что вырубают прямо в скале: можно ставить на клетки скалы.
+const ROCK_CUT := ["cistern", "channel", "catchment", "settling"]
+
 # --- Услуги (ТЗ C4) ---
 ## Как далеко по дороге от своей постройки ходит ходок.
 const SERVICE_REACH := 25
@@ -193,6 +214,7 @@ const DEBT_IMMIGRANT_SHARE := 0.5
 ## Цена постройки в шекелях. Снос бесплатный, деньги за снесённое не возвращаются.
 const COSTS := {
 	"road": 4, "house": 10, "roadblock": 10, "garden": 12, "well": 5, "pool": 80,
+	"cistern": 60, "channel": 2, "catchment": 8, "settling": 10,
 	"field": 40, "granary": 100, "quern": 40, "bakery": 40,
 	"market": 40, "altar": 50, "court": 75, "scribe_house": 50, "healer_house": 30,
 	"guard_post": 30, "tax_house": 75,
@@ -271,6 +293,10 @@ const BUILDINGS := {
 	"garden": {"size": 1, "workers": 0},
 	"well": {"size": 1, "workers": 0},
 	"pool": {"size": 2, "workers": 0},
+	"cistern": {"size": 2, "workers": 0},
+	"channel": {"size": 1, "workers": 0},
+	"catchment": {"size": 1, "workers": 0},
+	"settling": {"size": 1, "workers": 0},
 	"field": {"size": 3, "workers": 2},
 	"granary": {"size": 2, "workers": 2},
 	"quern": {"size": 1, "workers": 2},

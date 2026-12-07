@@ -9,6 +9,9 @@ const Balance = preload("res://data/balance.gd")
 const TerrainArt = preload("res://view/terrain_art.gd")
 const HouseInfo = preload("res://sim/house_info.gd")
 const HouseArt = preload("res://view/house_art.gd")
+const WaterArt = preload("res://view/water_art.gd")
+const Water = preload("res://sim/water.gd")
+const Calendar = preload("res://sim/calendar.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
 const CLIFF_LEFT := Color(0.50, 0.44, 0.36)
@@ -19,6 +22,9 @@ const SELECTED_COLOR := Color(1.0, 0.85, 0.35)
 const HOUSE_ART_WIDTH := 68.0
 ## Дом под указателем чуть светлее.
 const HOVER_TINT := Color(1.15, 1.12, 1.05)
+## Раскладка дождевой воды на этот кадр: приёмник -> сеть (sim/water.gd) и желоб -> приёмник.
+var _nets := {}
+var _paths_to := {}
 
 var world: RefCounted
 ## Подписи построек, собранные за одну перерисовку: [точка, текст].
@@ -74,6 +80,12 @@ func _draw() -> void:
 		return
 	var w: int = world.width
 	var h: int = world.height
+	# Дождевая вода: какие желоба куда ведут (одна раскладка на кадр).
+	_nets = Water.networks(world)
+	_paths_to = {}
+	for r in _nets:
+		for p in _nets[r]["paths"]:
+			_paths_to[p] = r
 	# От дальних клеток к ближним, чтобы ближние перекрывали дальние.
 	for s in range(w + h - 1):
 		for x in range(maxi(0, s - (h - 1)), mini(w - 1, s) + 1):
@@ -508,6 +520,8 @@ func _draw_building_cell(id: int, c: Vector2i, diamond: PackedVector2Array) -> v
 	var lv: int = world.level_at(origin)
 	var top := Iso.cell_top(origin, lv)
 	var mid := top + Vector2(0, Iso.HALF_H * size)
+	if _draw_water_cell(id, b, c, diamond, size, origin, top):
+		return
 	match type:
 		"field":
 			var color := Color(0.55, 0.42, 0.28)
@@ -689,6 +703,95 @@ func _draw_fruit_tree(type: String, cell_mid: Vector2, young: bool, fruit: bool)
 	if fruit:
 		draw_circle(cell_mid + Vector2(-3, -r - 2), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
 		draw_circle(cell_mid + Vector2(3, -r - 5), 1.8, Color(0.25, 0.25, 0.20) if type == "olive_grove" else Color(0.55, 0.25, 0.45))
+
+
+## Вода «Года цистерн»: картинки из assets/water/. Возвращает true, если клетка
+## нарисована здесь (пока картинки нет — рисует обычная заглушка).
+func _draw_water_cell(id: int, b: Dictionary, c: Vector2i, diamond: PackedVector2Array, size: int, origin: Vector2i, top: Vector2) -> bool:
+	var type: String = b["type"]
+	var rainy: bool = Calendar.is_rainy(world.month)
+	match type:
+		"channel":
+			var to: int = _paths_to.get(id, 0)
+			var wet: bool = rainy and to != 0 and _nets[to]["gain"] > 0
+			var links := _water_links(c)
+			var along_x: bool = links == [Vector2i(-1, 0), Vector2i(1, 0)] or links == [Vector2i(-1, 0)] or links == [Vector2i(1, 0)]
+			var along_y: bool = links == [Vector2i(0, -1), Vector2i(0, 1)] or links == [Vector2i(0, -1)] or links == [Vector2i(0, 1)]
+			if along_x or along_y:
+				var name := ("channel_ne_" if along_x else "channel_nw_") + ("wet" if wet else "dry")
+				if _draw_water_tile(name, diamond):
+					return true
+			_draw_channel_lines(c, diamond, links, wet)
+			return true
+		"catchment":
+			return _draw_water_tile("catchment_wet" if rainy else "catchment_dry", diamond)
+		"settling":
+			var wet_tank: bool = rainy and _paths_to.get(id, 0) != 0
+			return _draw_water_tile("settling_wet" if wet_tank else "settling_dry", diamond)
+		"cistern", "pool", "well":
+			var name := ""
+			if type == "well":
+				name = "well_open"
+			elif type == "pool":
+				var full: float = float(b["stock"]) / Balance.POOL_CAPACITY
+				name = "pool_full" if full > 0.6 else ("pool_half" if full > 0.12 else "pool_dry")
+			else:
+				var net: Dictionary = _nets.get(id, {"gain": 0})
+				name = "cistern_rain" if rainy and net["gain"] > 0 else ("cistern_empty" if b["stock"] == 0 else "cistern_summer")
+			var tex := WaterArt.texture(name)
+			if tex == null:
+				return false
+			if c == origin + Vector2i(size - 1, size - 1):
+				var bottom := top + Vector2(0, Iso.HALF_H * 2 * size)
+				_draw_house_texture(tex, bottom, size, Color.WHITE)
+				_labels.append([bottom + Vector2(0, 14), tr("TOOL_" + type.to_upper())])
+			return true
+	return false
+
+
+## Соседи клетки, с которыми соединён желоб: другие желоба, отстойники, цистерны,
+## водоёмы (площадки стекают в желоб сбоку и форму желоба не меняют). По порядку: x-1, x+1, y-1, y+1.
+func _water_links(c: Vector2i) -> Array:
+	var links := []
+	for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		var other: int = world.building_at(c + d)
+		if other != 0 and world.buildings[other]["type"] in ["channel", "settling", "cistern", "pool"]:
+			links.append(d)
+	return links
+
+
+## Плитка-ромб из картинки, натянутая на ромб клетки (без боковых стенок плитки).
+func _draw_water_tile(name: String, diamond: PackedVector2Array) -> bool:
+	var tex := WaterArt.texture(name)
+	if tex == null:
+		return false
+	var uv := PackedVector2Array()
+	for p in WaterArt.diamond(name):
+		uv.append(p / tex.get_size())
+	draw_colored_polygon(diamond, Color.WHITE, uv, tex)
+	return true
+
+
+## Поворот, развилка или конец желоба: каменная канавка от середины клетки к соседям.
+func _draw_channel_lines(c: Vector2i, diamond: PackedVector2Array, links: Array, wet: bool) -> void:
+	var mid := (diamond[0] + diamond[2]) * 0.5
+	# Середины сторон ромба: к x-1 — верх-лево, к x+1 — низ-право, к y-1 — верх-право, к y+1 — низ-лево.
+	var edge := {
+		Vector2i(-1, 0): (diamond[3] + diamond[0]) * 0.5, Vector2i(1, 0): (diamond[1] + diamond[2]) * 0.5,
+		Vector2i(0, -1): (diamond[0] + diamond[1]) * 0.5, Vector2i(0, 1): (diamond[2] + diamond[3]) * 0.5,
+	}
+	var ends := []
+	for d in links:
+		ends.append(edge[d])
+	if ends.is_empty():
+		ends.append(mid.lerp(edge[Vector2i(1, 0)], 0.6))
+	for e in ends:
+		draw_line(mid, e, Color(0.78, 0.70, 0.57), 9.0)
+	draw_circle(mid, 4.5, Color(0.78, 0.70, 0.57))
+	var groove := Color(0.24, 0.46, 0.46) if wet else Color(0.58, 0.50, 0.40)
+	for e in ends:
+		draw_line(mid, e, groove, 4.0)
+	draw_circle(mid, 2.0, groove)
 
 
 ## Ромб квадрата size×size клеток, top — его дальний угол.

@@ -11,6 +11,8 @@ const Roads = preload("res://sim/roads.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const World = preload("res://sim/world.gd")
 const Month = preload("res://sim/month.gd")
+const Water = preload("res://sim/water.gd")
+const WaterArt = preload("res://view/water_art.gd")
 
 const LAYERS := ["water", "bread", "services", "troubles"]
 const SERVICES := ["trader", "priest", "judge", "scribe", "healer", "guard"]
@@ -55,7 +57,7 @@ func set_preview(type: String, c: Vector2i) -> void:
 
 ## Дальность постройки по дороге; 0 — у постройки нет зоны.
 static func reach_of(type: String) -> int:
-	if type == "well" or type == "pool":
+	if type in ["well", "pool", "cistern"]:
 		return Balance.WATER_FAR
 	if type == "bakery":
 		return Balance.BREAD_REACH
@@ -83,10 +85,30 @@ func _draw_water() -> void:
 	for i in world.terrain.size():
 		if world.terrain[i] == Terrain.SPRING:
 			from.append_array(Roads.access(world, [world.cell_of(i)]))
-	from.append_array(_access_of(["well", "pool"], false))
+	from.append_array(_access_of(["well", "pool", "cistern"], false))
 	var dist := Roads.distances(world, from)
 	_tint_roads(dist, Balance.WATER_FAR, Color(0.55, 0.80, 1.0, 0.45))
 	_tint_roads(dist, Balance.WATER_NEAR, Color(0.15, 0.45, 1.0, 0.60))
+	# Дождевая вода: клетки водосбора и желоба каждой цистерны, над ней — кувшин.
+	var nets := Water.networks(world)
+	for id in nets:
+		for c in nets[id]["sources"]:
+			draw_colored_polygon(_diamond(c, 0.6), Color(0.55, 0.85, 1.0, 0.35))
+		for p in nets[id]["paths"]:
+			for c in world.building_cells(p):
+				_frame(c, Color(0.25, 0.70, 0.95))
+		var b: Dictionary = world.buildings[id]
+		var share: float = float(b["stock"]) / Water.capacity(b)
+		var icon := WaterArt.texture("icon_jar_full" if share > 0.6 else ("icon_jar_half" if share > 0.1 else "icon_jar_empty"))
+		var size: int = Balance.BUILDINGS[b["type"]]["size"]
+		var o := Vector2i(b["x"], b["y"])
+		var at := Iso.cell_top(o, world.level_at(o)) + Vector2(0, Iso.HALF_H * size - 46)
+		if icon != null:
+			draw_texture_rect(icon, Rect2(at - Vector2(16, 16), Vector2(32, 32)), false)
+		if b["type"] == "cistern" and b["silt"] > 0:
+			var silt := WaterArt.texture("icon_silt")
+			if silt != null:
+				draw_texture_rect(silt, Rect2(at + Vector2(18, -12), Vector2(24, 24)), false)
 	for i in world.houses:
 		var hs: Dictionary = world.houses[i]
 		if hs["people"] > 0:
@@ -155,7 +177,7 @@ func _draw_preview() -> void:
 	var dist := Roads.distances(world, access, Balance.BUILDINGS[_preview_type].has("service"))
 	var reach := reach_of(_preview_type)
 	_tint_roads(dist, reach, Color(0.30, 1.0, 0.45, 0.40))
-	if _preview_type == "well" or _preview_type == "pool":
+	if _preview_type in ["well", "pool", "cistern"]:
 		_tint_roads(dist, Balance.WATER_NEAR, Color(0.30, 1.0, 0.45, 0.45))
 	# Склад обслуживает не дома, а постройки с товаром и рынки.
 	if _preview_type == "warehouse":
