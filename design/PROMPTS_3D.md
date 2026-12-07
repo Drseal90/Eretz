@@ -386,8 +386,8 @@ RULES OF THE GAME WORLD (they must be visible in the picture):
    into the sand - no hard line between rock and sand. A lone small outcrop is a low
    crag 1-2 cells high.
 6. Colours. The ground is warm golden-ochre sandy soil with patches of dry yellow
-   grass: between the colour of the screenshots (#BE9051) and the lighter creamy ochre
-   of the style picture (#E7BB73). Rock is the same cream limestone as the buildings of
+   grass, as in the screenshots (about #DEAC67) - close to the creamy ochre of the
+   style picture (#E7BB73); keep it. Rock is the same cream limestone as the buildings of
    the style picture: #FBE2BC in the sun, #EBC595 in half-shade, warm brown #BD986D in
    shade.
 7. Vegetation is sparse, as in the screenshots: single olive trees, a small group of
@@ -456,7 +456,7 @@ Rock 3: WEATHERED ROCK SURFACE, seen straight from above. The square shows about
 ```
 
 ```
-Rock 4: SCREE AT THE FOOT OF A ROCK, seen straight from above. The square shows about 4 x 4 m. Angular limestone rubble of mixed size, 5-40 cm, lying on and half buried in golden-ochre sandy soil (#BE9051): about 60% stones, 40% soil, spread evenly.
+Rock 4: SCREE AT THE FOOT OF A ROCK, seen straight from above. The square shows about 4 x 4 m. Angular limestone rubble of mixed size, 5-40 cm, lying on and half buried in golden-ochre sandy soil (#DEAC67): about 60% stones, 40% soil, spread evenly.
 ```
 
 ---
@@ -504,7 +504,7 @@ RULES:
 4. Natural, uneven distribution: open areas of clean sand where a town could be built,
    stony fields, stripes of stones along the ledges and along a shallow dry gully. No
    regular pattern, no rows, no two stones alike.
-5. Keep the ground exactly as in the screenshot: warm golden-ochre sand (about #BE9051)
+5. Keep the ground exactly as in the screenshot: warm golden-ochre sand (about #DEAC67)
    with wind ripples and patches of dry yellow grass; the same sparse trees.
 
 THE PICTURE. Landscape, 1536 x 1024 px. The same camera as in the screenshot: looking

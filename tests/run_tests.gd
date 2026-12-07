@@ -96,6 +96,7 @@ func _init() -> void:
 	_test_wind()
 	_test_flora()
 	_test_water3d()
+	_test_look()
 	_test_hill_options()
 	_test_model_export()
 	_test_settle()
@@ -4428,6 +4429,26 @@ func _test_wind() -> void:
 
 
 ## Программа растений (view/flora.gd): породы деревьев и кустов, где что растёт.
+## Единый вид (view/look.gd): одно солнце на землю, деревья и воду; тень не чёрная.
+func _test_look() -> void:
+	var Look = load("res://view/look.gd")
+	var Flora = load("res://view/flora.gd")
+	var Water3D = load("res://view/water3d.gd")
+	_check(Flora.SUN == Look.SUN_FROM and Water3D.SUN == Look.SUN_FROM, "единый вид: солнце одно — деревья и вода светятся оттуда же, откуда земля")
+	var from: Vector3 = Look.SUN_FROM.normalized()
+	var height := rad_to_deg(asin(from.y))
+	_check(height >= 50.0 and height <= 65.0, "единый вид: солнце высоко (%d°) — тень короче самого дерева" % int(height))
+	_check(from.x < 0.0 and from.z > 0.0, "единый вид: солнце сверху-слева при исходном виде")
+	# На ровной земле: свет на солнце = солнце + свет тени; в тени остаётся только второе.
+	var lit: float = Look.SUN_ENERGY * from.y * Look.SUN_COLOR.get_luminance() + Look.SHADE_ENERGY * Look.SHADE_COLOR.get_luminance()
+	var shade: float = Look.SHADE_ENERGY * Look.SHADE_COLOR.get_luminance()
+	_check(shade / lit >= 0.5 and shade / lit <= 0.75, "единый вид: тень светлая (%d %% от света), не чёрная" % int(100.0 * shade / lit))
+	_check(Look.SHADE_COLOR.r > Look.SHADE_COLOR.g and Look.SHADE_COLOR.g > Look.SHADE_COLOR.b, "единый вид: тень тёплая — коричневая, а не синяя")
+	_check(Look.LEAF_SHADE.r >= Look.LEAF_SHADE.b, "единый вид: тень на листве тоже тёплая")
+	for tone: Color in [Look.SAND_TONE, Look.ROAD_TONE, Look.ROCK_TONE, Look.BUILD_TONE]:
+		_check(tone.r > 0.3 and tone.g > 0.3 and tone.b > 0.3, "единый вид: тон земли и построек задан")
+
+
 func _test_flora() -> void:
 	var Flora = load("res://view/flora.gd")
 	var names: Array = Flora.names()

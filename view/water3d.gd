@@ -17,6 +17,7 @@ extends RefCounted
 ## sim/month.gd.
 
 const Wind = preload("res://view/wind.gd")
+const Look = preload("res://view/look.gd")
 
 ## Виды воды (идут в вершины, шейдер рисует каждый по-своему).
 const STILL := 0.0
@@ -28,7 +29,7 @@ const CLEAR := Color(0.20, 0.47, 0.58)
 const STORED := Color(0.17, 0.39, 0.45)
 const FRESH := Color(0.30, 0.60, 0.68)
 const MUDDY := Color(0.52, 0.44, 0.32)
-const SUN := Vector3(-0.62, 0.66, 0.42)
+const SUN := Look.SUN_FROM
 
 ## Общая часть шейдеров воды: её берёт и шейдер земли (открытая вода карты).
 const GLSL := "

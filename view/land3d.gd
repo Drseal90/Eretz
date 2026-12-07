@@ -17,6 +17,7 @@ const Flora = preload("res://view/flora.gd")
 const Wind = preload("res://view/wind.gd")
 const Water3D = preload("res://view/water3d.gd")
 const Water = preload("res://sim/water.gd")
+const Look = preload("res://view/look.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -30,10 +31,6 @@ const PX := 45.25
 const SKIRT := 2.5
 const PERSON := 1.25
 const ALARM_HEIGHT := 1.05
-## Откуда светит солнце: сверху-слева при исходном виде, как на макете.
-const SUN_FROM := Vector3(-0.62, 0.66, 0.42)
-const SUN_COLOR := Color(1.0, 0.95, 0.84)
-const SKY_COLOR := Color(0.80, 0.75, 0.72)
 const NO_CELL := Vector2i(-1, -1)
 ## Влаголюбивые растения (пальма, олеандр) растут не дальше стольких клеток от воды.
 const WET_REACH := 2
@@ -63,6 +60,9 @@ uniform sampler2D rock : source_color, filter_linear_mipmap_anisotropic, repeat_
 uniform sampler2D cliff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wall : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
+uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
+uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
 uniform vec2 map_size = vec2(80.0, 80.0);
 uniform float level_h = 0.41;
 uniform float grid = 0.0;
@@ -90,7 +90,7 @@ void fragment() {
 
 	// Песок, пучки сухой травы, тень под лесом, зелёная трава.
 	vec3 col = texture(sand, g / 8.0).rgb;
-	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(1.08, 1.0, 0.86), 0.30) * vec3(0.635, 0.64, 0.62);
+	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(1.08, 1.0, 0.86), 0.30) * sand_tone;
 	float tuft = smoothstep(0.50, 0.72, e.b * 1.6 + (n3 - 0.5) * 1.1);
 	col = mix(col, texture(grass, g / 5.0).rgb * vec3(0.86, 0.92, 0.50), tuft * 0.38);
 	col = mix(col, col * vec3(0.74, 0.76, 0.58), smoothstep(0.3, 0.7, c.b));
@@ -99,7 +99,13 @@ void fragment() {
 	// Утоптанная земля во дворах и тёмная грунтовая дорога.
 	col = mix(col, col * vec3(0.95, 0.90, 0.82), smoothstep(0.4, 0.7, e.a) * 0.55);
 	float way = smoothstep(0.40, 0.54, e.r + (n3 - 0.5) * 0.16);
-	col = mix(col, texture(road, g / 6.0).rgb * vec3(0.50, 0.47, 0.44), way);
+	// Дорога — утоптанная светлая земля: картинка дороги, почти без её бурого цвета,
+	// с тёмной кромкой по краю, чтобы читалась на песке.
+	vec3 trod = texture(road, g / 6.0).rgb;
+	trod = mix(vec3(dot(trod, vec3(0.3, 0.5, 0.2))), trod, 0.25) * road_tone;
+	float rim = smoothstep(0.30, 0.44, e.r + (n3 - 0.5) * 0.16) * (1.0 - smoothstep(0.48, 0.62, e.r + (n3 - 0.5) * 0.16));
+	col = mix(col, col * vec3(0.80, 0.74, 0.66), rim * 0.55);
+	col = mix(col, trod, way);
 
 	// Камень. Крутые грани — обрыв со слоями породы, пологие — выветренный верх;
 	// у подножия — осыпь. На склоне холма крутая грань — кладка подпорной стены.
@@ -121,7 +127,7 @@ void fragment() {
 	// Осыпь у подножия: мелкий светлый щебень на границе камня и земли.
 	float scree = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
 	mount = mix(mount, top * vec3(0.98, 0.93, 0.84) * (0.9 + 0.2 * n3), scree * (1.0 - side) * 0.7);
-	mount *= vec3(0.68, 0.69, 0.71);
+	mount *= rock_tone;
 	vec3 terrace = mix(mix(col, top, 0.30), masonry * masonry * vec3(1.02, 0.94, 0.78), smoothstep(0.07, 0.22, steep));
 	vec3 rocky = mix(mount, terrace, smoothstep(0.35, 0.65, e.g));
 	col = mix(col, rocky, stone);
@@ -199,21 +205,22 @@ func _ready() -> void:
 	camera.far = 900.0
 	add_child(camera)
 	_sun = DirectionalLight3D.new()
-	_sun.light_color = SUN_COLOR
-	_sun.light_energy = 1.0
+	_sun.light_color = Look.SUN_COLOR
+	_sun.light_energy = Look.SUN_ENERGY
 	_sun.shadow_enabled = true
+	_sun.shadow_blur = Look.SHADOW_BLUR
 	_sun.shadow_bias = 0.06
 	_sun.shadow_normal_bias = 1.2
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
-	_sun.look_at_from_position(SUN_FROM * 100.0, Vector3.ZERO)
+	_sun.look_at_from_position(Look.SUN_FROM * 100.0, Vector3.ZERO)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = SKY_COLOR
-	env.ambient_light_energy = 0.5
+	env.ambient_light_color = Look.SHADE_COLOR
+	env.ambient_light_energy = Look.SHADE_ENERGY
 	var sky := WorldEnvironment.new()
 	sky.environment = env
 	add_child(sky)
@@ -253,13 +260,15 @@ func _ready() -> void:
 	noise_img.generate_mipmaps()
 	_land_mat.set_shader_parameter("noise", ImageTexture.create_from_image(noise_img))
 	_land_mat.set_shader_parameter("level_h", RISE)
+	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE]]:
+		_land_mat.set_shader_parameter(tone[0], Vector3(tone[1].r, tone[1].g, tone[1].b))
 	_land_mat.set_shader_parameter("grid", 1.0 if show_grid else 0.0)
 	Water3D.prepare(_land_mat, wind)
 	_water_mat = Water3D.material(wind)
 	Build3D.living_trees = true
 	_build_mat = StandardMaterial3D.new()
 	_build_mat.vertex_color_use_as_albedo = true
-	_build_mat.albedo_color = Color(0.74, 0.73, 0.70)
+	_build_mat.albedo_color = Look.BUILD_TONE
 	_build_mat.roughness = 1.0
 	_build_mat.metallic_specular = 0.0
 	_build_mat.cull_mode = BaseMaterial3D.CULL_DISABLED

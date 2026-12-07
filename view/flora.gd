@@ -23,13 +23,14 @@ extends RefCounted
 
 const Wind = preload("res://view/wind.gd")
 const Terrain = preload("res://sim/terrain.gd")
+const Look = preload("res://view/look.gd")
 
 ## Сторона одной картинки клуба листвы в точках; в ряду породы их CLUMPS.
 const CELL := 128
 const CLUMPS := 4
 ## Сколько разных деревьев одной породы (чтобы лес не был из близнецов).
 const SHAPES := 4
-const SUN := Vector3(-0.62, 0.66, 0.42)
+const SUN := Look.SUN_FROM
 
 ## Рецепты пород. Размеры ствола и кроны — в долях высоты дерева.
 ## tall — высота в клетках [от, до]; fork — где ствол расходится на сучья;
@@ -278,6 +279,8 @@ static func material(species: String, wind: RefCounted) -> ShaderMaterial:
 	mat.set_shader_parameter("silver", spec["silver"])
 	mat.set_shader_parameter("flip", spec["flip"])
 	mat.set_shader_parameter("sun", SUN)
+	mat.set_shader_parameter("lit_color", Vector3(Look.LEAF_LIT.r, Look.LEAF_LIT.g, Look.LEAF_LIT.b))
+	mat.set_shader_parameter("shade_color", Vector3(Look.LEAF_SHADE.r, Look.LEAF_SHADE.g, Look.LEAF_SHADE.b))
 	wind.prepare(mat)
 	return mat
 
