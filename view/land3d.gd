@@ -4,7 +4,8 @@ extends Node3D
 ## точки, наклонять, приближать и отдалять (view/orbit.gd) — как в Caesar IV и
 ## Desperados III. Высоты берутся из view/relief.gd, правила игры не меняются.
 ##
-## Пока это пробный вид: людей на улицах, погоды и слоёв в нём ещё нет.
+## Деревья и кусты выращивает view/flora.gd, ветер — view/wind.gd: от него качаются
+## растения и бежит позёмка по песку.
 
 const Terrain = preload("res://sim/terrain.gd")
 const Balance = preload("res://data/balance.gd")
@@ -12,6 +13,10 @@ const Orbit = preload("res://view/orbit.gd")
 const Build3D = preload("res://view/build3d.gd")
 const World = preload("res://sim/world.gd")
 const Overlay = preload("res://view/overlay_view.gd")
+const Flora = preload("res://view/flora.gd")
+const Wind = preload("res://view/wind.gd")
+const Water3D = preload("res://view/water3d.gd")
+const Water = preload("res://sim/water.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -28,13 +33,23 @@ const ALARM_HEIGHT := 1.05
 ## Откуда светит солнце: сверху-слева при исходном виде, как на макете.
 const SUN_FROM := Vector3(-0.62, 0.66, 0.42)
 const SUN_COLOR := Color(1.0, 0.95, 0.84)
-const SKY_COLOR := Color(0.62, 0.70, 0.86)
+const SKY_COLOR := Color(0.80, 0.75, 0.72)
 const NO_CELL := Vector2i(-1, -1)
+## Влаголюбивые растения (пальма, олеандр) растут не дальше стольких клеток от воды.
+const WET_REACH := 2
+## Каменный жёлоб: ширина, высота бортика, шаг точек по земле; длина ручья от родника.
+const TROUGH_WIDE := 0.15
+const TROUGH_RIM := 0.06
+## На сколько клеток в стороны ищется обход для жёлоба.
+const ROUTE_MARGIN := 8
+const TROUGH_STEP := 0.34
+const SPRING_BROOK := 2.2
 const ART_GROUND := "res://assets/terrain/"
 
 const LAND_SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
+" + Wind.GLSL + Water3D.GLSL + "
 uniform sampler2D cover : filter_linear, repeat_disable;
 uniform sampler2D extra : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
@@ -71,16 +86,16 @@ void fragment() {
 
 	// Песок, пучки сухой травы, тень под лесом, зелёная трава.
 	vec3 col = texture(sand, g / 8.0).rgb;
-	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(1.08, 1.0, 0.86), 0.45) * 0.96;
+	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(1.08, 1.0, 0.86), 0.30) * vec3(0.635, 0.64, 0.62);
 	float tuft = smoothstep(0.50, 0.72, e.b * 1.6 + (n3 - 0.5) * 1.1);
 	col = mix(col, texture(grass, g / 5.0).rgb * vec3(0.86, 0.92, 0.50), tuft * 0.38);
 	col = mix(col, col * vec3(0.74, 0.76, 0.58), smoothstep(0.3, 0.7, c.b));
 	float green = smoothstep(0.36, 0.60, c.r + (n2 - 0.5) * 0.3);
-	col = mix(col, texture(grass, g / 8.0).rgb * vec3(0.72, 0.88, 0.60), green);
-	// Утоптанная земля во дворах и светлая грунтовая дорога.
+	col = mix(col, texture(grass, g / 8.0).rgb * vec3(0.46, 0.60, 0.66), green);
+	// Утоптанная земля во дворах и тёмная грунтовая дорога.
 	col = mix(col, col * vec3(0.95, 0.90, 0.82), smoothstep(0.4, 0.7, e.a) * 0.55);
 	float way = smoothstep(0.40, 0.54, e.r + (n3 - 0.5) * 0.16);
-	col = mix(col, texture(road, g / 6.0).rgb * vec3(1.10, 1.05, 0.96), way);
+	col = mix(col, texture(road, g / 6.0).rgb * vec3(0.50, 0.47, 0.44), way);
 
 	// Камень. Крутые грани — обрыв со слоями породы, пологие — выветренный верх;
 	// у подножия — осыпь. На склоне холма крутая грань — кладка подпорной стены.
@@ -102,13 +117,24 @@ void fragment() {
 	// Осыпь у подножия: мелкий светлый щебень на границе камня и земли.
 	float scree = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
 	mount = mix(mount, top * vec3(0.98, 0.93, 0.84) * (0.9 + 0.2 * n3), scree * (1.0 - side) * 0.7);
+	mount *= vec3(0.68, 0.69, 0.71);
 	vec3 terrace = mix(mix(col, top, 0.30), masonry * masonry * vec3(1.02, 0.94, 0.78), smoothstep(0.07, 0.22, steep));
 	vec3 rocky = mix(mount, terrace, smoothstep(0.35, 0.65, e.g));
 	col = mix(col, rocky, stone);
 
 	// Вода.
 	float wet = smoothstep(0.40, 0.60, c.a);
-	col = mix(col, vec3(0.16, 0.36, 0.48) * (0.9 + 0.2 * n3), wet);
+	// Позёмка: ветер несёт по открытому песку светлые струйки, порывами.
+	float bare = (1.0 - green) * (1.0 - stone) * (1.0 - way) * (1.0 - wet) * (1.0 - smoothstep(0.3, 0.7, c.b));
+	float run_along = dot(g, wind_dir) - wind_run;
+	float run_across = dot(g, vec2(-wind_dir.y, wind_dir.x));
+	float streak = texture(noise, vec2(run_along * 0.0625, run_across * 0.37)).r * 0.6 + texture(noise, vec2(run_along * 0.25, run_across * 1.3 + 0.4)).r * 0.4;
+	float blow = smoothstep(0.22, 0.85, wind_power) * (0.30 + 0.70 * wind_gust(g));
+	col = mix(col, col * 1.10 + vec3(0.05, 0.04, 0.02), smoothstep(0.54, 0.70, streak) * blow * bare * 0.85);
+	if (wet > 0.01) {
+		// Открытая вода карты — живая: рябь по ветру, блики, круги от дождя.
+		col = mix(col, water_look(g, wind_flow * 0.25, vec3(0.19, 0.44, 0.56), smoothstep(0.55, 0.95, c.a), normalize(CAMERA_POSITION_WORLD - wp)), wet);
+	}
 	// Сетка клеток.
 	vec2 cell = abs(fract(g) - 0.5);
 	col = mix(col, col * 0.62, smoothstep(0.47, 0.495, max(cell.x, cell.y)) * grid);
@@ -118,37 +144,15 @@ void fragment() {
 }
 "
 
-const PLANT_SHADER := "
-shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_opaque;
-uniform sampler2D art : source_color, filter_linear_mipmap;
-uniform vec3 light = vec3(1.0, 1.0, 1.0);
-
-void vertex() {
-	// Картинка всегда повёрнута лицом к камере, но стоит прямо.
-	vec3 side = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
-	vec3 front = normalize(vec3(INV_VIEW_MATRIX[2].x, 0.0, INV_VIEW_MATRIX[2].z));
-	vec3 size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), 1.0);
-	vec3 at = MODEL_MATRIX[3].xyz + side * VERTEX.x * size.x + vec3(0.0, VERTEX.y * size.y, 0.0);
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at, 1.0);
-	NORMAL = front;
-}
-
-void fragment() {
-	vec4 px = texture(art, UV);
-	if (px.a < 0.5) {
-		discard;
-	}
-	ALBEDO = px.rgb * COLOR.rgb * light;
-}
-"
-
 var world: RefCounted
 var relief: RefCounted
 ## Плоская карта: у неё берём картинки деревьев и те же случайные числа клеток.
 var map_view: Node2D
 var orbit := Orbit.new()
 var walkers: Node
+## Ветер карты (один на всё) и погода (ей ветер подчиняется).
+var wind: RefCounted = Wind.new()
+var weather: Node
 var camera: Camera3D
 var show_grid := false:
 	set(value):
@@ -167,7 +171,10 @@ var _blocks_key := 0
 var _mark: MeshInstance3D
 var _mark_mat: StandardMaterial3D
 var _land_mat: ShaderMaterial
-var _plant_shader: Shader
+var _flora_mats := {}
+var _water_mat: ShaderMaterial
+var _works: Node3D
+var _works_key := 0
 var _build_mat: StandardMaterial3D
 var _cover: ImageTexture
 var _extra: ImageTexture
@@ -216,6 +223,8 @@ func _ready() -> void:
 	add_child(_people)
 	_blocks = Node3D.new()
 	add_child(_blocks)
+	_works = Node3D.new()
+	add_child(_works)
 	_mark = MeshInstance3D.new()
 	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mark_mat = StandardMaterial3D.new()
@@ -241,8 +250,9 @@ func _ready() -> void:
 	_land_mat.set_shader_parameter("noise", ImageTexture.create_from_image(noise_img))
 	_land_mat.set_shader_parameter("level_h", RISE)
 	_land_mat.set_shader_parameter("grid", 1.0 if show_grid else 0.0)
-	_plant_shader = Shader.new()
-	_plant_shader.code = PLANT_SHADER
+	Water3D.prepare(_land_mat, wind)
+	_water_mat = Water3D.material(wind)
+	Build3D.living_trees = true
 	_build_mat = StandardMaterial3D.new()
 	_build_mat.vertex_color_use_as_albedo = true
 	_build_mat.albedo_color = Color(0.74, 0.73, 0.70)
@@ -272,6 +282,7 @@ func set_world(new_world: RefCounted) -> void:
 	_cover_key = 0
 	_plants_key = 0
 	_blocks_key = 0
+	_works_key = 0
 	for key in _standing:
 		_standing[key][0].queue_free()
 	_standing.clear()
@@ -317,6 +328,14 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_sync()
 	_sync_people()
+	# Ветер шагает вместе с погодой (view/weather_view.gd); без неё — сам.
+	if weather == null:
+		wind.step(delta, 0.0, 0.0)
+	var rain: float = weather.rain() if weather != null else 0.0
+	Water3D.update(_land_mat, wind, rain)
+	Water3D.update(_water_mat, wind, rain)
+	for species in _flora_mats:
+		wind.apply(_flora_mats[species])
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
 	orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
@@ -341,6 +360,7 @@ func _sync() -> void:
 		_build_cover()
 		_build_plants()
 	_sync_town()
+	_sync_works()
 	var blocks_key := hash(world.roads)
 	if blocks_key != _blocks_key:
 		_blocks_key = blocks_key
@@ -458,6 +478,17 @@ func _build_skirt(high: PackedFloat32Array, nx: int, ny: int) -> void:
 	_land.add_child(node)
 
 
+## Есть ли в двух шагах от клетки земля другого уровня — уступ холма.
+func _near_step(c: Vector2i) -> bool:
+	var lv: int = world.level_at(c)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var n := c + Vector2i(dx, dy)
+			if world.in_bounds(n) and world.level_at(n) != lv:
+				return true
+	return false
+
+
 ## Две картинки «что где лежит», по точке на клетку: шейдер земли сам сглаживает
 ## границы. cover: трава, камень, лес, вода. extra: дорога, склон холма (там камень —
 ## подпорная стена), пучки сухой травы, двор под постройкой.
@@ -477,9 +508,14 @@ func _build_cover() -> void:
 				1.0 if t == Terrain.WATER or t == Terrain.SEA else 0.0))
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var yard: bool = world.building_at(c) != 0 or world.has_house(c)
+			# Кладка стены — только там, где рядом и правда уступ; гора в низине у холма
+			# остаётся горой.
+			var slope: float = relief.hill_at(Vector2(x + 0.5, y + 0.5))
+			if slope > 0.0 and t == Terrain.ROCK and not _near_step(c):
+				slope = 0.0
 			extra.set_pixel(x, y, Color(
 				1.0 if world.has_road(c) else 0.0,
-				relief.hill_at(Vector2(x + 0.5, y + 0.5)),
+				slope,
 				tuft, 1.0 if yard else 0.0))
 	if _cover == null or _cover.get_width() != w or _cover.get_height() != h:
 		_cover = ImageTexture.create_from_image(cover)
@@ -491,90 +527,77 @@ func _build_cover() -> void:
 		_extra.update(extra)
 
 
-# --- Деревья ---
+# --- Деревья и кусты ---
 
-## Деревья и одиночные маслины — те же, на тех же клетках, что в плоском виде:
-## картинки, всегда повёрнутые лицом к камере.
+## Деревья и кусты выращивает view/flora.gd; здесь решается, на какой клетке что
+## стоит (по правилам Flora.grows), какого роста и куда повёрнуто. Растения одной
+## породы и формы рисуются видеокартой разом.
 func _build_plants() -> void:
 	for child in _plants.get_children():
 		child.queue_free()
+	var w: int = world.width
+	var h: int = world.height
+	# Где рядом вода: родник, открытая вода или водная постройка в двух клетках.
+	var wet := PackedByteArray()
+	wet.resize(w * h)
+	for i in w * h:
+		var t: int = world.terrain[i]
+		if t != Terrain.SPRING and t != Terrain.WATER:
+			continue
+		for dy in range(-WET_REACH, WET_REACH + 1):
+			for dx in range(-WET_REACH, WET_REACH + 1):
+				var n := Vector2i(i % w + dx, i / w + dy)
+				if world.in_bounds(n):
+					wet[n.y * w + n.x] = 1
 	var lists := {}
-	var objects: Dictionary = map_view._objects
-	var trees: Array = map_view._trees
-	for y in world.height:
-		for x in world.width:
+	for y in h:
+		for x in w:
 			var c := Vector2i(x, y)
-			var t: int = world.terrain[y * world.width + x]
+			var t: int = world.terrain[y * w + x]
 			if (t != Terrain.FOREST and t != Terrain.PLAIN) or world.has_road(c) or world.has_house(c) or world.building_at(c) != 0:
 				continue
 			var pick: int = map_view._cell_hash(c)
-			var spot := Vector2(x + 0.5 + ((pick >> 8) % 13 - 6) / 40.0, y + 0.5 + ((pick >> 12) % 13 - 6) / 40.0)
-			if t == Terrain.PLAIN:
-				if pick % 1000 < map_view.LONE_OLIVES and objects.has("olive"):
-					var v := 0.84 + ((pick >> 20) % 15) / 100.0
-					_plant(lists, objects["olive"], pick >> 4, spot, 44.0 + (pick >> 12) % 18, Color(v, v, v * 0.92))
-				elif pick % 1000 < map_view.LONE_OLIVES + 9 and not objects.get("cypress", []).is_empty():
-					_plant(lists, objects["cypress"], pick >> 4, spot, 26.0 + (pick >> 12) % 8, Color.WHITE)
-				continue
-			if trees.is_empty():
-				continue
 			var edge := false
-			for side: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
-				var n: Vector2i = c + side
-				if world.in_bounds(n) and world.terrain_at(n) != Terrain.FOREST:
-					edge = true
-			if pick % 100 < (18 if edge else 5):
-				continue
-			var kind: String = trees[int(map_view._soft(c, 9.0, 5) * trees.size() * 0.999)]
-			if (pick >> 3) % 10 < 2:
-				kind = trees[(pick >> 6) % trees.size()]
-			var width: float = (56.0 + map_view._soft(c, 6.0, 11) * 30.0 + (pick >> 16) % 10) * (0.78 if edge else 1.0)
-			var v := 0.80 + ((pick >> 20) % 21) / 100.0
-			var tint := Color(v * (0.94 + ((pick >> 24) % 13) / 100.0), v, v * (0.82 + ((pick >> 27) % 19) / 100.0))
-			if (pick >> 5) % 10 < 3:
-				_plant(lists, objects[kind], pick >> 7, spot + Vector2(-0.22, -0.22), width * 0.55 * map_view.TREE_KINDS[kind], tint.darkened(0.08))
-			if (pick >> 13) % 100 < 9 and not objects.get("olive", []).is_empty():
-				_plant(lists, objects["olive"], pick, spot, width * 0.72, tint)
-			else:
-				_plant(lists, objects[kind], pick, spot, width * map_view.TREE_KINDS[kind], tint)
-	for tex: Texture2D in lists:
-		var items: Array = lists[tex]
-		var quad := QuadMesh.new()
-		quad.size = Vector2(1, 1)
-		# Картинка стоит на земле: низ ствола — на 10% выше нижнего края.
-		quad.center_offset = Vector3(0, 0.40, 0)
-		var mat := ShaderMaterial.new()
-		mat.shader = _plant_shader
-		mat.set_shader_parameter("art", tex)
-		mat.set_shader_parameter("light", Vector3(1.04, 1.0, 0.94))
-		quad.material = mat
+			if t == Terrain.FOREST:
+				for side: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+					var n: Vector2i = c + side
+					if world.in_bounds(n) and world.terrain_at(n) != Terrain.FOREST:
+						edge = true
+			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
+			var kinds: Array = Flora.grows(world.climate, t, wet[y * w + x] == 1, edge, map_view._soft(c, 9.0, 5), tuft, pick)
+			for k in kinds.size():
+				var species: String = kinds[k]
+				var roll := pick >> (4 + k * 6)
+				var spot := Vector2(x + 0.5 + ((roll >> 3) % 13 - 6) / 26.0, y + 0.5 + ((roll >> 7) % 13 - 6) / 26.0)
+				if k > 0:
+					spot += Vector2(0.34, 0.30) * (1.0 if roll % 2 == 0 else -1.0)
+				var tall: float = Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
+				var v := 0.90 + ((roll >> 11) % 21) / 100.0
+				var tint := Color(v * (0.95 + ((roll >> 15) % 11) / 100.0), v, v * (0.88 + ((roll >> 18) % 17) / 100.0))
+				var key := [species, roll % Flora.SHAPES]
+				if not lists.has(key):
+					lists[key] = []
+				var at := Vector3(spot.x, relief.height_at(spot) * RISE, spot.y)
+				lists[key].append([Transform3D(Basis(Vector3.UP, ((roll >> 2) % 64) / 64.0 * TAU).scaled(Vector3.ONE * tall), at), tint])
+	for key: Array in lists:
+		var items: Array = lists[key]
+		var species: String = key[0]
+		if not _flora_mats.has(species):
+			_flora_mats[species] = Flora.material(species, wind)
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
 		multi.use_colors = true
-		multi.mesh = quad
+		multi.mesh = Flora.tree(species, key[1])
 		multi.instance_count = items.size()
 		for i in items.size():
 			multi.set_instance_transform(i, items[i][0])
 			multi.set_instance_color(i, items[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = multi
+		node.material_override = _flora_mats[species]
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# Картинки поворачиваются к камере — границы для отсечения берём с запасом.
 		node.extra_cull_margin = 4.0
 		_plants.add_child(node)
-
-
-func _plant(lists: Dictionary, variants: Array, pick: int, spot: Vector2, width_px: float, tint: Color) -> void:
-	if variants.is_empty():
-		return
-	var tex: Texture2D = variants[pick % variants.size()]
-	var width := width_px / PX
-	# Картинка нарисована с наклоном камеры 30°, поэтому настоящая высота больше.
-	var height := width * tex.get_height() / tex.get_width() / 0.866
-	var at := Vector3(spot.x, relief.height_at(spot) * RISE, spot.y)
-	if not lists.has(tex):
-		lists[tex] = []
-	lists[tex].append([Transform3D(Basis.from_scale(Vector3(width, height, 1.0)), at), tint])
 
 
 # --- Постройки ---
@@ -589,7 +612,9 @@ func _sync_town() -> void:
 		if Balance.FIELDS.has(type):
 			grow = snappedf(float(b.get("sown", 0.0)), 0.25)
 		elif Balance.RAIN_STORES.has(type) or type == "pool":
-			grow = 1.0 if int(b.get("stock", 0)) > 0 else 0.0
+			# Уровень воды в хранилище виден: восемь ступеней от дна до края.
+			var cap: int = maxi(Water.capacity(world, id), 1)
+			grow = 0.0 if int(b.get("stock", 0)) <= 0 else clampf(snappedf(float(b["stock"]) / cap, 0.125), 0.125, 1.0)
 		wanted["b%d" % id] = [type, size, Vector2i(b["x"], b["y"]), 1, grow]
 	for at: int in world.houses:
 		var hs: Dictionary = world.houses[at]
@@ -614,9 +639,25 @@ func _sync_town() -> void:
 		var pick: int = map_view._cell_hash(origin) % 5
 		var mesh_key := [type, size, pick, want[3], want[4], 0]
 		if not _meshes.has(mesh_key):
-			_meshes[mesh_key] = Build3D.build(type, size, pick, want[3], want[4])
+			var kit = Build3D.parts(type, size, pick, want[3], want[4])
+			_meshes[mesh_key] = [kit.mesh(), Water3D.mesh(Water3D.from_pools(kit.pools)), kit.plants]
 		var node := MeshInstance3D.new()
-		node.mesh = _meshes[mesh_key]
+		node.mesh = _meshes[mesh_key][0]
+		if _meshes[mesh_key][1] != null:
+			var surface := MeshInstance3D.new()
+			surface.mesh = _meshes[mesh_key][1]
+			surface.material_override = _water_mat
+			surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(surface)
+		for plant: Array in _meshes[mesh_key][2]:
+			var species: String = plant[0]
+			if not _flora_mats.has(species):
+				_flora_mats[species] = Flora.material(species, wind)
+			var tree := MeshInstance3D.new()
+			tree.mesh = Flora.tree(species, plant[3])
+			tree.material_override = _flora_mats[species]
+			tree.transform = Transform3D(Basis(Vector3.UP, (plant[3] % 16) / 16.0 * TAU).scaled(Vector3.ONE * plant[2]), plant[1])
+			node.add_child(tree)
 		node.material_override = _build_mat
 		var mid := Vector2(origin) + Vector2(size, size) * 0.5
 		node.position = Vector3(mid.x, relief.height_at(mid) * RISE, mid.y)
@@ -741,3 +782,235 @@ func _sync_blocks() -> void:
 		var along: bool = world.has_road(Vector2i(c) + Vector2i(1, 0)) or world.has_road(Vector2i(c) - Vector2i(1, 0))
 		node.transform = Transform3D(Basis(Vector3.UP, PI * 0.5 if along else 0.0), Vector3(c.x, relief.height_at(c) * RISE, c.y))
 		_blocks.add_child(node)
+
+
+# --- Водоснабжение: родники, желоба, сток ---
+
+## Родники карты, каменные желоба от родников и хранилищ к источникам и ручьи стока
+## с водосбора в цистерны. Что куда течёт, решают правила (sim/water.gd); здесь это
+## показано живой водой (view/water3d.gd).
+func _sync_works() -> void:
+	var w: int = world.width
+	var springs: Array[Vector2i] = []
+	for i in world.terrain.size():
+		if world.terrain[i] == Terrain.SPRING:
+			springs.append(Vector2i(i % w, i / w))
+	# Жёлоб: [клетка начала, размер начала, клетка источника, его размер, течёт ли].
+	var troughs := []
+	var runoffs := []
+	for id: int in world.buildings:
+		var b: Dictionary = world.buildings[id]
+		var type: String = b["type"]
+		var size: int = Balance.BUILDINGS[type]["size"]
+		var corner := Vector2i(b["x"], b["y"])
+		var mid := Vector2(corner) + Vector2(size, size) * 0.5
+		if Balance.RAIN_STORES.has(type):
+			if not Balance.RAIN_STORES[type].has("flood"):
+				var level: int = world.level_at(corner)
+				for c: Vector2i in Water.catchment_cells(world, id):
+					if Water.runoff_at(world, c, level) > 0:
+						runoffs.append([Vector2(c) + Vector2(0.5, 0.5), mid, size * 0.5 - 0.1])
+			if type == "pool" and not springs.is_empty() and Water.spring_near(world, id):
+				var best := springs[0]
+				for s in springs:
+					if (s - corner).length_squared() < (best - corner).length_squared():
+						best = s
+				troughs.append([best, 1, corner, size, true])
+		elif type == "source":
+			for feeder: Array in Water.feeders(world, id):
+				var flows: bool = Water.feeder_jugs(world, feeder, world.month) > 0 and b["workers"] > 0
+				if feeder[0] == "spring":
+					troughs.append([feeder[2], 1, corner, size, flows])
+				elif world.buildings.has(feeder[1]):
+					var from: Dictionary = world.buildings[feeder[1]]
+					troughs.append([Vector2i(from["x"], from["y"]), int(Balance.BUILDINGS[from["type"]]["size"]), corner, size, flows])
+	var key := hash([springs, troughs, runoffs, _land_key, world.occupied])
+	if key == _works_key:
+		return
+	_works_key = key
+	for child in _works.get_children():
+		child.queue_free()
+	var stone := Build3D.Kit.new()
+	var water := Water3D.begin()
+	for c in springs:
+		_spring(stone, water, c)
+	# Желоба идут в обход построек; к одному источнику они сливаются в общий.
+	var laid := {}
+	for t: Array in troughs:
+		var path := _route(t[0], t[1], t[2], t[3], laid)
+		for k in path.size() - 1:
+			var piece := [path[k], path[k + 1]]
+			var back := [path[k + 1], path[k]]
+			if laid.has(back):
+				piece = back
+			laid[piece] = laid.get(piece, false) or t[4]
+	for piece: Array in laid:
+		_trough(stone, water, piece[0], piece[1], laid[piece])
+	for r: Array in runoffs:
+		var path := _path(r[0], r[1], 0.0, r[2], 0.5, 0.03)
+		Water3D.ribbon(water, path, 0.11, Water3D.CLEAR.lightened(0.25), Water3D.RUNOFF, 1.3, true)
+	if not stone.verts.is_empty():
+		var node := MeshInstance3D.new()
+		node.mesh = stone.mesh()
+		node.material_override = _build_mat
+		_works.add_child(node)
+	var wet := Water3D.mesh(water)
+	if wet != null:
+		var node := MeshInstance3D.new()
+		node.mesh = wet
+		node.material_override = _water_mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_works.add_child(node)
+
+
+## Путь жёлоба от постройки (или родника) a до источника b: точки карты. Идёт по
+## свободным клеткам в обход построек и охотно — по уже проложенному жёлобу (laid).
+func _route(a: Vector2i, a_size: int, b: Vector2i, b_size: int, laid: Dictionary) -> Array:
+	var w: int = world.width
+	var a_mid := Vector2(a) + Vector2(a_size, a_size) * 0.5
+	var b_mid := Vector2(b) + Vector2(b_size, b_size) * 0.5
+	var used := {}
+	for piece: Array in laid:
+		used[piece[0]] = true
+		used[piece[1]] = true
+	var box := Rect2i(a, Vector2i(a_size, a_size)).merge(Rect2i(b, Vector2i(b_size, b_size))).grow(ROUTE_MARGIN)
+	var cost := {}
+	var came := {}
+	var open := []
+	var a_rect := Rect2i(a, Vector2i(a_size, a_size))
+	var b_rect := Rect2i(b, Vector2i(b_size, b_size))
+	# Начинаем с клеток вокруг начала (родник — сам себе начало).
+	var from_spring: bool = a_size == 1 and world.terrain_at(a) == Terrain.SPRING
+	if from_spring:
+		cost[a] = 0.0
+		open.append(a)
+	else:
+		for c in _ring(a_rect):
+			if _open_cell(c, box):
+				cost[c] = 0.0
+				open.append(c)
+	var goal := Vector2i(-1, -1)
+	while not open.is_empty():
+		var best := 0
+		for i in open.size():
+			if cost[open[i]] < cost[open[best]]:
+				best = i
+		var c: Vector2i = open[best]
+		open.remove_at(best)
+		if b_rect.grow(1).has_point(c) and not b_rect.has_point(c):
+			goal = c
+			break
+		for step: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]:
+			var n := c + step
+			if not _open_cell(n, box):
+				continue
+			if step.x != 0 and step.y != 0 and not (_open_cell(c + Vector2i(step.x, 0), box) and _open_cell(c + Vector2i(0, step.y), box)):
+				continue
+			var p := Vector2(n) + Vector2(0.5, 0.5)
+			var price: float = cost[c] + (1.0 if step.x == 0 or step.y == 0 else 1.41) * (0.25 if used.has(p) else (3.0 if world.has_road(n) else 1.0))
+			if not cost.has(n) or price < cost[n]:
+				cost[n] = price
+				came[n] = c
+				if not open.has(n):
+					open.append(n)
+	# Обходного пути нет — жёлоб идёт напрямик.
+	if goal == Vector2i(-1, -1):
+		return [_edge(a_mid, a_size, b_mid), _edge(b_mid, b_size, a_mid)]
+	var cells: Array[Vector2i] = [goal]
+	while came.has(cells[-1]):
+		cells.append(came[cells[-1]])
+	cells.reverse()
+	var path := []
+	var first := Vector2(cells[0]) + Vector2(0.5, 0.5)
+	if not from_spring:
+		path.append(_edge(a_mid, a_size, first))
+	for c in cells:
+		path.append(Vector2(c) + Vector2(0.5, 0.5))
+	path.append(_edge(b_mid, b_size, path[-1]))
+	return path
+
+
+## Клетки вокруг участка.
+func _ring(rect: Rect2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for y in range(rect.position.y - 1, rect.end.y + 1):
+		for x in range(rect.position.x - 1, rect.end.x + 1):
+			if not rect.has_point(Vector2i(x, y)):
+				cells.append(Vector2i(x, y))
+	return cells
+
+
+## Можно ли вести жёлоб через клетку: в пределах поиска, не постройка и не дом.
+func _open_cell(c: Vector2i, box: Rect2i) -> bool:
+	return box.has_point(c) and world.in_bounds(c) and world.building_at(c) == 0 and not world.has_house(c) \
+		and world.terrain_at(c) != Terrain.ROCK
+
+
+## Точка на краю участка со стороной size и серединой mid в сторону точки to.
+func _edge(mid: Vector2, size: int, to: Vector2) -> Vector2:
+	var way := to - mid
+	var reach := maxf(absf(way.x), absf(way.y))
+	if reach < 0.001:
+		return mid
+	return mid + way / reach * (size * 0.5 - (0.24 if size == 1 else 0.06))
+
+
+## Точки пути по земле от a до b через каждые step клеток; trim_a и trim_b — отступы
+## от концов, lift — высота над землёй.
+func _path(a: Vector2, b: Vector2, trim_a: float, trim_b: float, step: float, lift: float) -> Array:
+	var long := a.distance_to(b)
+	var points := []
+	if long <= trim_a + trim_b + 0.05:
+		return points
+	var way := (b - a) / long
+	var from := a + way * trim_a
+	var reach := long - trim_a - trim_b
+	var count := maxi(1, ceili(reach / step))
+	for k in count + 1:
+		var g := from + way * reach * k / count
+		points.append(Vector3(g.x, relief.height_at(g) * RISE + lift, g.y))
+	return points
+
+
+## Кусок каменного жёлоба по земле от a до b: два бортика, дно и вода, если течёт.
+func _trough(stone: RefCounted, water: Dictionary, a: Vector2, b: Vector2, flows: bool) -> void:
+	var path := _path(a, b, 0.0, 0.0, TROUGH_STEP, 0.0)
+	for k in path.size() - 1:
+		var p: Vector3 = path[k]
+		var q: Vector3 = path[k + 1]
+		var mid := (p + q) * 0.5
+		var along := q - p
+		var turn := atan2(-along.z, along.x)
+		var side := Vector3(-along.z, 0, along.x).normalized()
+		var long := Vector2(along.x, along.z).length() + TROUGH_WIDE * 0.5
+		var low := minf(p.y, q.y) - 0.04
+		var high := absf(p.y - q.y) + 0.04
+		for sg in [-1.0, 1.0]:
+			stone.box(Vector3(mid.x, low, mid.z) + side * sg * TROUGH_WIDE * 0.5, Vector3(long, high + TROUGH_RIM, 0.04), Build3D.STONE, turn, false)
+		stone.box(Vector3(mid.x, low, mid.z), Vector3(long, high + 0.012, TROUGH_WIDE), Color(0.50, 0.47, 0.42), turn, false)
+	if flows:
+		Water3D.ribbon(water, _path(a, b, 0.0, 0.0, TROUGH_STEP, TROUGH_RIM * 0.62), TROUGH_WIDE - 0.035, Water3D.CLEAR, Water3D.FLOW, 0.9)
+
+
+## Родник: камни вокруг, вода бьёт из середины и ручейком уходит вниз по склону.
+func _spring(stone: RefCounted, water: Dictionary, c: Vector2i) -> void:
+	var g := Vector2(c) + Vector2(0.5, 0.5)
+	var at := Vector3(g.x, relief.height_at(g) * RISE, g.y)
+	var pick: int = map_view._cell_hash(c)
+	for i in 7:
+		var a := TAU * (i + 0.3 * ((pick >> i) % 3)) / 7.0
+		var r := 0.36 + 0.03 * ((pick >> (i + 3)) % 3)
+		var v := 0.86 + 0.05 * ((pick >> (i * 2)) % 4)
+		stone.ball(at + Vector3(cos(a) * r, 0.0, sin(a) * r), 0.09 + 0.02 * ((pick >> (i + 6)) % 3), Build3D.STONE * v, true, 0.8, 6)
+	Water3D.disc(water, at + Vector3(0, 0.035, 0), 0.31, Water3D.FRESH, Water3D.SPRING)
+	# Ручеёк уходит туда, где ниже; на ровном месте — в сторону по зерну клетки.
+	var best := Vector2.from_angle((pick % 16) / 16.0 * TAU)
+	var drop := 0.02
+	for i in 8:
+		var way := Vector2.from_angle(TAU * i / 8.0)
+		var fall: float = relief.height_at(g) - relief.height_at(g + way * 1.4)
+		if fall > drop:
+			drop = fall
+			best = way
+	var path := _path(g, g + best * SPRING_BROOK, 0.30, 0.0, 0.3, 0.025)
+	Water3D.ribbon(water, path, 0.16, Water3D.FRESH, Water3D.FLOW, 0.6, true)

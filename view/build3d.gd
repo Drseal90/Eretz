@@ -21,6 +21,7 @@ const WHEAT := Color(0.84, 0.70, 0.30)
 const LEAF := Color(0.33, 0.45, 0.22)
 const OLIVE_LEAF := Color(0.45, 0.52, 0.36)
 const WATER := Color(0.22, 0.46, 0.60)
+const MUD_WATER := Color(0.50, 0.43, 0.32)
 const CLAY := Color(0.70, 0.40, 0.26)
 const SOOT := Color(0.22, 0.20, 0.19)
 const WOOL := Color(0.93, 0.91, 0.86)
@@ -30,6 +31,10 @@ const FOOT_SHADE := 0.80
 ## Фундамент уходит под землю — на склоне постройка не «висит».
 const FOUNDATION := 0.9
 const HOUSE_LEVELS := 6
+
+
+## The 3D map turns this on: trees inside buildings are grown by view/flora.gd.
+static var living_trees := false
 
 
 ## Набор тел одной постройки: копит вершины, потом отдаёт готовую сетку.
@@ -113,6 +118,30 @@ class Kit:
 			n = -n
 		quad(a, b, c, d, n, col, -100.0)
 		quad(a, b, c, d, -n, col * 0.75, -100.0)
+
+	## Вода постройки: [вид ("disc", "rect", "spring"), место, размер, цвет] — её
+	## рисует view/water3d.gd.
+	var pools := []
+	## Living trees of the building: [species, place, height, seed] - grown by view/flora.gd.
+	var plants := []
+
+	func pool(kind: String, at: Vector3, half: Vector2, tint: Color) -> void:
+		pools.append([kind, at, half, tint])
+
+	## Каменная чаша: стенка от земли до высоты top, внутри — колодец до дна floor.
+	func basin(c: Vector3, r_out: float, r_in: float, top: float, floor_y: float, col: Color, inner: Color, sides := 12) -> void:
+		for i in sides:
+			var a0 := TAU * i / sides
+			var a1 := TAU * (i + 1) / sides
+			var d0 := Vector3(cos(a0), 0, sin(a0))
+			var d1 := Vector3(cos(a1), 0, sin(a1))
+			var n := (d0 + d1).normalized()
+			var up := Vector3.UP * top
+			var low := Vector3.UP * floor_y
+			quad(c + d0 * r_out - Vector3.UP * 0.3, c + d1 * r_out - Vector3.UP * 0.3, c + d1 * r_out + up, c + d0 * r_out + up, n, col, c.y)
+			quad(c + d0 * r_in + up, c + d1 * r_in + up, c + d1 * r_out + up, c + d0 * r_out + up, Vector3.UP, col, -100.0)
+			quad(c + d0 * r_in + low, c + d1 * r_in + low, c + d1 * r_in + up, c + d0 * r_in + up, -n, inner * 0.8, -100.0)
+			quad(c + low, c + d0 * r_in + low, c + d1 * r_in + low, c + low, Vector3.UP, inner, -100.0)
 
 	func mesh() -> ArrayMesh:
 		var arrays := []
@@ -255,7 +284,10 @@ static func _crop(k: Kit, s: float, type: String, grow: float, pick: int) -> voi
 			k.box(Vector3(x, 0.015, 0), Vector3(0.09, 0.03 + 0.11 * grow + 0.01 * ((i + pick) % 3), s - 0.2), ripe * (0.92 + 0.05 * ((i * 7 + pick) % 4)), 0.0, false)
 
 
-static func _tree(k: Kit, at: Vector3, r: float, leaf: Color, pick: int) -> void:
+static func _tree(k: Kit, at: Vector3, r: float, leaf: Color, pick: int, species := "olive") -> void:
+	if living_trees:
+		k.plants.append([species, at, r * 3.1, pick])
+		return
 	k.tube(at, r * 0.16, r * 1.0, WOOD, r * 0.11, 6)
 	k.ball(at + Vector3(0, r * 1.45, 0), r, leaf * (0.92 + 0.04 * (pick % 5)), false, 0.78, 8)
 	k.ball(at + Vector3(r * 0.5, r * 1.25, r * 0.3), r * 0.62, leaf * 0.95, false, 0.8, 7)
@@ -280,7 +312,7 @@ static func _orchard(k: Kit, s: float, type: String, pick: int) -> void:
 		for i in n:
 			var jitter := Vector3(((pick >> (i + j)) % 5 - 2) * 0.04, 0, ((pick >> (i * 2 + j)) % 5 - 2) * 0.04)
 			var at := Vector3((i + 0.5) * s / n - s * 0.5, 0, (j + 0.5) * s / n - s * 0.5) * 0.86 + jitter
-			_tree(k, at, 0.24 if type == "olive_grove" else 0.20, OLIVE_LEAF if type == "olive_grove" else LEAF, pick + i * 3 + j)
+			_tree(k, at, 0.24 if type == "olive_grove" else 0.20, OLIVE_LEAF if type == "olive_grove" else LEAF, pick + i * 3 + j, "olive" if type == "olive_grove" else "fig")
 
 
 static func _pasture(k: Kit, s: float, pick: int) -> void:
@@ -304,7 +336,7 @@ static func _garden(k: Kit, pick: int) -> void:
 	for side in [-1.0, 1.0]:
 		k.box(Vector3(0, 0, side * 0.44), Vector3(0.92, 0.08, 0.05), STONE)
 		k.box(Vector3(side * 0.44, 0, 0), Vector3(0.05, 0.08, 0.92), STONE)
-	_tree(k, Vector3(-0.12, 0, -0.10), 0.20, LEAF, pick)
+	_tree(k, Vector3(-0.12, 0, -0.10), 0.20, LEAF, pick, "pomegranate")
 	k.ball(Vector3(0.22, 0.06, 0.20), 0.11, Color(0.42, 0.55, 0.26), true, 1.0, 8)
 	k.ball(Vector3(-0.24, 0.05, 0.26), 0.08, Color(0.62, 0.36, 0.52), true, 1.0, 7)
 	k.ball(Vector3(0.26, 0.05, -0.24), 0.08, Color(0.86, 0.72, 0.24), true, 1.0, 7)
@@ -450,30 +482,35 @@ static func _store(k: Kit, s: float, type: String, pick: int) -> void:
 
 ## Вода: колодец, водоём, цистерна, запруда паводка, источник. full — сколько воды.
 static func _water(k: Kit, s: float, type: String, full: float) -> void:
-	var deep := WATER * (0.75 + 0.25 * full)
+	# Поверхность воды рисует view/water3d.gd (она живая), здесь — камень и место
+	# воды: чем полнее хранилище, тем выше уровень.
 	match type:
 		"well":
-			k.tube(Vector3(0, -0.3, 0), 0.22, 0.44, STONE, -1.0, 12)
-			k.tube(Vector3(0, 0.13, 0), 0.16, 0.012, deep if full > 0.02 else SOOT, -1.0, 12, false)
+			k.basin(Vector3.ZERO, 0.22, 0.16, 0.15, 0.02, STONE, SOOT, 12)
+			if full > 0.02:
+				k.pool("disc", Vector3(0, 0.07, 0), Vector2(0.158, 0), WATER * 0.72)
 			for x in [-0.24, 0.24]:
 				k.box(Vector3(x, 0, 0), Vector3(0.035, 0.42, 0.035), WOOD, 0.0, false)
 			k.box(Vector3(0, 0.40, 0), Vector3(0.56, 0.035, 0.035), WOOD, 0.0, false)
 		"cistern":
-			k.tube(Vector3(0, -0.3, 0), 0.40, 0.42, PLASTER, -1.0, 14)
-			k.tube(Vector3(0, 0.10, 0), 0.33, 0.012, deep if full > 0.02 else Color(0.50, 0.46, 0.40), -1.0, 14, false)
+			k.basin(Vector3.ZERO, 0.40, 0.33, 0.19, 0.02, PLASTER, Color(0.50, 0.46, 0.40), 14)
+			if full > 0.02:
+				k.pool("disc", Vector3(0, lerpf(0.04, 0.17, full), 0), Vector2(0.326, 0), WATER * 0.82)
 		"pool", "flood_store":
 			var wall := PLASTER if type == "pool" else STONE
 			for side in [-1.0, 1.0]:
-				k.box(Vector3(0, -0.3, side * (s * 0.5 - 0.12)), Vector3(s - 0.12, 0.44, 0.12), wall)
-				k.box(Vector3(side * (s * 0.5 - 0.12), -0.3, 0), Vector3(0.12, 0.44, s - 0.12), wall)
-			k.box(Vector3(0, -0.2, 0), Vector3(s - 0.3, 0.22 + 0.08 * full, s - 0.3), deep if full > 0.02 else Color(0.56, 0.50, 0.42), 0.0, false)
+				k.box(Vector3(0, -0.3, side * (s * 0.5 - 0.12)), Vector3(s - 0.12, 0.46, 0.12), wall)
+				k.box(Vector3(side * (s * 0.5 - 0.12), -0.3, 0), Vector3(0.12, 0.46, s - 0.12), wall)
+			k.box(Vector3(0, -0.2, 0), Vector3(s - 0.3, 0.215, s - 0.3), Color(0.56, 0.50, 0.42), 0.0, false)
+			if full > 0.02:
+				k.pool("rect", Vector3(0, lerpf(0.03, 0.135, full), 0), Vector2(s * 0.5 - 0.17, s * 0.5 - 0.17), WATER if type == "pool" else MUD_WATER)
 			if type == "pool":
 				for i in 3:
 					k.box(Vector3(s * 0.5 - 0.2, 0, -0.3 + i * 0.1), Vector3(0.22, 0.04 * (3 - i), 0.10), STONE, 0.0, false)
 		"source":
-			# Источник: каменная чаша с водой, навес и кувшины водоносов.
-			k.tube(Vector3(-0.30, -0.3, -0.25), 0.50, 0.44, STONE, -1.0, 14)
-			k.tube(Vector3(-0.30, 0.13, -0.25), 0.41, 0.012, WATER, -1.0, 14, false)
+			# Источник: каменная чаша, в которой бьёт вода, навес и кувшины водоносов.
+			k.basin(Vector3(-0.30, 0, -0.25), 0.50, 0.41, 0.15, 0.02, STONE, Color(0.44, 0.42, 0.38), 14)
+			k.pool("spring", Vector3(-0.30, 0.115, -0.25), Vector2(0.405, 0), WATER * 1.12)
 			_block(k, Vector3(0.52, 0, -0.50), Vector3(0.56, 0.36, 0.50), CREAM)
 			for i in 5:
 				k.tube(Vector3(0.20 + i * 0.14, 0, 0.50), 0.05, 0.14, CLAY * (0.9 + 0.05 * (i % 3)), 0.025, 7)

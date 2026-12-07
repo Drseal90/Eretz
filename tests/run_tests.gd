@@ -93,6 +93,10 @@ func _init() -> void:
 	_test_turn_build()
 	_test_terrace_gen()
 	_test_view3d_port()
+	_test_wind()
+	_test_flora()
+	_test_water3d()
+	_test_hill_options()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -4369,3 +4373,262 @@ func _test_view3d_port() -> void:
 	_check(Build3D.figure("donkey").verts.size() > Build3D.figure("goods").verts.size(), "объём: погонщик идёт с ослом")
 	_check(Build3D.roadblock().verts.size() > 0 and Build3D.alarm(true, true).verts.size() == 2 * Build3D.alarm(true, false).verts.size() and Build3D.alarm(false, false).verts.is_empty(),
 		"объём: застава и знаки бед над домом (жажда, голод) собираются")
+
+
+## Ветер (view/wind.gd): один на всю карту, дует по погоде, перед разворотом стихает.
+func _test_wind() -> void:
+	var Wind = load("res://view/wind.gd")
+	var wind = Wind.new()
+	for i in 300:
+		wind.step(0.1, 0.0, 0.0)
+	_check(absf(angle_difference(wind.angle, Wind.BREEZE_TO)) <= Wind.WANDER + 0.02 and wind.dir().x > 0.5,
+		"ветер: в ясную погоду дует бриз с запада, от моря")
+	for i in 400:
+		wind.step(0.1, 0.0, 1.0)
+	var storm: float = wind.power
+	_check(absf(angle_difference(wind.angle, Wind.DUST_TO)) <= Wind.WANDER + 0.02 and wind.dir().x < -0.5,
+		"ветер: в пыльную бурю дует шарав с востока, из пустыни")
+	_check(storm > 0.6, "ветер: в пыльную бурю ветер сильный (%.2f)" % storm)
+	# Погода прояснилась: ветер разворачивается не рывком и на это время стихает.
+	for i in 30:
+		wind.step(0.1, 0.0, 0.0)
+	_check(wind.dir().x < 0.0 and wind.power < storm * 0.3, "ветер: перед сменой направления ветер стихает и поворачивает плавно (%.2f)" % wind.power)
+	for i in 400:
+		wind.step(0.1, 1.0, 0.0)
+	_check(absf(angle_difference(wind.angle, Wind.RAIN_TO)) <= Wind.WANDER + 0.02 and wind.power > 0.4,
+		"ветер: дождь приходит с юго-запада и с ветром")
+	var calm = Wind.new()
+	var usual = Wind.new()
+	var calm_sum := 0.0
+	var usual_sum := 0.0
+	for i in 600:
+		calm.step(0.1, 0.0, 0.0, true)
+		usual.step(0.1, 0.0, 0.0)
+		calm_sum += calm.power
+		usual_sum += usual.power
+	_check(calm_sum < usual_sum, "ветер: в штиль ветер слабее обычного")
+	var in_tile := true
+	var gust_ok := true
+	for i in 500:
+		wind.step(0.37, 0.0, 0.0)
+		if wind.flow.x < 0.0 or wind.flow.x >= Wind.TILE or wind.flow.y < 0.0 or wind.flow.y >= Wind.TILE or wind.run < 0.0 or wind.run >= Wind.TILE:
+			in_tile = false
+		var gust: float = wind.gust(Vector2(i * 1.7, i * 0.9))
+		if gust < 0.0 or gust > 1.0:
+			gust_ok = false
+	_check(in_tile and gust_ok, "ветер: путь ветра ходит по кругу без скачков, порыв — число от 0 до 1")
+	var fixed = Wind.new()
+	fixed.fixed_angle = 1.0
+	fixed.fixed_power = 0.8
+	for i in 100:
+		fixed.step(0.1, 1.0, 0.0)
+	_check(absf(fixed.angle - 1.0) < 0.01 and absf(fixed.power - 0.8) < 0.02, "ветер: для снимка ветер можно задать вручную")
+
+
+## Программа растений (view/flora.gd): породы деревьев и кустов, где что растёт.
+func _test_flora() -> void:
+	var Flora = load("res://view/flora.gd")
+	var names: Array = Flora.names()
+	var bad := PackedStringArray()
+	var trees := 0
+	var bushes := 0
+	for species: String in names:
+		if Flora.is_bush(species):
+			bushes += 1
+		else:
+			trees += 1
+		for shape in Flora.SHAPES:
+			var parts: Dictionary = Flora.grow(species, shape)
+			var top := 0.0
+			var wide := 0.0
+			for v: Vector3 in parts["verts"]:
+				top = maxf(top, v.y)
+				wide = maxf(wide, Vector2(v.x, v.z).length())
+			var n: int = parts["verts"].size()
+			if n < (20 if Flora.is_bush(species) else 150) or top < 0.5 or top > 1.5 or wide > 1.0 or parts["order"].size() % 3 != 0 \
+					or n != parts["normals"].size() or n != parts["colors"].size() or n != parts["uv"].size() or n != parts["uv2"].size():
+				bad.append("%s/%d" % [species, shape])
+	_check(trees >= 8 and bushes >= 4, "растения: программа знает %d пород деревьев и %d кустов" % [trees, bushes])
+	_check(bad.is_empty(), "растения: у каждой породы четыре разных дерева — ствол, ветви и листва (плохо: %s)" % ", ".join(bad))
+	_check(Flora.grow("olive", 0)["verts"] != Flora.grow("olive", 1)["verts"] and Flora.grow("olive", 2)["verts"] == Flora.grow("olive", 2)["verts"],
+		"растения: деревья одной породы не одинаковы, но одно зерно даёт то же дерево")
+	_check(Flora.tall("oak", 500) > Flora.tall("olive", 500) and Flora.tall("olive", 500) > Flora.tall("sage", 500) and Flora.tall("palm", 999) > Flora.tall("palm", 0),
+		"растения: дуб выше оливы, олива выше куста; деревья одной породы — разного роста")
+	# Где что растёт.
+	var on_soil := 0
+	var hills := {}
+	var desert := {}
+	var oasis := {}
+	var plain_count := 0
+	for pick in range(0, 400000, 37):
+		on_soil += Flora.grows("hills", Terrain.FERTILE, false, false, 0.5, 0.5, pick).size()
+		var grove: float = (pick % 101) / 100.0
+		for s: String in Flora.grows("hills", Terrain.FOREST, false, pick % 3 == 0, grove, 0.0, pick):
+			hills[s] = true
+		for s: String in Flora.grows("negev", Terrain.FOREST, false, false, grove, 0.0, pick):
+			desert[s] = true
+		for s: String in Flora.grows("negev", Terrain.PLAIN, true, false, grove, 0.0, pick):
+			oasis[s] = true
+		plain_count += Flora.grows("hills", Terrain.PLAIN, false, false, grove, 0.0, pick).size()
+	_check(on_soil == 0, "растения: на плодородной земле дикие деревья не растут — она под поля")
+	_check(hills.has("oak") and hills.has("pine") and hills.has("cypress") and hills.has("sage") and not hills.has("palm") and not hills.has("acacia"),
+		"растения: в горах лес из дуба, сосны и кипариса, на опушках — кусты (%s)" % ", ".join(hills.keys()))
+	_check(desert.has("acacia") and desert.has("tamarisk") and not desert.has("oak") and not desert.has("cypress") and not desert.has("pine"),
+		"растения: в пустыне рощи из акации и тамариска (%s)" % ", ".join(desert.keys()))
+	_check(oasis.has("palm") and oasis.has("oleander") and not oasis.has("olive") and not oasis.has("burnet"),
+		"растения: у воды в пустыне — пальмы, олеандр и тамариск (%s)" % ", ".join(oasis.keys()))
+	var cells := ceili(400000 / 37.0)
+	_check(plain_count > 0 and plain_count < cells * 0.15, "растения: на открытой земле деревья редки (%d на %d клеток)" % [plain_count, cells])
+	var was: String = Flora.only
+	Flora.only = "palm"
+	var forced: Array = Flora.grows("hills", Terrain.FOREST, false, false, 0.2, 0.0, 777)
+	Flora.only = was
+	_check(forced == ["palm"], "растения: для снимка можно оставить одну породу")
+	var sheet: Image = Flora.paint_atlas()
+	var solid := 0
+	var clear := 0
+	for y in range(0, sheet.get_height(), 3):
+		for x in range(0, sheet.get_width(), 3):
+			if sheet.get_pixel(x, y).a > 0.5:
+				solid += 1
+			else:
+				clear += 1
+	_check(sheet.get_width() == Flora.CELL * Flora.CLUMPS and sheet.get_height() == Flora.CELL * names.size() and solid > clear * 0.1 and clear > solid * 0.1,
+		"растения: листва каждой породы нарисована программой — лист картинок %d×%d" % [sheet.get_width(), sheet.get_height()])
+
+
+## Живая вода (view/water3d.gd) и вода построек (view/build3d.gd).
+func _test_water3d() -> void:
+	var Water3D = load("res://view/water3d.gd")
+	var Build3D = load("res://view/build3d.gd")
+	var parts: Dictionary = Water3D.begin()
+	_check(Water3D.mesh(parts) == null, "вода: без воды сетки нет")
+	Water3D.disc(parts, Vector3(1, 0.5, 2), 0.3, Water3D.CLEAR, Water3D.STILL, 12)
+	_check(parts["verts"].size() == 13 and parts["order"].size() == 36 and parts["colors"][0].a == 1.0 and parts["colors"][5].a == 0.0 and parts["uv"][0].x == Water3D.STILL,
+		"вода: круглая вода колодца и цистерны — глубже в середине, мельче у стенки")
+	var flow: Dictionary = Water3D.begin()
+	Water3D.ribbon(flow, [Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(2, -0.2, 0)], 0.2, Water3D.CLEAR, Water3D.FLOW, 0.9)
+	var along := true
+	for v: Vector2 in flow["uv2"]:
+		if not v.is_equal_approx(Vector2(0.9, 0.0)):
+			along = false
+	_check(flow["verts"].size() == 9 and flow["order"].size() == 24 and along and flow["uv"][4].x == Water3D.FLOW,
+		"вода: в жёлобе вода течёт вдоль него — от начала к концу")
+	var none: Dictionary = Water3D.begin()
+	Water3D.ribbon(none, [Vector3.ZERO], 0.2, Water3D.CLEAR)
+	_check(none["verts"].is_empty(), "вода: жёлоб из одной точки не рисуется")
+	var brook: Dictionary = Water3D.begin()
+	Water3D.ribbon(brook, [Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, 2), Vector3(0, 0, 3)], 0.1, Water3D.CLEAR, Water3D.RUNOFF, 1.3, true)
+	_check(brook["uv"][0].y < brook["uv"][4].y and brook["uv"][10].y < brook["uv"][4].y and brook["uv"][4].x == Water3D.RUNOFF,
+		"вода: ручей стока с водосбора сходит на нет у концов")
+	# Вода построек: место и уровень задаёт набор построек.
+	var well = Build3D.parts("well", 1, 0, 1, 1.0)
+	var dry_well = Build3D.parts("well", 1, 0, 1, 0.0)
+	_check(well.pools.size() == 1 and dry_well.pools.is_empty(), "вода: в полном колодце видна вода, в пустом — сухое дно")
+	var low = Build3D.parts("cistern", 1, 0, 1, 0.125)
+	var high = Build3D.parts("cistern", 1, 0, 1, 1.0)
+	_check(low.pools.size() == 1 and high.pools.size() == 1 and high.pools[0][1].y > low.pools[0][1].y + 0.05,
+		"вода: в цистерне уровень воды виден — чем полнее, тем выше")
+	var pool_size: int = Balance.BUILDINGS["pool"]["size"]
+	var pond = Build3D.parts("pool", pool_size, 0, 1, 1.0)
+	var pond_parts: Dictionary = Water3D.from_pools(pond.pools)
+	_check(pond.pools.size() == 1 and pond.pools[0][0] == "rect" and pond_parts["verts"].size() == 16 and Water3D.mesh(pond_parts).get_surface_count() == 1,
+		"вода: водоём — прямоугольная вода с мелью у берега")
+	var source = Build3D.parts("source", int(Balance.BUILDINGS["source"]["size"]), 0, 1, 1.0)
+	var spring_parts: Dictionary = Water3D.from_pools(source.pools)
+	_check(source.pools.size() == 1 and spring_parts["uv"][0].x == Water3D.SPRING and spring_parts["uv2"][3].length() > 0.1,
+		"вода: в чаше источника вода бьёт ключом — круги расходятся от середины")
+	# Сады: деревья в них — живые, из программы растений.
+	var was: bool = Build3D.living_trees
+	Build3D.living_trees = false
+	var plain_grove = Build3D.parts("olive_grove", int(Balance.BUILDINGS["olive_grove"]["size"]), 3, 1, 1.0)
+	Build3D.living_trees = true
+	var live_grove = Build3D.parts("olive_grove", int(Balance.BUILDINGS["olive_grove"]["size"]), 3, 1, 1.0)
+	Build3D.living_trees = was
+	var olives := true
+	for plant: Array in live_grove.plants:
+		if plant[0] != "olive":
+			olives = false
+	_check(plain_grove.plants.is_empty() and live_grove.plants.size() >= 4 and olives and live_grove.verts.size() < plain_grove.verts.size(),
+		"сады: в оливковой роще растут живые оливы (%d)" % live_grove.plants.size())
+
+
+## Гора с террасами: почва только на выбранных ярусах, горы в низине.
+func _test_hill_options() -> void:
+	var TerraceGen = load("res://sim/terrace_gen.gd")
+	var w: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(w, 5)
+	for x in 90:
+		w.levels[86 * 90 + x] = 0
+		w.place_road(Vector2i(x, 86))
+	w.entry = Vector2i(0, 86)
+	w.exit_point = Vector2i(89, 86)
+	var result: Dictionary = TerraceGen.build(w, {"soil": 0.5, "seed": 5, "soil_tiers": [3]})
+	var on_tier := 0
+	var elsewhere := 0
+	for i in w.terrain.size():
+		if w.terrain[i] == Terrain.FERTILE:
+			if w.levels[i] == 3:
+				on_tier += 1
+			else:
+				elsewhere += 1
+	_check(on_tier > 30 and elsewhere == 0 and result["soil"] == on_tier, "террасы: почву можно оставить только на выбранном ярусе (%d клеток на третьем)" % on_tier)
+	var walls_before := 0
+	for t in w.terrain:
+		if t == Terrain.ROCK:
+			walls_before += 1
+	var before: PackedByteArray = w.terrain.duplicate()
+	_check(TerraceGen.lowland_rocks(w, 5, 0.0) == 0 and w.terrain == before, "горы в низине: при доле 0 гор нет")
+	var added: int = TerraceGen.lowland_rocks(w, 5, 0.12)
+	var near := 0
+	var high := 0
+	var on_road := 0
+	var counted := 0
+	for i in w.terrain.size():
+		if w.terrain[i] != Terrain.ROCK or before[i] == Terrain.ROCK:
+			continue
+		counted += 1
+		var c := Vector2i(i % 90, i / 90)
+		if w.levels[i] != 0:
+			high += 1
+		if w.has_road(c):
+			on_road += 1
+		for dy in range(-TerraceGen.LOWLAND_GAP + 1, TerraceGen.LOWLAND_GAP):
+			for dx in range(-TerraceGen.LOWLAND_GAP + 1, TerraceGen.LOWLAND_GAP):
+				var n := c + Vector2i(dx, dy)
+				if absi(dx) + absi(dy) < TerraceGen.LOWLAND_GAP and w.in_bounds(n) and (w.level_at(n) > 0 or w.has_road(n)):
+					near += 1
+	_check(added > 40 and counted == added, "горы в низине: гряды встают на свободной низине (%d клеток)" % added)
+	_check(high == 0 and on_road == 0 and near == 0, "горы в низине: не на холме, не на дороге и не ближе %d клеток к ним" % TerraceGen.LOWLAND_GAP)
+	var twin: RefCounted = MapEdit.blank(90, "t")
+	TerraceGen.hill(twin, 5)
+	for x in 90:
+		twin.levels[86 * 90 + x] = 0
+		twin.place_road(Vector2i(x, 86))
+	twin.entry = Vector2i(0, 86)
+	twin.exit_point = Vector2i(89, 86)
+	TerraceGen.build(twin, {"soil": 0.5, "seed": 5, "soil_tiers": [3]})
+	TerraceGen.lowland_rocks(twin, 5, 0.12)
+	_check(twin.terrain == w.terrain, "горы в низине: одно зерно — те же горы")
+	# Пробная карта «Террасы» собрана так, как решил руководитель: зелень только на
+	# третьем ярусе, в низине — песок и горы.
+	var map: RefCounted = MapFile.load_map("res://missions/terrasy")
+	var green_tier := 0
+	var green_other := 0
+	var low_rock := 0
+	for i in map.terrain.size():
+		if map.terrain[i] == Terrain.FERTILE:
+			if map.levels[i] == 3:
+				green_tier += 1
+			else:
+				green_other += 1
+		elif map.terrain[i] == Terrain.ROCK and map.levels[i] == 0:
+			var c := Vector2i(i % map.width, i / map.width)
+			var by_hill := false
+			for side: Vector2i in TerraceGen.SIDES:
+				if map.in_bounds(c + side) and map.level_at(c + side) > 0:
+					by_hill = true
+			if not by_hill:
+				low_rock += 1
+	_check(green_tier > 100 and green_other == 0, "карта «Террасы»: плодородная земля только на третьем ярусе (%d клеток), остальное — песок" % green_tier)
+	_check(low_rock > 100 and TerraceGen.report(map)["cut"] <= 3 and TerraceGen.report(map)["summit_steps"] > 0, "карта «Террасы»: в низине стоят горы (%d клеток), вершина доступна" % low_rock)

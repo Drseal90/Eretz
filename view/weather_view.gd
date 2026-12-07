@@ -32,6 +32,9 @@ var force := ""
 var _t := 0.0
 var _rain := 0.0
 var _dust := 0.0
+var air: RefCounted
+## В объёмном виде родники, желоба, сток и блики рисует сама вода (view/water3d.gd).
+var solid_water := false
 var _wind := 0.3
 ## Куда дует ветер по экрану: дождь несёт с запада (слева), шарав — с востока.
 var _wind_dir := 1.0
@@ -113,9 +116,12 @@ func _process(delta: float) -> void:
 	var quick := 1.0 if force != "" and _t < 0.5 else clampf(delta * 0.5, 0.0, 1.0)
 	_rain = lerpf(_rain, rain_target(), quick)
 	_dust = lerpf(_dust, dust_target(), quick)
-	var calm := 0.05 if force == "calm" else 0.2
-	_wind = clampf(calm + 0.45 * _noise(_t * 0.05, 7) + _rain * 0.35 + _dust * 0.5, 0.0, 1.0)
-	_wind_dir = lerpf(_wind_dir, -1.0 if _dust > 0.2 else 1.0, clampf(delta * 0.4, 0.0, 1.0))
+	if air != null:
+		air.step(delta, _rain, _dust, force == "calm", force != "" and _t < 0.5)
+		_wind = air.power
+		var mid := Vector2(world.width, world.height) * 0.5
+		var on_screen: Vector2 = relief.project(mid + air.dir(), relief.height_at(mid)) - relief.project(mid, relief.height_at(mid))
+		_wind_dir = clampf(on_screen.x / maxf(on_screen.length(), 0.001) * 1.6, -1.0, 1.0)
 	if _rain > 0.85 and _flash <= 0.0 and randf() < delta * 0.25:
 		_flash = 1.0
 	_flash = maxf(0.0, _flash - delta * 4.0)
@@ -238,7 +244,7 @@ func _draw_cloud_shadows(view: Rect2) -> void:
 ## канал от родника, родник, паводок в сухом русле.
 func _draw_water(near: Rect2) -> void:
 	for p: Vector2 in _springs:
-		if not near.has_point(p):
+		if solid_water or not near.has_point(p):
 			continue
 		for k in 3:
 			var phase := fposmod(_t * 0.5 + k / 3.0, 1.0)
@@ -260,7 +266,7 @@ func _draw_water(near: Rect2) -> void:
 	for ch: Dictionary in _channels:
 		var from: Vector2 = ch["from"]
 		var to: Vector2 = ch["to"]
-		if not near.has_point(from) and not near.has_point(to):
+		if solid_water or (not near.has_point(from) and not near.has_point(to)):
 			continue
 		draw_line(from, to, Color(0.42, 0.38, 0.32, 0.85), 4.0)
 		draw_line(from, to, Color(0.74, 0.69, 0.58, 0.9), 2.0)
@@ -271,7 +277,7 @@ func _draw_water(near: Rect2) -> void:
 				draw_line(from.lerp(to, phase), from.lerp(to, minf(1.0, phase + 0.07)), Color(WATER_COLOR.r, WATER_COLOR.g, WATER_COLOR.b, 0.95), 1.8)
 	for s: Dictionary in _stores:
 		var mid: Vector2 = s["mid"]
-		if not near.has_point(mid):
+		if solid_water or not near.has_point(mid):
 			continue
 		# Сток: в дождь вода бежит с клеток водосбора к устью хранилища.
 		if _rain > 0.08:

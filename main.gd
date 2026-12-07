@@ -14,6 +14,7 @@ const OverlayView = preload("res://view/overlay_view.gd")
 const WeatherView = preload("res://view/weather_view.gd")
 const Land3D = preload("res://view/land3d.gd")
 const Orbit = preload("res://view/orbit.gd")
+const Wind = preload("res://view/wind.gd")
 const Hud = preload("res://ui/hud.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
@@ -51,6 +52,7 @@ var cursor: Node2D
 var camera: Camera2D
 var hud: CanvasLayer
 var world3d: Node3D
+var wind := Wind.new()
 var _mode3d := false
 var _orbiting := false
 var _orbit_moved := 0.0
@@ -80,6 +82,7 @@ func _ready() -> void:
 	add_child(weather)
 	weather.relief = map_view.relief
 	weather.map_view = map_view
+	weather.air = wind
 	cursor = CursorView.new()
 	cursor.relief = map_view.relief
 	add_child(cursor)
@@ -89,6 +92,8 @@ func _ready() -> void:
 	world3d.relief = map_view.relief
 	world3d.map_view = map_view
 	world3d.walkers = walkers
+	world3d.wind = wind
+	world3d.weather = weather
 	world3d.visible = false
 	add_child(world3d)
 	hud = Hud.new()
@@ -284,6 +289,7 @@ func _set_3d(on: bool) -> void:
 	camera.enabled = not on
 	overlay.queue_redraw()
 	weather._mark_dirty()
+	weather.solid_water = on
 
 
 func _move_camera(offset: Vector2) -> void:
@@ -736,6 +742,7 @@ func _map_check_text() -> String:
 
 func _run_debug_args() -> void:
 	var shot := ""
+	var wait := 0.0
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--demo":
 			_build_demo()
@@ -792,6 +799,16 @@ func _run_debug_args() -> void:
 		elif arg.begins_with("--weather="):
 			# Погода для снимка: rain, storm, dust, calm
 			weather.force = arg.trim_prefix("--weather=")
+		elif arg.begins_with("--flora="):
+			# --flora=<species>: every plant is this species
+			Land3D.Flora.only = arg.trim_prefix("--flora=")
+			world.changed.emit()
+		elif arg.begins_with("--wind="):
+			# --wind=<deg>[,<percent>]
+			var parts := arg.trim_prefix("--wind=").split(",")
+			wind.fixed_angle = deg_to_rad(float(parts[0]))
+			if parts.size() > 1:
+				wind.fixed_power = float(parts[1]) / 100.0
 		elif arg == "--editor":
 			_on_action("editor")
 		elif arg == "--map-check":
@@ -825,11 +842,15 @@ func _run_debug_args() -> void:
 			_turn_map(int(arg.trim_prefix("--turn=")))
 		elif arg.begins_with("--zoom="):
 			_zoom(float(arg.trim_prefix("--zoom=")) / camera.zoom.x)
+		elif arg.begins_with("--wait="):
+			wait = float(arg.trim_prefix("--wait="))
 		elif arg.begins_with("--shot="):
 			shot = arg.trim_prefix("--shot=")
 	if shot != "":
 		for i in 12:
 			await get_tree().process_frame
+		if wait > 0.0:
+			await get_tree().create_timer(wait).timeout
 		get_viewport().get_texture().get_image().save_png(shot)
 		get_tree().quit()
 

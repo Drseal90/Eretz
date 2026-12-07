@@ -18,6 +18,7 @@ extends RefCounted
 ##    Считается, сколько на каждом ярусе мест под такую цистерну и под колодец.
 
 const Terrain = preload("res://sim/terrain.gd")
+const RockGen = preload("res://sim/rock_gen.gd")
 const Balance = preload("res://data/balance.gd")
 
 ## Проезд в стене — не реже, чем через столько клеток вдоль стены.
@@ -28,6 +29,8 @@ const GAP_WIDE := 2
 const MIN_TREAD := 6
 ## Ширина полосы почвы за стеной, клеток.
 const SOIL_WIDE := 2
+## Горы в низине не подходят к подножию холма и к дорогам ближе стольких клеток.
+const LOWLAND_GAP := 4
 ## Сторона поля, под которое считаются места.
 const FIELD := 3
 const SIDES := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
@@ -36,7 +39,8 @@ const AROUND := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0
 
 ## Строит террасы на карте. Настройки: from_level — с какого уровня уступы обносятся
 ## стеной (по умолчанию 0 — все), soil — доля внешнего края площадок с почвой (0…1),
-## gap_every — шаг проездов, seed — зерно для пятен почвы.
+## gap_every — шаг проездов, seed — зерно для пятен почвы, soil_tiers — на каких
+## ярусах (уровнях) лежит почва (пустой список — на всех).
 ## Возвращает отчёт (см. report).
 static func build(world: RefCounted, options: Dictionary = {}) -> Dictionary:
 	var w: int = world.width
@@ -63,7 +67,7 @@ static func build(world: RefCounted, options: Dictionary = {}) -> Dictionary:
 			walls += 1
 	_fill_scraps(world)
 	gaps += _connect(world, wall)
-	var soil := _spread_soil(world, float(options.get("soil", 0.5)), int(options.get("seed", 1)))
+	var soil := _spread_soil(world, float(options.get("soil", 0.5)), int(options.get("seed", 1)), options.get("soil_tiers", []))
 	var result := report(world)
 	result["walls"] = walls
 	result["gaps"] = gaps
@@ -266,7 +270,7 @@ static func _connect(world: RefCounted, wall: PackedByteArray) -> int:
 
 ## Почва за стеной: равнина на площадке не дальше SOIL_WIDE клеток от верха стены,
 ## которая эту площадку держит, становится плодородной. share — какая доля края.
-static func _spread_soil(world: RefCounted, share: float, seed_value: int) -> int:
+static func _spread_soil(world: RefCounted, share: float, seed_value: int, tiers: Array = []) -> int:
 	if share <= 0.0:
 		return 0
 	var w: int = world.width
@@ -278,6 +282,8 @@ static func _spread_soil(world: RefCounted, share: float, seed_value: int) -> in
 	for i in world.terrain.size():
 		var c := Vector2i(i % w, i / w)
 		if world.terrain[i] != Terrain.PLAIN or not _free(world, c):
+			continue
+		if not tiers.is_empty() and not tiers.has(float(world.levels[i])) and not tiers.has(int(world.levels[i])):
 			continue
 		if spots.get_noise_2d(c.x, c.y) * 0.5 + 0.5 > share:
 			continue
@@ -434,3 +440,60 @@ static func road_to_summit(world: RefCounted, from: Vector2i) -> int:
 				at = n.y * w + n.x
 				break
 	return length
+
+
+## Горы в низине вокруг холма: камнем становится доля share свободной низины — там,
+## где «горнее» всего по программе гор (sim/rock_gen.gd). Горы не подходят к подножию
+## холма ближе LOWLAND_GAP клеток, не встают на дороги и не оставляют внутри себя
+## котловин, куда не дойти. Возвращает число клеток.
+static func lowland_rocks(world: RefCounted, seed_value: int, share: float) -> int:
+	var w: int = world.width
+	var h: int = world.height
+	# Расстояние до холма и до дороги — волной от них.
+	var far := PackedInt32Array()
+	far.resize(w * h)
+	far.fill(-1)
+	var queue := PackedInt32Array()
+	for i in w * h:
+		var c := Vector2i(i % w, i / w)
+		if world.levels[i] > 0 or world.terrain[i] != Terrain.PLAIN or not _free(world, c):
+			far[i] = 0
+			queue.append(i)
+	var at := 0
+	while at < queue.size():
+		var i := queue[at]
+		at += 1
+		var c := Vector2i(i % w, i / w)
+		for side: Vector2i in SIDES:
+			var n := c + side
+			if world.in_bounds(n) and far[n.y * w + n.x] < 0:
+				far[n.y * w + n.x] = far[i] + 1
+				queue.append(n.y * w + n.x)
+	var field := RockGen.mountain_field(w, h, seed_value + 77)
+	var open := []
+	for i in w * h:
+		if far[i] >= LOWLAND_GAP:
+			open.append(field[i])
+	if open.is_empty() or share <= 0.0:
+		return 0
+	open.sort()
+	var level: float = open[clampi(int(open.size() * (1.0 - share)), 0, open.size() - 1)]
+	var rock := PackedByteArray()
+	rock.resize(w * h)
+	for i in w * h:
+		rock[i] = 1 if far[i] >= LOWLAND_GAP and field[i] >= level else 0
+	RockGen._drop_specks(rock, w, h)
+	var count := 0
+	for i in w * h:
+		if rock[i] == 1 and far[i] > 0:
+			world.terrain[i] = Terrain.ROCK
+			count += 1
+	# Котловины внутри гор, куда от входа не дойти, тоже становятся камнем.
+	var steps := walk(world, start_cell(world))
+	if steps.has(0):
+		for i in w * h:
+			if far[i] > 0 and steps[i] < 0 and world.terrain[i] == Terrain.PLAIN:
+				world.terrain[i] = Terrain.ROCK
+				count += 1
+	world.changed.emit()
+	return count
