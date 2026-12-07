@@ -92,6 +92,9 @@ const OBJECT_VARIANTS := 4
 ## относительно дуба.
 const TREE_KINDS := {"oak": 1.0, "pine": 0.8, "cypress": 0.45, "terebinth": 0.9}
 ## Картинки построек, снятые с моделей Blender (tools/blender): имя файла — вид постройки.
+## Украшения равнины, если их картинки есть (промпты — design/PROMPTS.md): пучки
+## сухой травы, полевые цветы; кипарис встаёт рядом с одиночной маслиной.
+const DECOR_FILES := ["tuft", "flowers"]
 const ART_BUILDINGS := "res://assets/buildings/"
 ## Одна текстура земли ложится на квадрат TEX_CELLS×TEX_CELLS клеток.
 const TEX_CELLS := 8.0
@@ -248,6 +251,13 @@ func _ready() -> void:
 			_objects[kind] = list
 		if not _objects[kind].is_empty():
 			_trees.append(kind)
+	for file in DECOR_FILES:
+		var list := []
+		for i in 8:
+			var tex := _load_art("%s%s_%d.png" % [ART_OBJECTS, file, i])
+			if tex != null:
+				list.append(tex)
+		_objects[file] = list
 	for type in Balance.BUILDINGS:
 		var tex := _load_art(ART_BUILDINGS + type + ".png")
 		if tex != null:
@@ -861,6 +871,12 @@ func _draw_cell_things(c: Vector2i) -> void:
 			_draw_forest(c, center, seed_value)
 		Terrain.PLAIN:
 			# Одиночная дикая маслина — украшение пустой равнины (строить не мешает).
+			if _tuft(c.x, c.y) > 0.15 and (seed_value >> 3) % 100 < 40:
+				_draw_object("tuft", seed_value >> 6, center + Vector2((seed_value >> 10) % 21 - 10, (seed_value >> 15) % 9 - 4), 24.0 + (seed_value >> 18) % 9, 0.85)
+			if (seed_value >> 9) % 1000 < 45:
+				_draw_object("flowers", seed_value >> 2, center + Vector2((seed_value >> 14) % 25 - 12, (seed_value >> 19) % 9 - 4), 18.0 + (seed_value >> 22) % 7, 0.85)
+			if seed_value % 1000 >= LONE_OLIVES and seed_value % 1000 < LONE_OLIVES + 9 and _objects.has("cypress"):
+				_draw_object("cypress", seed_value >> 4, center + Vector2((seed_value >> 8) % 13 - 6, 4), 26.0 + (seed_value >> 12) % 8, 0.94)
 			if seed_value % 1000 < LONE_OLIVES:
 				var v := 0.84 + ((seed_value >> 20) % 15) / 100.0
 				_draw_object("olive", seed_value >> 4, center + Vector2((seed_value >> 8) % 13 - 6, 4), 44.0 + (seed_value >> 12) % 18, 0.90, Color(v, v, v * 0.92))

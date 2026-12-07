@@ -20,7 +20,7 @@ const CLIFF_SIZE := Vector2i(768, 256)
 ## Лист объектов -> наибольшая сторона готовой картинки в точках.
 const SHEETS := {"oak": 160, "olive": 128, "spring": 128}
 ## Листы, которых может не быть: появятся — будут взяты (породы деревьев для леса).
-const OPTIONAL_SHEETS := {"pine": 160, "cypress": 160, "terebinth": 160}
+const OPTIONAL_SHEETS := {"pine": 160, "cypress": 160, "terebinth": 160, "flowers": 64, "tuft": 64}
 const BLEND_MARGIN := 0.18
 const GAP := 12
 

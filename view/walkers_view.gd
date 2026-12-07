@@ -154,7 +154,9 @@ func _draw() -> void:
 		var p: Vector2 = a.lerp(b, walker["at"] - k)
 		if walker["kind"] == CARRIER and _carrier_art != null:
 			# Картинка водоноса: кадр по направлению шага, лёгкое покачивание на ходу.
-			var column: int = CARRIER_COLUMN.get(path[k + 1] - path[k], 0)
+			# Направление шага — как его видит зритель при нынешнем повороте карты.
+			var seen: Vector2 = relief.spin_dir(Vector2(path[k + 1] - path[k]))
+			var column: int = CARRIER_COLUMN.get(Vector2i(roundi(seen.x), roundi(seen.y)), 0)
 			var side := 44.0 if walker["donkey"] else 34.0
 			var bob := absf(sin(walker["at"] * PI * 2.0)) * 1.2
 			draw_texture_rect_region(_carrier_art, Rect2(p.x - side * 0.5, p.y - side * 0.92 - bob, side, side), Rect2(column * CARRIER_FRAME, (1 if walker["donkey"] else 0) * CARRIER_FRAME, CARRIER_FRAME, CARRIER_FRAME))

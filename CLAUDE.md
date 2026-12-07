@@ -12,11 +12,34 @@
 - Снимок экрана работающей игры: `Godot_Console.exe --path . -- --demo --shot=<файл.png>`
   (ещё есть `--town` — готовый пробный город, `--layer=<water|bread|services|troubles>`,
   `--grid`, `--zoom=`, `--save`, `--load`, `--paint-test`, `--months=<N>`, `--weather=<rain|storm|dust|calm>` — погода для снимка,
+  `--map=<имя>` — карта из `missions/<имя>`, `--cam=<x,y>`, `--no-hud`,
+  `--turn=<1|2|3>` — повернуть карту на четверти оборота (ставить до `--cam`),
+  `--3d` — объёмная карта, к ней `--yaw=<градусы>`, `--tilt=<градусы>`, `--dist=<клеток>`,
   `--climate=<hills|shephelah|negev|aravah>` — включить
   движок воды `sim/water.gd`).
 - Числа баланса — только в `data/balance.gd`; месячный расчёт — в `sim/month.gd`.
 - Руководитель проекта — не программист: объяснять простыми словами, свои
   предложения помечать как предложения.
+- Оформление игры — по макету экрана руководителя: `design/maket_ekrana.jpg`, разбор
+  на части и порядок работ — `design/MAKET.md`, промпты для картинок — `design/PROMPTS.md`.
+- Карта: высоты для картинки считает `view/relief.gd` (правила знают только уровни
+  0–4). Камень на ровном месте — гора, на склоне холма — подпорная стена террасы.
+  Перевод клетки в точку экрана — только через `relief.project/ground/center/pick`
+  (они учитывают поворот карты `relief.turn`), не через `Iso` напрямую.
+- Карта миссии собирается командой
+  `Godot_Console.exe --headless --path . --script res://tools/draw_to_map.gd -- --mission=<имя>`
+  по настройкам `missions/<имя>/source/draw.json` (`two_grounds`, `green_zones`,
+  `no_water`, `terraces`, `climate`, `model`).
+- Объёмная карта (клавиша F6, пробный вид): `view/land3d.gd` — земля, деревья,
+  постройки; `view/orbit.gd` — камера (плавный поворот, наклон, приближение, указатель);
+  `view/build3d.gd` — постройки из простых тел. Высоты те же — из `view/relief.gd`.
+  Людей, погоды и слоёв в объёмном виде пока нет.
+- Горы: где камень — `sim/rock_gen.gd` (карту с горами делает
+  `Godot_Console.exe --headless --path . --script res://tools/make_rocks.gd -- --mission=<имя>`),
+  форму горы (осыпь, пласты, гребни, промоины) — `rock_rise` в `view/relief.gd`.
+- Оформление панелей (цвета, рамки, шрифт) — только в `ui/style.gd`.
+- Картинки местности: исходники в `assets/source/`, готовит их `tools/prepare_art.gd`
+  (лист объектов — несколько предметов в ряд на прозрачном фоне), затем `--import`.
 - Картинки воды: исходники в `assets/source/water/` (все 59 от руководителя — в
   `assets/from_chatgpt/water/`, в git не хранятся); после замены выполнить
   `Godot_Console.exe --headless --path . --script res://tools/prepare_water_art.gd`

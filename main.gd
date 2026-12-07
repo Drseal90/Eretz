@@ -12,6 +12,8 @@ const CursorView = preload("res://view/cursor_view.gd")
 const WalkersView = preload("res://view/walkers_view.gd")
 const OverlayView = preload("res://view/overlay_view.gd")
 const WeatherView = preload("res://view/weather_view.gd")
+const Land3D = preload("res://view/land3d.gd")
+const Orbit = preload("res://view/orbit.gd")
 const Hud = preload("res://ui/hud.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
@@ -34,6 +36,10 @@ const PAN_SPEED := 900.0
 const ZOOM_MIN := 0.15
 const ZOOM_MAX := 2.5
 const ZOOM_STEP := 1.15
+const TURN_SPEED := 1.7
+const TIP_SPEED := 0.8
+const ORBIT_PER_PIXEL := 0.006
+const CLICK_SLACK := 5.0
 
 var world: RefCounted
 var clock := Clock.new()
@@ -44,6 +50,10 @@ var map_view: Node2D
 var cursor: Node2D
 var camera: Camera2D
 var hud: CanvasLayer
+var world3d: Node3D
+var _mode3d := false
+var _orbiting := false
+var _orbit_moved := 0.0
 
 var _tool := ""
 var _painting := false
@@ -74,6 +84,11 @@ func _ready() -> void:
 	add_child(cursor)
 	camera = Camera2D.new()
 	add_child(camera)
+	world3d = Land3D.new()
+	world3d.relief = map_view.relief
+	world3d.map_view = map_view
+	world3d.visible = false
+	add_child(world3d)
 	hud = Hud.new()
 	add_child(hud)
 	hud.tool_selected.connect(_on_tool_selected)
@@ -103,6 +118,8 @@ func _use_world(w: RefCounted) -> void:
 	var mid := Vector2i(world.width / 2, world.height / 2)
 	map_view.relief.update(world)
 	camera.position = map_view.relief.center(mid)
+	world3d.set_world(world)
+	world3d.focus(mid, true)
 	_hover = Iso.NO_CELL
 	if _editor:
 		hud.set_editor(true, world.map_name, world.climate)
@@ -126,10 +143,27 @@ func _process(delta: float) -> void:
 		move.y -= 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		move.y += 1
-	if move != Vector2.ZERO and not hud.is_typing():
+	if _mode3d and not hud.is_typing():
+		var orbit: RefCounted = world3d.orbit
+		if move != Vector2.ZERO:
+			move = move.normalized() * orbit.goal_dist * 0.75 * delta
+			orbit.pan(move.x, -move.y)
+		if Input.is_key_pressed(KEY_Q):
+			orbit.turn(-TURN_SPEED * delta)
+		if Input.is_key_pressed(KEY_E):
+			orbit.turn(TURN_SPEED * delta)
+		if Input.is_key_pressed(KEY_R):
+			orbit.tip(TIP_SPEED * delta)
+		if Input.is_key_pressed(KEY_F):
+			orbit.tip(-TIP_SPEED * delta)
+	elif move != Vector2.ZERO and not hud.is_typing():
 		_move_camera(move.normalized() * PAN_SPEED * delta / camera.zoom.x)
 
-	var cell: Vector2i = map_view.relief.pick(world, get_canvas_transform().affine_inverse() * _mouse)
+	var cell: Vector2i
+	if _mode3d:
+		cell = world3d.pick(_mouse)
+	else:
+		cell = map_view.relief.pick(world, get_canvas_transform().affine_inverse() * _mouse)
 	if cell != _hover:
 		_hover = cell
 		if _painting:
@@ -152,14 +186,28 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _painting:
 					_apply_tool(_hover, true)
 			MOUSE_BUTTON_RIGHT:
-				if event.pressed:
-					hud.select_tool("")
+				if not _mode3d:
+					if event.pressed:
+						hud.select_tool("")
+				elif event.pressed:
+					_orbiting = true
+					_orbit_moved = 0.0
+				else:
+					_orbiting = false
+					if _orbit_moved < CLICK_SLACK:
+						hud.select_tool("")
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
 				_zoom(ZOOM_STEP)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				_zoom(1.0 / ZOOM_STEP)
+	elif event is InputEventMouseMotion and _orbiting and _mode3d:
+		_orbit_moved += event.relative.length()
+		world3d.orbit.turn(event.relative.x * ORBIT_PER_PIXEL)
+		world3d.orbit.tip(event.relative.y * ORBIT_PER_PIXEL)
+	elif event is InputEventMouseMotion and _panning and _mode3d:
+		world3d.orbit.drag(event.relative, get_viewport().get_visible_rect().size.y)
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -177,8 +225,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_F5: _on_action("save")
 			KEY_F9: _on_action("load")
 			KEY_G: _on_action("grid")
-			KEY_Q: _turn_map(-1)
-			KEY_E: _turn_map(1)
+			KEY_Q:
+				if not _mode3d:
+					_turn_map(-1)
+			KEY_E:
+				if not _mode3d:
+					_turn_map(1)
+			KEY_F6: _on_action("view3d")
+			KEY_HOME:
+				if _mode3d:
+					world3d.orbit.home()
 
 
 ## Поворачивает карту на четверть оборота (step: 1 — по часовой, -1 — против).
@@ -194,6 +250,26 @@ func _turn_map(step: int) -> void:
 	cursor.queue_redraw()
 
 
+## Включает объёмную карту (плавный поворот, наклон, приближение) или возвращает
+## плоскую. Взгляд остаётся на том же месте карты.
+func _set_3d(on: bool) -> void:
+	if on == _mode3d:
+		return
+	var relief: RefCounted = map_view.relief
+	relief.update(world)
+	if on:
+		var seen: Vector2i = relief.pick(world, camera.position)
+		if seen != Iso.NO_CELL:
+			world3d.focus(seen, true)
+	elif world.in_bounds(world3d.seen_cell()):
+		camera.position = relief.center(world3d.seen_cell())
+	_mode3d = on
+	_orbiting = false
+	world3d.visible = on
+	for node: Node2D in [map_view, overlay, walkers, weather, cursor]:
+		node.visible = not on
+
+
 func _move_camera(offset: Vector2) -> void:
 	var reach := Vector2(world.width + world.height, world.width + world.height) * Vector2(Iso.HALF_W, Iso.HALF_H)
 	var p := camera.position + offset
@@ -201,6 +277,9 @@ func _move_camera(offset: Vector2) -> void:
 
 
 func _zoom(factor: float) -> void:
+	if _mode3d:
+		world3d.orbit.zoom(factor, world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT)
+		return
 	var z := clampf(camera.zoom.x * factor, ZOOM_MIN, ZOOM_MAX)
 	camera.zoom = Vector2(z, z)
 
@@ -210,9 +289,9 @@ func _apply_tool(cell: Vector2i, report: bool) -> void:
 	if _tool.begins_with(EDIT):
 		if cell == Iso.NO_CELL:
 			return
-		refusal = MapEdit.apply(world, _tool.trim_prefix(EDIT), cell, _brush)
+		refusal = MapEdit.apply(world, _tool.trim_prefix(EDIT), _place_cell(cell), _brush)
 	else:
-		refusal = world.buy(_tool, cell)
+		refusal = world.buy(_tool, _place_cell(cell))
 	if refusal != "" and report:
 		hud.show_message(tr(refusal))
 
@@ -220,6 +299,7 @@ func _apply_tool(cell: Vector2i, report: bool) -> void:
 func _check_tool(cell: Vector2i) -> String:
 	if _tool == "":
 		return ""
+	cell = _place_cell(cell)
 	if not _tool.begins_with(EDIT):
 		return world.check_buy(_tool, cell)
 	var tool := _tool.trim_prefix(EDIT)
@@ -230,6 +310,16 @@ func _check_tool(cell: Vector2i) -> String:
 	if tool.begins_with("old_"):
 		return world.check_building(tool.trim_prefix("old_"), cell)
 	return ""
+
+
+## Клетка, от которой ставится постройка под указателем. При любом повороте карты
+## участок растёт от указателя к зрителю, как в обычном виде.
+func _place_cell(cell: Vector2i) -> Vector2i:
+	var size := _tool_size()
+	var building: bool = Balance.BUILDINGS.has(_tool) or _tool.begins_with(EDIT + "old_")
+	if cell == Iso.NO_CELL or size <= 1 or not building:
+		return cell
+	return cell - map_view.relief.far_cell(Vector2i.ZERO, size)
 
 
 ## Сторона квадрата под указателем: постройка, кисть редактора или одна клетка.
@@ -247,9 +337,10 @@ func _tool_size() -> int:
 
 
 func _update_cursor() -> void:
-	overlay.set_preview(_tool, _hover)
+	overlay.set_preview(_tool, _place_cell(_hover))
 	if _hover == Iso.NO_CELL:
 		cursor.show_cell(Iso.NO_CELL, 0, CursorView.NEUTRAL)
+		world3d.show_mark(Land3D.NO_CELL, 0, CursorView.NEUTRAL)
 		hud.set_info("")
 		return
 	var color: Color = CursorView.NEUTRAL
@@ -258,12 +349,14 @@ func _update_cursor() -> void:
 	var size := _tool_size()
 	# Кисть редактора — квадрат вокруг клетки под указателем.
 	var brush_shift := Vector2i(size / 2, size / 2) if _tool.begins_with(EDIT) and not _tool.begins_with(EDIT + "old_") else Vector2i.ZERO
-	var corner := _hover - brush_shift
+	var corner := _place_cell(_hover) - brush_shift
 	map_view.relief.update(world)
 	cursor.show_cell(corner, map_view.relief.height_at(Vector2(corner) + Vector2(size, size) * 0.5), color, size)
+	if _mode3d:
+		world3d.show_mark(corner if hud.visible else Land3D.NO_CELL, size, color)
 	var info := " · ".join(_cell_info(_hover))
 	if World.cost_of(_tool) > 0:
-		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), world.cost_at(_tool, _hover)] + " · " + info
+		info = tr("INFO_COST") % [tr("TOOL_" + _tool.to_upper()), world.cost_at(_tool, _place_cell(_hover))] + " · " + info
 		if _tool == "well" and Water.is_on(world):
 			info += " · " + (tr("INFO_WELL_DEPTH") % [Water.well_depth(world, _hover), world.cost_at(_tool, _hover)] if Water.can_dig_well(world, _hover) else tr("INFO_WELL_NO"))
 	hud.set_info(info)
@@ -518,8 +611,15 @@ func _on_action(action: String) -> void:
 			hud.show_message(tr("MSG_NEW_MAP"))
 		"grid":
 			map_view.show_grid = not map_view.show_grid
+			world3d.show_grid = map_view.show_grid
 		"turn":
-			_turn_map(1)
+			if _mode3d:
+				world3d.orbit.turn(PI * 0.5)
+			else:
+				_turn_map(1)
+		"view3d":
+			_set_3d(not _mode3d)
+			hud.show_message(tr("MSG_VIEW3D_ON") if _mode3d else tr("MSG_VIEW3D_OFF"), 12.0)
 		"trade":
 			hud.toggle_trade()
 		"maps":
@@ -690,6 +790,18 @@ func _run_debug_args() -> void:
 			var cam_cell := Vector2i(int(at[0]), int(at[1]))
 			if world.in_bounds(cam_cell):
 				camera.position = map_view.relief.center(cam_cell)
+				world3d.focus(cam_cell, true)
+		elif arg == "--3d":
+			_set_3d(true)
+		elif arg.begins_with("--yaw="):
+			world3d.orbit.goal_yaw = deg_to_rad(float(arg.trim_prefix("--yaw=")))
+			world3d.orbit.snap()
+		elif arg.begins_with("--tilt="):
+			world3d.orbit.goal_tilt = clampf(deg_to_rad(float(arg.trim_prefix("--tilt="))), Orbit.TILT_MIN, Orbit.TILT_MAX)
+			world3d.orbit.snap()
+		elif arg.begins_with("--dist="):
+			world3d.orbit.goal_dist = clampf(float(arg.trim_prefix("--dist=")), Orbit.DIST_MIN, Orbit.DIST_MAX)
+			world3d.orbit.snap()
 		elif arg.begins_with("--turn="):
 			# Повернуть карту: --turn=<1|2|3> четверти оборота (ставить до --cam)
 			_turn_map(int(arg.trim_prefix("--turn=")))

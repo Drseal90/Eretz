@@ -32,6 +32,14 @@ const ROCK_WALL_RATE := 3.0
 const ROCK_SLOPE := 1.3
 ## Дальше этого числа клеток от края камня гора уже не растёт.
 const ROCK_REACH := 4
+const ROCK_WARP := 0.30
+const ROCK_TALUS := 0.45
+const ROCK_TALUS_RISE := 0.35
+const ROCK_BED := 0.62
+const ROCK_BED_EDGE := 0.22
+const ROCK_BEDS := 0.75
+const ROCK_BED_TILT := 0.03
+const ROCK_GULLY := 0.30
 ## Подножие: контур горы скруглён (без «кирпичиков» по клеткам) и слегка гуляет;
 ## на этой доле клетки гора набирает полную высоту от нуля.
 const FOOT_WIDTH := 0.34
@@ -74,6 +82,7 @@ var _top := 0.0
 var _massif := FastNoiseLite.new()
 var _crags := FastNoiseLite.new()
 var _foot := FastNoiseLite.new()
+var _gully := FastNoiseLite.new()
 
 
 func _init() -> void:
@@ -84,13 +93,17 @@ func _init() -> void:
 	_massif.fractal_type = FastNoiseLite.FRACTAL_NONE
 	_crags.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_crags.seed = 977
-	_crags.frequency = 0.42
+	_crags.frequency = 0.27
 	_crags.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_crags.fractal_octaves = 2
 	_foot.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_foot.seed = 31
 	_foot.frequency = 0.8
 	_foot.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_gully.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_gully.seed = 613
+	_gully.frequency = 0.85
+	_gully.fractal_type = FastNoiseLite.FRACTAL_NONE
 
 
 ## Пересчитывает высоты, если изменились уровни клеток или камень на карте.
@@ -293,10 +306,27 @@ func _mask_at(x: int, y: int) -> float:
 func rock_rise(g: Vector2, d: float) -> float:
 	if d <= 0.0:
 		return 0.0
-	var body := ROCK_WALL * (1.0 - exp(-d * ROCK_WALL_RATE)) + ROCK_SLOPE * minf(d, ROCK_REACH)
+	# Контур горы не повторяет клетки: глубина в камне «гуляет» плавной волной.
+	d *= 1.0 + ROCK_WARP * _massif.get_noise_2d(g.x * 1.7 + 31.0, g.y * 1.7 - 17.0)
+	# Осыпь: пологий откос из щебня у самого подножия.
+	var talus := ROCK_TALUS_RISE * smoothstep(0.0, ROCK_TALUS, d)
+	var inner := maxf(d - ROCK_TALUS * 0.6, 0.0)
+	var body := ROCK_WALL * (1.0 - exp(-inner * ROCK_WALL_RATE)) + ROCK_SLOPE * minf(inner, ROCK_REACH)
 	var massif := 0.50 + 0.66 * (_massif.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
-	var crags := 0.80 + 0.30 * (_crags.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
-	return body * massif * crags
+	# Гребни: острые хребты и седловины между ними.
+	var crags := 0.74 + 0.40 * (_crags.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
+	var h := body * massif * crags
+	# Промоины: узкие борозды, которые вода прорезала в склоне.
+	var cut := 1.0 - absf(_gully.get_noise_2d(g.x, g.y))
+	h -= ROCK_GULLY * cut * cut * cut * cut * smoothstep(0.2, 1.4, inner) * minf(h, 1.0)
+	# Пласты породы: склон идёт уступами — отвесная стенка пласта и полка над ней.
+	# Границы пластов волнистые и чуть наклонены, местами слоистость стёрта.
+	var k := h / ROCK_BED + 0.35 * _massif.get_noise_2d(g.x * 0.6 - 50.0, g.y * 0.6 + 80.0) + g.x * ROCK_BED_TILT
+	var part := k - floorf(k)
+	var stepped := floorf(k) + smoothstep(0.5 - ROCK_BED_EDGE * 0.5, 0.5 + ROCK_BED_EDGE * 0.5, part)
+	var worn := 0.55 + 0.45 * (_foot.get_noise_2d(g.x * 0.25 + 9.0, g.y * 0.25 - 4.0) * 0.5 + 0.5)
+	h += (stepped - k) * ROCK_BED * ROCK_BEDS * worn * smoothstep(0.0, 0.6, h)
+	return maxf(talus + h, 0.0)
 
 
 ## Каменная ли клетка (гора): у неё своя мелкая сетка высот.
@@ -368,6 +398,11 @@ func height_at(g: Vector2) -> float:
 	var a: float = lerp(vals[at], vals[at + 1], fx - i)
 	var b: float = lerp(vals[at + n], vals[at + n + 1], fx - i)
 	return low + lerp(a, b, fy - j)
+
+
+## Самая высокая точка карты (вместе с горами).
+func top_height() -> float:
+	return _top
 
 
 ## Высота середины клетки.
@@ -462,6 +497,16 @@ func near_cell(origin: Vector2i, size: int) -> Vector2i:
 		2: return origin
 		3: return origin + Vector2i(0, size - 1)
 	return origin + Vector2i(size - 1, size - 1)
+
+
+## Дальняя от зрителя клетка квадрата size×size с углом origin: от неё постройка
+## «растёт» к зрителю.
+func far_cell(origin: Vector2i, size: int) -> Vector2i:
+	match turn:
+		1: return origin + Vector2i(0, size - 1)
+		2: return origin + Vector2i(size - 1, size - 1)
+		3: return origin + Vector2i(size - 1, 0)
+	return origin
 
 
 ## Точка экрана для точки карты g (в клетках) на высоте lv.

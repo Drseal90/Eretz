@@ -18,11 +18,14 @@ const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 ## Вода (ТЗ C5): хранилища, источник для водоносов, печь извести, обмазка и чистка.
 const TOOLS_5 := ["cistern", "source", "flood_store", "lime_kiln", "plaster", "clean"]
 const LAYERS := ["water", "bread", "services", "troubles"]
-const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["grid", "BTN_GRID"], ["turn", "BTN_TURN"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
+## Кнопки вида карты — в строке материалов, справа.
+const VIEW_ACTIONS := [["grid", "BTN_GRID"], ["turn", "BTN_TURN"], ["view3d", "BTN_VIEW3D"]]
+const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
 const Balance = preload("res://data/balance.gd")
 const Terrain = preload("res://sim/terrain.gd")
+const Style = preload("res://ui/style.gd")
 ## Размеры кисти редактора и число уровней высоты — как в sim/map_edit.gd и sim/world.gd.
 const BRUSHES := [1, 3, 5, 9]
 const MAX_LEVEL := 4
@@ -51,6 +54,10 @@ var _brush_buttons := {}
 
 
 func _ready() -> void:
+	var look := Style.theme()
+	child_entered_tree.connect(func(node: Node) -> void:
+		if node is Control:
+			node.theme = look)
 	# Верхняя плашка: календарь, население, запасы, беды, сообщения.
 	var top := PanelContainer.new()
 	add_child(top)
@@ -150,6 +157,11 @@ func _ready() -> void:
 		var button := _button(entry[1])
 		button.pressed.connect(action_requested.emit.bind(entry[0]))
 		action_row.add_child(button)
+	tool_row_4.add_child(VSeparator.new())
+	for entry in VIEW_ACTIONS:
+		var button := _button(entry[1])
+		button.pressed.connect(action_requested.emit.bind(entry[0]))
+		tool_row_4.add_child(button)
 
 
 

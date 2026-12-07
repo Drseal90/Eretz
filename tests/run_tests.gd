@@ -87,6 +87,10 @@ func _init() -> void:
 	_test_giva_relief()
 	_test_terrace_walls()
 	_test_map_turn()
+	_test_orbit()
+	_test_build3d()
+	_test_rock_gen()
+	_test_turn_build()
 	_test_water_engine()
 	_test_water_rules()
 	_test_water_carriers()
@@ -3973,3 +3977,242 @@ func _test_map_turn() -> void:
 	view._sync_ground()
 	_check(view.rebuilt_rows == 0, "поворот: без нового поворота земля заново не собирается")
 	view.free()
+
+
+## Объёмная карта: камера с плавным поворотом, наклоном и приближением (view/orbit.gd).
+func _test_orbit() -> void:
+	var Orbit = load("res://view/orbit.gd")
+	var Relief = load("res://view/relief.gd")
+	var o = Orbit.new()
+	var view := Vector2(1600, 900)
+	o.goal_target = Vector3(20, 0, 20)
+	o.snap()
+	var mid: Vector2 = o.screen_of(Vector3(20, 0, 20), view)
+	var by_x: Vector2 = o.screen_of(Vector3(21, 0, 20), view)
+	var by_y: Vector2 = o.screen_of(Vector3(20, 0, 21), view)
+	_check(mid.distance_to(view * 0.5) < 0.5, "объём: точка, на которую смотрит камера, — в середине экрана")
+	_check(by_x.x > mid.x and by_x.y > mid.y and by_y.x < mid.x and by_y.y > mid.y, "объём: исходный вид — как у плоской карты (x клетки уходит вправо-вниз, y — влево-вниз)")
+	var p := Vector3(23.4, 0.0, 17.2)
+	var r: Array = o.ray(o.screen_of(p, view), view)
+	var t: float = -r[0].y / r[1].y
+	_check((r[0] + r[1] * t).distance_to(p) < 0.01, "объём: луч от камеры через точку экрана попадает в ту же точку земли")
+	# Плавность: за один кадр вид проходит часть пути, за две секунды — весь.
+	o.turn(PI)
+	o.zoom(2.0)
+	o.step(1.0 / 60.0)
+	_check(o.yaw > 0.0 and o.yaw < PI * 0.5 and o.dist < Orbit.DIST_HOME and o.dist > Orbit.DIST_HOME * 0.5, "объём: поворот и приближение идут плавно, а не рывком")
+	for i in 120:
+		o.step(1.0 / 60.0)
+	_check(absf(o.yaw - PI) < 0.01 and absf(o.dist - Orbit.DIST_HOME * 0.5) < 0.05, "объём: вид доходит до цели")
+	var half: Vector2 = o.screen_of(Vector3(21, 0, 20), view)
+	_check(half.x < view.x * 0.5 and half.y < view.y * 0.5, "объём: после пол-оборота карта видна с другой стороны")
+	o.turn(PI)
+	o.goal_dist = Orbit.DIST_HOME
+	o.snap()
+	_check(o.screen_of(Vector3(21, 0, 20), view).distance_to(by_x) < 0.01, "объём: полный оборот возвращает прежний вид")
+	o.turn(1.0)
+	o.tip(0.3)
+	o.home()
+	o.snap()
+	_check(o.screen_of(Vector3(21, 0, 20), view).distance_to(by_x) < 0.01, "объём: клавиша «исходный вид» возвращает вид с юго-востока")
+	# Пределы приближения, наклона и края карты.
+	for i in 100:
+		o.zoom(2.0)
+		o.tip(-1.0)
+	_check(o.goal_dist == Orbit.DIST_MIN and o.goal_tilt == Orbit.TILT_MIN, "объём: есть предел приближения и самого пологого взгляда")
+	for i in 100:
+		o.zoom(0.5)
+		o.tip(1.0)
+	_check(o.goal_dist == Orbit.DIST_MAX and o.goal_tilt == Orbit.TILT_MAX, "объём: есть предел отдаления и самого крутого взгляда")
+	o.goal_target = Vector3(-50, 0, 900)
+	o.keep_inside(24, 30)
+	_check(o.goal_target.x == 0.0 and o.goal_target.z == 30.0, "объём: взгляд не уходит за край карты")
+	o.home()
+	o.goal_target = Vector3(10, 0, 10)
+	o.snap()
+	o.zoom(2.0, Vector3(20, 0, 10))
+	_check(o.goal_target.is_equal_approx(Vector3(15, 0, 10)), "объём: приближение идёт к точке под указателем")
+	o.goal_target = Vector3(10, 0, 10)
+	o.pan(1.0, 0.0)
+	var moved: Vector2 = o.screen_of(o.goal_target, view)
+	_check(moved.x > view.x * 0.5 and absf(moved.y - view.y * 0.5) < 1.0, "объём: сдвиг вправо ведёт взгляд вправо по экрану")
+	# Указатель на карте с холмами и горами: с любой стороны и под любым наклоном.
+	var w := World.new()
+	MapGen.generate(w, 24, 30, 4321)
+	var relief = Relief.new()
+	relief.update(w)
+	var rise := 0.41
+	var pick_ok := true
+	for k in 8:
+		o.goal_yaw = k * PI / 4.0 + 0.1
+		o.goal_tilt = 0.45 + 0.1 * k
+		o.goal_dist = 40.0
+		o.goal_target = Vector3(12, 0, 15)
+		o.snap()
+		for c: Vector2i in [Vector2i(3, 4), Vector2i(12, 15), Vector2i(20, 26), Vector2i(7, 19)]:
+			var g := Vector2(c) + Vector2(0.5, 0.5)
+			var at := Vector3(g.x, relief.height_at(g) * rise, g.y)
+			var look: Array = o.ray(o.screen_of(at, view), view)
+			var hit: Vector3 = Orbit.hit(relief, look[0], look[1], rise, 24, 30)
+			# Клетку может заслонять гора — тогда луч честно упирается в гору ближе к камере.
+			if hit == Orbit.NO_HIT or (Vector2i(floori(hit.x), floori(hit.z)) != c and hit.distance_to(look[0]) > at.distance_to(look[0]) - 0.05):
+				pick_ok = false
+	_check(pick_ok, "объём: указатель находит клетку под собой при любом повороте и наклоне")
+	_check(Orbit.hit(relief, Vector3(5, 10, 5), Vector3(0.6, 0.8, 0.0), rise, 24, 30) == Orbit.NO_HIT
+		and Orbit.hit(relief, Vector3(-40, 10, -40), Vector3(-0.5, -0.707, -0.5), rise, 24, 30) == Orbit.NO_HIT,
+		"объём: луч в небо или мимо карты ни во что не попадает")
+
+
+## Объёмные постройки (view/build3d.gd): набор умеет собрать каждую постройку игры.
+func _test_build3d() -> void:
+	var Build3D = load("res://view/build3d.gd")
+	var missing := PackedStringArray()
+	var bad := PackedStringArray()
+	for type: String in Balance.BUILDINGS:
+		var size: int = Balance.BUILDINGS[type]["size"]
+		if not Build3D.knows(type):
+			missing.append(type)
+			continue
+		var kit = Build3D.parts(type, size, 3, 1, 1.0)
+		var top := 0.0
+		var wide := 0.0
+		for v: Vector3 in kit.verts:
+			top = maxf(top, v.y)
+			wide = maxf(wide, maxf(absf(v.x), absf(v.z)))
+		if kit.verts.size() < 24 or top < 0.05 or wide > size * 0.5 + 0.01 or kit.order.size() % 3 != 0 \
+				or kit.verts.size() != kit.normals.size() or kit.verts.size() != kit.colors.size():
+			bad.append(type)
+	_check(missing.is_empty(), "объёмные постройки: набор знает все постройки игры (нет: %s)" % ", ".join(missing))
+	_check(bad.is_empty(), "объёмные постройки: каждая — объёмное тело в пределах своего участка (плохо: %s)" % ", ".join(bad))
+	var tops := []
+	for level in range(1, Balance.MAX_HOUSE_LEVEL + 1):
+		var top := 0.0
+		for v: Vector3 in Build3D.parts("house", 1, 0, level).verts:
+			top = maxf(top, v.y)
+		tops.append(top)
+	var grows := true
+	for i in range(1, tops.size()):
+		if tops[i] < tops[i - 1]:
+			grows = false
+	_check(grows and tops[-1] > tops[0] * 2.0, "объёмные постройки: жильё растёт с уровнем — от шатра до двухэтажного дома знати")
+	var sprout := 0.0
+	var ripe := 0.0
+	for v: Vector3 in Build3D.parts("field", 3, 0, 1, 0.25).verts:
+		sprout = maxf(sprout, v.y)
+	for v: Vector3 in Build3D.parts("field", 3, 0, 1, 1.0).verts:
+		ripe = maxf(ripe, v.y)
+	_check(ripe > sprout and sprout > 0.0, "объёмные постройки: спелое поле выше ростков")
+	_check(Build3D.knows("plot") and Build3D.parts("plot", 1).verts.size() > 0 and not Build3D.knows("нет такой"), "объёмные постройки: пустой участок размечен колышками; неизвестного вида нет")
+	_check(Build3D.build("market", 2, 1).get_surface_count() == 1, "объёмные постройки: набор отдаёт готовую сетку")
+
+
+## Программа «горы»: где на карте камень (sim/rock_gen.gd) и какой формы гора (view/relief.gd).
+func _test_rock_gen() -> void:
+	var RockGen = load("res://sim/rock_gen.gd")
+	var Relief = load("res://view/relief.gd")
+	var w: RefCounted = MapEdit.blank(60, "t")
+	for x in 60:
+		w.place_road(Vector2i(x, 30))
+	var n: int = RockGen.mountains(w, 7, 0.2)
+	var rock := 0
+	var on_road := 0
+	for i in w.terrain.size():
+		if w.terrain[i] == Terrain.ROCK:
+			rock += 1
+			if w.has_road(Vector2i(i % 60, i / 60)):
+				on_road += 1
+	_check(rock == n and rock > 3600 * 0.12 and rock < 3600 * 0.23, "горы: камнем стала заданная доля карты (%d клеток из 3600)" % rock)
+	_check(on_road == 0, "горы: на дороге камня нет")
+	# Скалы — цепи, а не россыпь: мелких пятен нет, отдельных скал немного.
+	var seen := {}
+	var spots := 0
+	var smallest := 9999
+	for start in w.terrain.size():
+		if w.terrain[start] != Terrain.ROCK or seen.has(start):
+			continue
+		spots += 1
+		var spot := [start]
+		seen[start] = true
+		var at := 0
+		while at < spot.size():
+			var c := Vector2i(spot[at] % 60, spot[at] / 60)
+			at += 1
+			for side: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+				var nb := c + side
+				if w.in_bounds(nb) and w.terrain_at(nb) == Terrain.ROCK and not seen.has(nb.y * 60 + nb.x):
+					seen[nb.y * 60 + nb.x] = true
+					spot.append(nb.y * 60 + nb.x)
+		smallest = mini(smallest, spot.size())
+	_check(smallest >= RockGen.SPECK and spots <= rock / 12, "горы: камень лежит цепями — %d скал, самая малая %d клеток" % [spots, smallest])
+	var same: RefCounted = MapEdit.blank(60, "t")
+	for x in 60:
+		same.place_road(Vector2i(x, 30))
+	RockGen.mountains(same, 7, 0.2)
+	var other: RefCounted = MapEdit.blank(60, "t")
+	RockGen.mountains(other, 8, 0.2)
+	_check(same.terrain == w.terrain and other.terrain != w.terrain, "горы: одно зерно — одни и те же горы, другое зерно — другие")
+	_check(RockGen.mountains(w, 7, 0.05) < rock / 2, "горы: повторный запуск с меньшей долей убирает лишний камень")
+	# Форма горы: у края ноль, у подножия пологая осыпь, вглубь — выше; склон идёт
+	# уступами пластов (отвесная стенка и полка), а не ровной горкой.
+	var relief = Relief.new()
+	var sum := [0.0, 0.0, 0.0]
+	var low_ok := true
+	var top := 0.0
+	var steps_ok := 0
+	var profiles := 0
+	for j in 20:
+		for i in 20:
+			var g := Vector2(3.0 + i * 1.37, 5.0 + j * 1.91)
+			if relief.rock_rise(g, 0.0) != 0.0 or relief.rock_rise(g, 0.2) > Relief.ROCK_TALUS_RISE + 0.001:
+				low_ok = false
+			for k in 3:
+				var rise: float = relief.rock_rise(g, [1.0, 2.0, 4.0][k])
+				sum[k] += rise
+				top = maxf(top, rise)
+				if rise < 0.0:
+					low_ok = false
+			# Профиль склона мелким шагом: есть и крутые стенки, и почти ровные полки.
+			var jumps := []
+			var before: float = relief.rock_rise(g, 0.6)
+			for s in range(1, 171):
+				var now: float = relief.rock_rise(g, 0.6 + s * 0.02)
+				jumps.append(absf(now - before))
+				before = now
+			jumps.sort()
+			profiles += 1
+			if jumps[-1] > 4.0 * jumps[jumps.size() / 4] + 0.001:
+				steps_ok += 1
+	_check(low_ok, "горы: у края камня высота ноль, у подножия — пологая осыпь, ниже земли гора не уходит")
+	_check(sum[2] > sum[1] * 1.3 and sum[1] > sum[0] * 1.3, "горы: чем глубже в массив, тем выше")
+	_check(top <= Relief.ROCK_TALUS_RISE + Relief.ROCK_TOP * 1.4 + Relief.ROCK_BED, "горы: высота ограничена (%.1f)" % top)
+	_check(steps_ok > profiles * 0.9, "горы: склон идёт уступами пластов — отвесные стенки и полки (%d из %d профилей)" % [steps_ok, profiles])
+
+
+## Стройка при повёрнутой карте: участок растёт от указателя к зрителю, и ходоки
+## смотрят туда, куда идут по экрану.
+func _test_turn_build() -> void:
+	var Relief = load("res://view/relief.gd")
+	var w := World.new()
+	MapGen.generate(w, 24, 30, 4321)
+	var relief = Relief.new()
+	relief.update(w)
+	var far_ok := true
+	var face_ok := true
+	for turn in 4:
+		relief.turn = turn
+		for size in [1, 2, 3]:
+			var hover := Vector2i(10, 12)
+			var origin: Vector2i = hover - relief.far_cell(Vector2i.ZERO, size)
+			var cells: Array[Vector2i] = World.footprint(origin, size)
+			if not cells.has(hover) or relief.far_cell(origin, size) != hover:
+				far_ok = false
+			for c: Vector2i in cells:
+				if relief.row_of(c) < relief.row_of(hover) or relief.row_of(c) > relief.row_of(relief.near_cell(origin, size)):
+					far_ok = false
+		for step: Vector2 in [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)]:
+			var seen: Vector2 = relief.spin_dir(step)
+			var moved: Vector2 = relief.project(Vector2(5, 5) + step, 0.0) - relief.project(Vector2(5, 5), 0.0)
+			if not moved.is_equal_approx(Vector2((seen.x - seen.y) * Iso.HALF_W, (seen.x + seen.y) * Iso.HALF_H)):
+				face_ok = false
+	_check(far_ok, "поворот: постройка ставится от клетки под указателем к зрителю при любом повороте карты")
+	_check(face_ok, "поворот: шаг ходока на экране совпадает с его повёрнутым направлением (водонос смотрит, куда идёт)")
