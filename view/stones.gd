@@ -32,6 +32,8 @@ const SHAPES := [
 	{"name": "flint", "size": [0.12, 0.21], "squash": Vector3(1.0, 0.58, 0.72), "rough": 0.30, "detail": 0, "sink": 0.22, "sharp": true, "shadow": true, "far": 110.0},
 	{"name": "heap", "size": [0.50, 0.80], "squash": Vector3(1.0, 1.0, 1.0), "rough": 0.20, "detail": 1, "sink": 0.30, "cobbles": 9, "shadow": true, "far": 110.0},
 ]
+## В облегчённой копии кучки (для файла модели) булыжников не больше стольких.
+const LIGHT_COBBLES := 6
 ## Разных камней каждой формы.
 const VARIANTS := 3
 const BOULDER := 0
@@ -110,8 +112,15 @@ static func mesh(shape: int, variant: int) -> ArrayMesh:
 
 
 ## Части сетки камня: вершины, нормали, цвета (затенение у земли), порядок граней.
-static func build(shape: int, variant: int) -> Dictionary:
+## light — облегчённая копия для файла модели (view/model_export.gd): та же форма,
+## но из самой редкой сетки, а в кучке меньше булыжников.
+static func build(shape: int, variant: int, light := false) -> Dictionary:
 	var spec: Dictionary = SHAPES[shape]
+	if light:
+		spec = spec.duplicate()
+		spec["detail"] = 0
+		if spec.has("cobbles"):
+			spec["cobbles"] = mini(int(spec["cobbles"]), LIGHT_COBBLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%s/%d" % [spec["name"], variant])
 	var parts := {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "colors": PackedColorArray(), "order": PackedInt32Array()}

@@ -19,6 +19,7 @@ const Water3D = preload("res://view/water3d.gd")
 const Water = preload("res://sim/water.gd")
 const Look = preload("res://view/look.gd")
 const Stones = preload("res://view/stones.gd")
+const Fauna = preload("res://view/fauna.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -41,6 +42,8 @@ const PLANT_CHUNK := 16
 const PLANT_FAR := 46.0
 ## Камни собраны кусками карты по столько клеток.
 const STONE_CHUNK := 24
+## Насекомые собраны кусками карты по столько клеток; птицы — все разом.
+const FAUNA_CHUNK := 24
 ## Каменный жёлоб: ширина, высота бортика, шаг точек по земле; длина ручья от родника.
 const TROUGH_WIDE := 0.15
 const TROUGH_RIM := 0.06
@@ -189,6 +192,10 @@ var _land: Node3D
 var _plants: Node3D
 var _stones: Node3D
 var _stone_mat: ShaderMaterial
+var _fauna: Node3D
+var _fauna_mats := {}
+## Места цветущих кустов — их запоминает расстановка растений, по ним селятся бабочки и пчёлы.
+var _blooms := []
 var _town: Node3D
 var _people: Node3D
 var _blocks: Node3D
@@ -246,6 +253,8 @@ func _ready() -> void:
 	add_child(_plants)
 	_stones = Node3D.new()
 	add_child(_stones)
+	_fauna = Node3D.new()
+	add_child(_fauna)
 	_town = Node3D.new()
 	add_child(_town)
 	_people = Node3D.new()
@@ -367,6 +376,14 @@ func _process(delta: float) -> void:
 	Water3D.update(_water_mat, wind, rain)
 	for species in _flora_mats:
 		wind.apply(_flora_mats[species])
+	# Живность: сколько её видно, зависит от месяца и погоды; осенью клин летит обратно.
+	var dust: float = weather.dust() if weather != null else 0.0
+	for kind: int in _fauna_mats:
+		_fauna_mats[kind].set_shader_parameter("share", Fauna.share(kind, world.month, rain, dust))
+	if _fauna_mats.has(Fauna.WEDGE):
+		var back: bool = world.month >= 6
+		_fauna_mats[Fauna.WEDGE].set_shader_parameter("heading", Vector2(0.0, 1.0 if back else -1.0))
+		_fauna_mats[Fauna.WEDGE].set_shader_parameter("wedge_flip", -1.0 if back else 1.0)
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
 	orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
@@ -391,6 +408,7 @@ func _sync() -> void:
 		_build_cover()
 		_build_plants()
 		_build_stones()
+		_build_fauna()
 	_sync_town()
 	_sync_works()
 	var blocks_key := hash(world.roads)
@@ -582,6 +600,7 @@ func _build_plants() -> void:
 				if world.in_bounds(n):
 					wet[n.y * w + n.x] = 1
 	var lists := {}
+	_blooms.clear()
 	for y in h:
 		for x in w:
 			var c := Vector2i(x, y)
@@ -604,6 +623,8 @@ func _build_plants() -> void:
 				if k > 0:
 					spot += Vector2(0.34, 0.30) * (1.0 if roll % 2 == 0 else -1.0)
 				var tall: float = Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
+				if species in Fauna.BLOOMING:
+					_blooms.append(spot)
 				var v := 0.90 + ((roll >> 11) % 21) / 100.0
 				var tint := Color(v * (0.95 + ((roll >> 15) % 11) / 100.0), v, v * (0.88 + ((roll >> 18) % 17) / 100.0))
 				var key := [species, roll % Flora.SHAPES, x / PLANT_CHUNK, y / PLANT_CHUNK]
@@ -681,10 +702,65 @@ func _build_stones() -> void:
 		node.multimesh = multi
 		node.material_override = _stone_mat
 		node.set_meta("stones", key[0])
+		node.set_meta("variant", key[1])
 		node.visibility_range_end = spec["far"]
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if spec["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.extra_cull_margin = 1.0
 		_stones.add_child(node)
+
+
+# --- Живность ---
+
+## Птицы и насекомые (view/fauna.gd): кто где живёт, решает Fauna.spots; здесь они
+## ставятся над землёй. Летают сами — путь считает шейдер. Птицы — одним куском на
+## вид, насекомые — кусками карты: издали их не видно и рисовать не нужно.
+func _build_fauna() -> void:
+	for child in _fauna.get_children():
+		child.queue_free()
+	var lists := {}
+	for spot: Array in Fauna.spots(world, _blooms):
+		var kind: int = spot[0]
+		var at: Vector2 = spot[1]
+		var far: float = Fauna.KINDS[kind]["far"]
+		var key := [kind, int(at.x) / FAUNA_CHUNK if far > 0.0 else 0, int(at.y) / FAUNA_CHUNK if far > 0.0 else 0]
+		if not lists.has(key):
+			lists[key] = []
+		lists[key].append(spot)
+	var lead := Vector3(world.width * 0.5, relief.height_at(Vector2(world.width * 0.5, world.height * 0.5)) * RISE + 9.0, world.height * 0.5)
+	var span: float = maxf(world.width, world.height) * Fauna.WEDGE_SPAN
+	for key: Array in lists:
+		var kind: int = key[0]
+		var spec: Dictionary = Fauna.KINDS[kind]
+		if not _fauna_mats.has(kind):
+			_fauna_mats[kind] = Fauna.material(kind)
+		_fauna_mats[kind].set_shader_parameter("span", span)
+		_fauna_mats[kind].set_shader_parameter("wedge_lead", lead)
+		var items: Array = lists[key]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.use_colors = true
+		multi.use_custom_data = true
+		multi.mesh = Fauna.mesh(kind)
+		multi.instance_count = items.size()
+		for i in items.size():
+			var spot: Array = items[i]
+			var at: Vector2 = spot[1]
+			var ground: float = relief.height_at(at) * RISE if kind != Fauna.WEDGE else lead.y - 9.0
+			multi.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * float(spec["size"])), Vector3(at.x, ground + float(spot[2]), at.y)))
+			multi.set_instance_custom_data(i, spot[3])
+			multi.set_instance_color(i, spot[4])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = multi
+		node.material_override = _fauna_mats[kind]
+		node.set_meta("fauna", kind)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if spec["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if float(spec["far"]) > 0.0:
+			node.visibility_range_end = spec["far"]
+			node.extra_cull_margin = 4.0
+		else:
+			# Птицы улетают далеко от своего места: кусок считается видимым над всей картой.
+			node.custom_aabb = AABB(Vector3(-span, -10.0, -span), Vector3(world.width + span * 2.0, 60.0, world.height + span * 2.0))
+		_fauna.add_child(node)
 
 
 # --- Постройки ---

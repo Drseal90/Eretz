@@ -1,0 +1,466 @@
+extends RefCounted
+## Живность объёмной карты: птицы и насекомые (слова руководителя от 2026-12-08: «Мы
+## должны добавить птиц, насекомых и др.»). Только украшение: на правила не влияет.
+##
+## Птицы: хищная птица парит кругами над высотами; стайки мелких птиц носятся над
+## рощами; в месяцы перелёта через карту идёт клин аистов.
+## Насекомые: бабочки вьются над травой, у опушек и цветущих кустов; стрекозы
+## дежурят у воды — зависают и срываются с места; пчёлы роятся у цветущих кустов.
+##
+## Кто где живёт, решает `spots` (по карте, всегда одинаково). Летают все сами: путь
+## каждой птицы и бабочки считает видеокарта по времени (шейдер), игра их по кадрам не
+## двигает. Сколько живности видно сейчас, решает `share`: в дождь и пыльную бурю
+## насекомых нет, птиц меньше; бабочек больше всего весной.
+## На карту живность ставит `_build_fauna` в view/land3d.gd.
+
+const Terrain = preload("res://sim/terrain.gd")
+const Look = preload("res://view/look.gd")
+const Balance = preload("res://data/balance.gd")
+
+const SOAR := 0
+const FLOCK := 1
+const WEDGE := 2
+const BUTTERFLY := 3
+const DRAGONFLY := 4
+const BEE := 5
+
+## Виды живности. size — размах крыльев в клетках (клетка — около 4 м; всё крупнее
+## настоящего, чтобы читалось издали, как люди и камни); far — с какого расстояния
+## до камеры уже не рисуется (0 — видно всегда); shadow — бросает ли тень.
+const KINDS := [
+	{"name": "soar", "size": 0.95, "far": 0.0, "shadow": true},
+	{"name": "flock", "size": 0.30, "far": 0.0, "shadow": true},
+	{"name": "wedge", "size": 0.75, "far": 0.0, "shadow": true},
+	{"name": "butterfly", "size": 0.13, "far": 46.0, "shadow": false},
+	{"name": "dragonfly", "size": 0.17, "far": 46.0, "shadow": false},
+	{"name": "bee", "size": 0.035, "far": 30.0, "shadow": false},
+]
+## Месяцы перелёта аистов (как у стаи плоской карты, view/weather_view.gd).
+const WEDGE_MONTHS := [1, 2, 7, 8]
+## Доля бабочек, стрекоз и пчёл по месяцам (1 — авив, весна): весной их больше всего,
+## в дождливую зиму почти нет.
+const BUTTERFLY_YEAR := [1.0, 1.0, 0.85, 0.6, 0.45, 0.35, 0.3, 0.2, 0.12, 0.1, 0.3, 0.7]
+const DRAGONFLY_YEAR := [0.5, 0.8, 1.0, 1.0, 1.0, 0.8, 0.6, 0.3, 0.1, 0.0, 0.0, 0.2]
+const BEE_YEAR := [1.0, 1.0, 0.9, 0.7, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.3, 0.8]
+
+## Хищных птиц — одна на столько клеток карты, но не меньше и не больше.
+const SOAR_AREA := 3600
+const SOAR_MIN := 2
+const SOAR_MAX := 7
+## Роща держит стайку, если в квадрате GROVE_BLOCK клеток леса хотя бы GROVE_NEED.
+const GROVE_BLOCK := 20
+const GROVE_NEED := 14
+const FLOCK_MAX := 10
+const WEDGE_BIRDS := 11
+## Как часто бабочка живёт на клетке: трава, опушка леса, цветущий куст.
+const BUTTERFLY_GRASS := 0.07
+const BUTTERFLY_EDGE := 0.10
+const BUTTERFLY_BLOOM := 0.45
+## Стрекоза — у клетки рядом с водой; пчелиный рой — у цветущего куста.
+const DRAGONFLY_RATE := 0.22
+const BEE_RATE := 0.40
+const BEE_SWARM := 5
+## Цвета бабочек: белянка, лимонница, репейница, голубянка.
+const BUTTERFLY_TINTS := [Color(0.97, 0.96, 0.90), Color(0.96, 0.86, 0.32), Color(0.90, 0.52, 0.18), Color(0.50, 0.66, 0.90)]
+## Цветущие кусты и деревья: у них держатся бабочки и пчёлы.
+const BLOOMING := ["oleander", "broom", "sage", "pomegranate"]
+## Клин пролетает карту и уходит далеко за край: над картой он бывает не всё время.
+const WEDGE_SPAN := 2.6
+## Постройки с открытой водой: у них, как у родника и ручья, держатся стрекозы.
+const OPEN_WATER := ["pool", "source", "flood_store"]
+const DRAGONFLY_TINTS := [Color(0.20, 0.62, 0.70), Color(0.78, 0.26, 0.18), Color(0.36, 0.58, 0.28)]
+
+const SHADER := "
+shader_type spatial;
+render_mode skip_vertex_transform, unshaded, cull_disabled;
+uniform int mode = 0;
+uniform float share = 1.0;
+uniform vec2 heading = vec2(0.0, 1.0);
+uniform float span = 200.0;
+uniform vec3 wedge_lead = vec3(0.0);
+uniform float wedge_flip = 1.0;
+uniform vec3 lit_color = vec3(1.1, 1.0, 0.85);
+uniform vec3 shade_color = vec3(0.5, 0.48, 0.42);
+uniform vec3 tip_color = vec3(0.12, 0.11, 0.10);
+varying float tip;
+varying vec3 wn;
+
+vec3 hop(float i) {
+	return vec3(fract(sin(i * 12.9898) * 43758.5453), fract(sin(i * 78.233) * 24634.6345), fract(sin(i * 39.425) * 17431.3713)) * 2.0 - 1.0;
+}
+
+// Где живность в миг t: d — её числа (зерно, скорость, размах пути, своё зерно).
+vec3 path(float t, vec4 d, vec3 home) {
+	float p = d.r * 6.2832;
+	if (mode == 0) {
+		// Парение: широкий круг, чуть выше и ниже по дороге.
+		float a = p + t * d.g / d.b * (d.a > 0.5 ? 1.0 : -1.0);
+		return home + vec3(cos(a) * d.b, sin(a * 0.31 + p * 3.0) * 0.6, sin(a) * d.b * 0.8);
+	}
+	if (mode == 1) {
+		// Стайка: петляет над рощей, каждая птица чуть сама по себе.
+		float a = p + t * d.g / d.b;
+		vec3 own = vec3(sin(t * 1.3 + d.a * 30.0), sin(t * 1.7 + d.a * 17.0) * 0.5, cos(t * 1.1 + d.a * 11.0)) * 0.22;
+		return home + vec3(sin(a) * d.b, sin(a * 2.3 + 1.0) * 0.5, sin(a * 1.6 + p * 1.4) * d.b * 0.6) + own;
+	}
+	if (mode == 2) {
+		// Клин: идёт прямо через всю карту и начинает сначала.
+		float s = mod(t * d.g + d.r * span, span) - span * 0.5;
+		return home + vec3(heading.x, 0.0, heading.y) * s + vec3(0.0, sin(t * 0.7 + d.a * 9.0) * 0.12, 0.0);
+	}
+	if (mode == 4) {
+		// Стрекоза: висит на месте и рывком перелетает.
+		float tt = t * d.g + d.r * 50.0;
+		float i = floor(tt);
+		float f = fract(tt);
+		vec3 a = hop(i + d.a * 91.0);
+		vec3 b = hop(i + 1.0 + d.a * 91.0);
+		vec3 at = mix(a, b, smoothstep(0.0, 0.28, f));
+		return home + vec3(at.x * d.b, 0.30 + 0.22 * at.y + sin(t * 9.0 + p) * 0.012, at.z * d.b);
+	}
+	// Бабочка и пчела: вьются вокруг своего места.
+	float sp = d.g;
+	return home + vec3(
+		(sin(t * 0.9 * sp + p) + 0.5 * sin(t * 2.3 * sp + p * 3.0)) * d.b,
+		0.42 + 0.26 * sin(t * 1.7 * sp + p * 5.0) + 0.07 * sin(t * 7.0 * sp + p),
+		(cos(t * 0.7 * sp + p * 2.0) + 0.5 * cos(t * 2.9 * sp + p * 7.0)) * d.b);
+}
+
+// Взмах: угол, на который крыло поднято над спиной.
+float flap(float t, vec4 d) {
+	float p = d.a * 40.0 + d.r * 13.0;
+	if (mode == 0) {
+		// Парит на раскинутых крыльях, изредка несколько взмахов.
+		return 0.10 + 0.05 * sin(t * 0.9 + p) + 0.45 * sin(t * 5.0 + p) * smoothstep(0.75, 1.0, sin(t * 0.21 + p));
+	}
+	if (mode == 1) {
+		return sin(t * 17.0 + p) * 0.85;
+	}
+	if (mode == 2) {
+		return sin(t * 5.5 + p) * 0.55;
+	}
+	if (mode == 3) {
+		return 0.20 + 1.05 * abs(sin(t * 10.0 + p));
+	}
+	if (mode == 4) {
+		return sin(t * 55.0 + p) * 0.30;
+	}
+	return 0.25 + sin(t * 70.0 + p) * 0.45;
+}
+
+void vertex() {
+	vec4 d = INSTANCE_CUSTOM;
+	vec3 home = MODEL_MATRIX[3].xyz;
+	float size = length(MODEL_MATRIX[0].xyz);
+	// Сколько живности сейчас видно: лишние прячутся (птицы стаи и клина — вместе).
+	float lot = (mode == 1 || mode == 2) ? fract(d.r * 7.13) : fract(d.r * 7.13 + d.a * 3.71);
+	if (lot > share) {
+		size = 0.0;
+	}
+	if (mode == 2) {
+		// Осенью клин идёт обратно — и разворачивается остриём вперёд.
+		home = wedge_lead + (home - wedge_lead) * vec3(wedge_flip, 1.0, wedge_flip);
+	}
+	float t = TIME;
+	vec3 at = path(t, d, home);
+	vec3 ahead = path(t + 0.10, d, home) - at;
+	vec3 fwd = length(ahead) > 0.0005 ? normalize(ahead) : vec3(cos(d.r * 6.2832), 0.0, sin(d.r * 6.2832));
+	if (mode == 4) {
+		// Стрекоза смотрит туда, куда прыгнет, и не кувыркается.
+		fwd = normalize(vec3(fwd.x, 0.0, fwd.z) + vec3(0.0001, 0.0, 0.0));
+	}
+	fwd.y *= 0.5;
+	fwd = normalize(fwd);
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	if (mode == 0) {
+		// В круге птица кренится к его середине.
+		vec3 inward = home - at;
+		inward.y = 0.0;
+		up = normalize(up + normalize(inward + vec3(0.0001)) * 0.38);
+	}
+	vec3 right = normalize(cross(up, fwd));
+	up = cross(fwd, right);
+	vec3 v = VERTEX;
+	float a = flap(t - UV.x * 0.07, d);
+	float reach = abs(v.x);
+	v.y += reach * sin(a);
+	v.x *= mix(1.0, cos(a), step(0.02, reach));
+	vec3 world = at + (right * v.x + up * v.y + fwd * v.z) * size;
+	wn = normalize(right * NORMAL.x + up * NORMAL.y + fwd * NORMAL.z);
+	tip = UV.y;
+	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+}
+
+void fragment() {
+	vec3 col = mix(tip_color, COLOR.rgb, tip);
+	float lit = smoothstep(-0.6, 0.8, normalize(wn).y * (FRONT_FACING ? 1.0 : -1.0));
+	ALBEDO = col * mix(shade_color, lit_color, lit);
+}
+"
+
+static var _meshes := {}
+static var _shader: Shader
+
+
+static func _hash(x: int, y: int, salt: int) -> int:
+	return absi(((x + salt * 131) * 73856093) ^ ((y - salt * 57) * 19349663) ^ ((x + y + salt) * 83492791))
+
+
+static func _roll(x: int, y: int, salt: int) -> float:
+	return (_hash(x, y, salt) % 10000) / 10000.0
+
+
+## Доля живности вида, которая сейчас видна (0…1): по месяцу и погоде.
+## rain и dust — сила дождя и пыльной бури, 0…1.
+static func share(kind: int, month: int, rain: float, dust: float) -> float:
+	var m := clampi(month, 1, 12) - 1
+	match kind:
+		SOAR:
+			# В грозу и пыльную бурю хищная птица не парит.
+			return 0.0 if rain > 0.5 or dust > 0.6 else 1.0
+		FLOCK:
+			return 0.0 if rain > 0.3 or dust > 0.5 else (0.5 if rain > 0.05 else 1.0)
+		WEDGE:
+			return 1.0 if month in WEDGE_MONTHS and rain <= 0.3 and dust <= 0.5 else 0.0
+		BUTTERFLY:
+			return 0.0 if rain > 0.05 or dust > 0.3 else BUTTERFLY_YEAR[m]
+		DRAGONFLY:
+			return 0.0 if rain > 0.05 or dust > 0.3 else DRAGONFLY_YEAR[m]
+		BEE:
+			return 0.0 if rain > 0.05 or dust > 0.3 else BEE_YEAR[m]
+	return 0.0
+
+
+## Кто где живёт. blooms — места цветущих кустов (Vector2, в клетках): их знает тот,
+## кто расставил растения. Возвращает список записей
+## [вид, место (Vector2, клетки), высота над землёй, числа пути (Color), цвет (Color)].
+## Числа пути: зерно 0…1 (у птиц одной стаи общее), скорость, размах пути в клетках,
+## своё зерно 0…1.
+static func spots(world: RefCounted, blooms: Array = []) -> Array:
+	var w: int = world.width
+	var h: int = world.height
+	var out := []
+	# --- Хищные птицы: над самыми высокими местами карты ---
+	var top := 0
+	for level: int in world.levels:
+		top = maxi(top, level)
+	var want := clampi(w * h / SOAR_AREA, SOAR_MIN, SOAR_MAX)
+	var perches := []
+	var block := maxi(8, int(sqrt(float(w * h) / (want * 2.0))))
+	for by in range(0, h, block):
+		for bx in range(0, w, block):
+			var roll := _hash(bx, by, 3)
+			var c := Vector2i(mini(bx + roll % block, w - 1), mini(by + (roll >> 8) % block, h - 1))
+			var level: int = world.levels[c.y * w + c.x]
+			var rock := 1 if world.terrain[c.y * w + c.x] == Terrain.ROCK else 0
+			perches.append([level * 10 + rock * 5 + (roll >> 16) % 5, c])
+	perches.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0] or (a[0] == b[0] and (a[1].x * 1000 + a[1].y) < (b[1].x * 1000 + b[1].y)))
+	for k in mini(want, perches.size()):
+		var c: Vector2i = perches[k][1]
+		var roll := _hash(c.x, c.y, 7)
+		var brown := 0.85 + (roll % 20) / 100.0
+		out.append([SOAR, Vector2(c) + Vector2(0.5, 0.5), 6.5 + (roll >> 4) % 40 / 10.0,
+			Color((roll >> 10) % 1000 / 999.0, 0.75 + (roll >> 20) % 30 / 100.0, 7.0 + (roll >> 6) % 70 / 10.0, float((roll >> 3) % 2)),
+			Color(0.42 * brown, 0.31 * brown, 0.22 * brown)])
+	# --- Стайки: над рощами ---
+	var flocks := 0
+	for by in range(0, h, GROVE_BLOCK):
+		for bx in range(0, w, GROVE_BLOCK):
+			var sum := Vector2.ZERO
+			var trees := 0
+			for y in range(by, mini(by + GROVE_BLOCK, h)):
+				for x in range(bx, mini(bx + GROVE_BLOCK, w)):
+					if world.terrain[y * w + x] == Terrain.FOREST:
+						sum += Vector2(x + 0.5, y + 0.5)
+						trees += 1
+			if trees < GROVE_NEED or flocks >= FLOCK_MAX:
+				continue
+			flocks += 1
+			var roll := _hash(bx, by, 13)
+			var mid := sum / trees
+			var seed := (roll % 1000) / 999.0
+			var speed := 3.2 + (roll >> 10) % 20 / 10.0
+			var reach := 5.0 + (roll >> 15) % 50 / 10.0
+			var grey := 0.8 + (roll >> 4) % 30 / 100.0
+			for k in 5 + (roll >> 20) % 5:
+				var own := _hash(bx + k, by - k, 17)
+				out.append([FLOCK, mid + Vector2((own % 200 - 100) / 70.0, ((own >> 8) % 200 - 100) / 70.0), 3.6 + (own >> 16) % 14 / 10.0,
+					Color(seed, speed, reach, (own >> 4) % 1000 / 999.0), Color(0.30 * grey, 0.27 * grey, 0.24 * grey)])
+	# --- Перелётный клин: один на карту, идёт через её середину ---
+	var lead := Vector2(w * 0.5, h * 0.5)
+	for k in WEDGE_BIRDS:
+		var row := (k + 1) / 2
+		var side := 1.0 if k % 2 == 0 else -1.0
+		# Клин идёт на север (к меньшим y): крылья клина расходятся назад.
+		out.append([WEDGE, lead + Vector2(side * row * 0.75, row * 0.95), 9.0 + row * 0.06,
+			Color(0.37, 2.4, 0.0, k / float(WEDGE_BIRDS)), Color(0.94, 0.93, 0.90)])
+	# Открытая вода построек (пруд, источник, запруда): у неё тоже держатся стрекозы.
+	var ponds := {}
+	for id: int in world.buildings:
+		var b: Dictionary = world.buildings[id]
+		if not b["type"] in OPEN_WATER:
+			continue
+		var size: int = Balance.BUILDINGS[b["type"]]["size"]
+		for dy in size:
+			for dx in size:
+				ponds[Vector2i(int(b["x"]) + dx, int(b["y"]) + dy)] = true
+	# --- Бабочки: трава, опушка леса, цветущие кусты ---
+	for y in h:
+		for x in w:
+			var t: int = world.terrain[y * w + x]
+			var c := Vector2i(x, y)
+			var busy: bool = world.has_road(c) or world.has_house(c) or world.building_at(c) != 0
+			var rate := 0.0
+			if Terrain.is_green(t):
+				rate = BUTTERFLY_GRASS
+			elif Terrain.can_build(t):
+				# Опушка: открытая клетка рядом с лесом (в самой кроне бабочки не видно).
+				for side: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+					var n: Vector2i = c + side
+					if world.in_bounds(n) and world.terrain[n.y * w + n.x] == Terrain.FOREST:
+						rate = BUTTERFLY_EDGE
+			if not busy and rate > 0.0 and _roll(x, y, 23) < rate:
+				out.append(_insect(BUTTERFLY, Vector2(x + 0.5, y + 0.5), _hash(x, y, 29)))
+			# --- Стрекозы: у воды ---
+			if busy or t == Terrain.WATER or t == Terrain.SPRING or t == Terrain.SEA or t == Terrain.ROCK:
+				continue
+			var wet := false
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := Vector2i(x + dx, y + dy)
+					if world.in_bounds(n) and (world.terrain[n.y * w + n.x] == Terrain.WATER or world.terrain[n.y * w + n.x] == Terrain.SPRING or ponds.has(n)):
+						wet = true
+			if wet and _roll(x, y, 31) < DRAGONFLY_RATE:
+				out.append(_insect(DRAGONFLY, Vector2(x + 0.5, y + 0.5), _hash(x, y, 37)))
+	for bloom: Vector2 in blooms:
+		var x := floori(bloom.x)
+		var y := floori(bloom.y)
+		if _roll(x, y, 41) < BUTTERFLY_BLOOM:
+			out.append(_insect(BUTTERFLY, bloom, _hash(x, y, 43)))
+		if _roll(x, y, 47) < BEE_RATE:
+			for k in BEE_SWARM:
+				out.append(_insect(BEE, bloom, _hash(x + k * 7, y - k * 3, 53)))
+	return out
+
+
+## Запись насекомого: место, высота, числа пути и цвет — по зерну.
+static func _insect(kind: int, at: Vector2, roll: int) -> Array:
+	var seed := (roll % 1000) / 999.0
+	var own := ((roll >> 10) % 1000) / 999.0
+	match kind:
+		BUTTERFLY:
+			return [kind, at, 0.05, Color(seed, 0.7 + (roll >> 4) % 60 / 100.0, 0.35 + (roll >> 20) % 40 / 100.0, own), BUTTERFLY_TINTS[(roll >> 7) % BUTTERFLY_TINTS.size()]]
+		DRAGONFLY:
+			return [kind, at, 0.0, Color(seed, 0.55 + (roll >> 4) % 40 / 100.0, 0.9 + (roll >> 20) % 60 / 100.0, own), DRAGONFLY_TINTS[(roll >> 7) % DRAGONFLY_TINTS.size()]]
+	return [kind, at, -0.12, Color(seed, 2.2 + (roll >> 4) % 100 / 100.0, 0.16 + (roll >> 20) % 16 / 100.0, own), Color(0.80, 0.60, 0.16)]
+
+
+## Сетка вида: размах крыльев — 1 (от -0.5 до 0.5 по x), нос — к +z. В uv: x — как
+## далеко точка от тела по крылу (конец крыла машет с опозданием), y — 1 у своего
+## цвета и 0 у тёмных концов крыльев.
+static func mesh(kind: int) -> ArrayMesh:
+	if not _meshes.has(kind):
+		var parts := build(kind)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = parts["verts"]
+		arrays[Mesh.ARRAY_NORMAL] = parts["normals"]
+		arrays[Mesh.ARRAY_TEX_UV] = parts["uv"]
+		arrays[Mesh.ARRAY_INDEX] = parts["order"]
+		var made := ArrayMesh.new()
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_meshes[kind] = made
+	return _meshes[kind]
+
+
+static func build(kind: int) -> Dictionary:
+	var parts := {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "uv": PackedVector2Array(), "order": PackedInt32Array()}
+	match kind:
+		SOAR:
+			# Орёл: широкие крылья с тёмными «пальцами», короткий веер хвоста.
+			_body(parts, 0.07, 0.05, 0.22, -0.20, 0.8)
+			_wings(parts, [Vector2(0.0, 0.12), Vector2(0.24, 0.15), Vector2(0.50, 0.05)], [Vector2(0.0, -0.10), Vector2(0.24, -0.11), Vector2(0.47, -0.08)], [1.0, 0.85, 0.15])
+			_fan(parts, -0.16, -0.36, 0.11, 0.55)
+		FLOCK:
+			# Мелкая птица: короткое тело, острые крылья.
+			_body(parts, 0.12, 0.10, 0.30, -0.28, 0.9)
+			_wings(parts, [Vector2(0.0, 0.14), Vector2(0.26, 0.12), Vector2(0.50, -0.06)], [Vector2(0.0, -0.12), Vector2(0.24, -0.10), Vector2(0.48, -0.10)], [1.0, 0.9, 0.7])
+			_fan(parts, -0.24, -0.46, 0.08, 0.8)
+		WEDGE:
+			# Аист: длинная шея и ноги, белый с чёрными концами крыльев.
+			_body(parts, 0.05, 0.045, 0.42, -0.24, 1.0)
+			_wings(parts, [Vector2(0.0, 0.10), Vector2(0.24, 0.13), Vector2(0.50, 0.06)], [Vector2(0.0, -0.09), Vector2(0.22, -0.08), Vector2(0.48, -0.07)], [1.0, 0.75, 0.0])
+			_fan(parts, -0.20, -0.44, 0.03, 0.9)
+		BUTTERFLY:
+			# Бабочка: переднее и заднее крыло с каждой стороны, тёмные концы.
+			_body(parts, 0.04, 0.04, 0.22, -0.22, 0.2)
+			_wings(parts, [Vector2(0.0, 0.08), Vector2(0.27, 0.46), Vector2(0.50, 0.36)], [Vector2(0.0, 0.0), Vector2(0.25, 0.03), Vector2(0.45, 0.08)], [1.0, 1.0, 0.25])
+			_wings(parts, [Vector2(0.0, 0.0), Vector2(0.22, -0.02), Vector2(0.38, -0.08)], [Vector2(0.0, -0.12), Vector2(0.18, -0.40), Vector2(0.34, -0.30)], [1.0, 1.0, 0.45])
+		DRAGONFLY:
+			# Стрекоза: длинное тонкое тело и две пары узких крыльев.
+			_body(parts, 0.035, 0.035, 0.26, -0.60, 1.0)
+			_wings(parts, [Vector2(0.0, 0.14), Vector2(0.26, 0.17), Vector2(0.50, 0.13)], [Vector2(0.0, 0.07), Vector2(0.26, 0.06), Vector2(0.50, 0.08)], [0.75, 0.9, 1.0])
+			_wings(parts, [Vector2(0.0, 0.03), Vector2(0.24, 0.02), Vector2(0.46, 0.00)], [Vector2(0.0, -0.05), Vector2(0.24, -0.09), Vector2(0.46, -0.07)], [0.75, 0.9, 1.0])
+		_:
+			# Пчела: издали — золотая точка, вблизи — тельце с тёмным брюшком и крылышки.
+			_body(parts, 0.30, 0.30, 0.5, 0.0, 1.0)
+			_body(parts, 0.26, 0.26, 0.1, -0.5, 0.35)
+			_wings(parts, [Vector2(0.0, 0.25), Vector2(0.30, 0.20), Vector2(0.50, 0.0)], [Vector2(0.0, 0.05), Vector2(0.30, -0.15), Vector2(0.46, -0.12)], [0.75, 0.6, 0.6])
+	return parts
+
+
+## Тело: вытянутый ромб от носа (z = front) до хвоста (z = back).
+static func _body(parts: Dictionary, wide: float, high: float, front: float, back: float, shade: float) -> void:
+	var first: int = parts["verts"].size()
+	var mid := lerpf(back, front, 0.6)
+	var ring := [Vector3(wide, 0, mid), Vector3(0, high, mid), Vector3(-wide, 0, mid), Vector3(0, -high, mid)]
+	for p: Vector3 in [Vector3(0, 0, front), Vector3(0, 0, back)] + ring:
+		parts["verts"].append(p)
+		parts["normals"].append(Vector3(p.x, p.y, (p.z - mid) * 0.3).normalized() if p.z == mid else Vector3(0, 0.3, signf(p.z - mid)).normalized())
+		parts["uv"].append(Vector2(0.0, shade))
+	for k in 4:
+		var a := first + 2 + k
+		var b := first + 2 + (k + 1) % 4
+		parts["order"].append_array([first, a, b, first + 1, b, a])
+
+
+## Пара крыльев: передняя и задняя кромки заданы точками (x — от тела, z — вперёд),
+## shades — цвет по размаху (1 — свой, 0 — тёмный конец).
+static func _wings(parts: Dictionary, lead: Array, trail: Array, shades: Array) -> void:
+	for side: float in [1.0, -1.0]:
+		var first: int = parts["verts"].size()
+		for k in lead.size():
+			for edge: Vector2 in [lead[k], trail[k]]:
+				parts["verts"].append(Vector3(edge.x * side, 0.0, edge.y))
+				parts["normals"].append(Vector3.UP)
+				parts["uv"].append(Vector2(edge.x * 2.0, shades[k]))
+		for k in lead.size() - 1:
+			var a := first + k * 2
+			if side > 0.0:
+				parts["order"].append_array([a, a + 1, a + 3, a, a + 3, a + 2])
+			else:
+				parts["order"].append_array([a, a + 3, a + 1, a, a + 2, a + 3])
+
+
+## Хвост веером: от тела (z = from) назад (z = to).
+static func _fan(parts: Dictionary, from: float, to: float, wide: float, shade: float) -> void:
+	var first: int = parts["verts"].size()
+	for p: Vector3 in [Vector3(0, 0, from), Vector3(wide, 0, to), Vector3(-wide, 0, to)]:
+		parts["verts"].append(p)
+		parts["normals"].append(Vector3.UP)
+		parts["uv"].append(Vector2(0.0, shade))
+	parts["order"].append_array([first, first + 2, first + 1])
+
+
+## Материал вида живности. Направление клина и длину его пути задаёт карта.
+static func material(kind: int) -> ShaderMaterial:
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = _shader
+	mat.set_shader_parameter("mode", kind)
+	mat.set_shader_parameter("lit_color", Vector3(Look.FAUNA_LIT.r, Look.FAUNA_LIT.g, Look.FAUNA_LIT.b))
+	mat.set_shader_parameter("shade_color", Vector3(Look.FAUNA_SHADE.r, Look.FAUNA_SHADE.g, Look.FAUNA_SHADE.b))
+	return mat

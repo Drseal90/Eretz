@@ -98,6 +98,7 @@ func _init() -> void:
 	_test_water3d()
 	_test_look()
 	_test_stones()
+	_test_fauna()
 	_test_hill_options()
 	_test_model_export()
 	_test_settle()
@@ -4452,6 +4453,159 @@ func _test_look() -> void:
 
 
 ## Пустынные камни (view/stones.gd) и природные уступы холма (view/relief.gd).
+func _test_fauna() -> void:
+	var Fauna = load("res://view/fauna.gd")
+	var Look = load("res://view/look.gd")
+	# Карта: справа высокая земля, слева вверху роща, слева внизу трава с дорогой и
+	# домом, посередине ручей.
+	var w := _flat_world(60)
+	for y in 60:
+		for x in 60:
+			var i: int = w.index_of(Vector2i(x, y))
+			if x >= 30:
+				w.levels[i] = 2
+			elif x >= 2 and x <= 9 and y >= 2 and y <= 9:
+				w.terrain[i] = Terrain.FOREST
+			elif x >= 2 and x <= 25 and y >= 30 and y <= 55:
+				w.terrain[i] = Terrain.FERTILE
+			elif y == 20 and x >= 12 and x <= 24:
+				w.terrain[i] = Terrain.WATER
+	for x in range(2, 26):
+		w.place_road(Vector2i(x, 40))
+	w.place_house(Vector2i(10, 39))
+	var list: Array = Fauna.spots(w)
+	var count := {}
+	var soar_low := 0
+	var flock_far := 0
+	var moth_wrong := 0
+	var moth_grass := 0
+	var moth_edge := 0
+	var fly_wrong := 0
+	for item: Array in list:
+		var kind: int = item[0]
+		var at: Vector2 = item[1]
+		var c := Vector2i(floori(at.x), floori(at.y))
+		count[kind] = count.get(kind, 0) + 1
+		match kind:
+			Fauna.SOAR:
+				if w.level_at(c) < 2:
+					soar_low += 1
+			Fauna.FLOCK:
+				if at.distance_to(Vector2(6, 6)) > 4.0:
+					flock_far += 1
+			Fauna.BUTTERFLY:
+				var edge := false
+				for side: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+					if w.in_bounds(c + side) and w.terrain_at(c + side) == Terrain.FOREST:
+						edge = true
+				if w.has_road(c) or w.has_house(c) or w.terrain_at(c) == Terrain.FOREST or not (Terrain.is_green(w.terrain_at(c)) or edge):
+					moth_wrong += 1
+				if Terrain.is_green(w.terrain_at(c)):
+					moth_grass += 1
+				elif edge:
+					moth_edge += 1
+			Fauna.DRAGONFLY:
+				var wet := false
+				for dy in range(-1, 2):
+					for dx in range(-1, 2):
+						var n := c + Vector2i(dx, dy)
+						if w.in_bounds(n) and w.terrain_at(n) == Terrain.WATER:
+							wet = true
+				if not wet or w.terrain_at(c) == Terrain.WATER:
+					fly_wrong += 1
+	_check(count.get(Fauna.SOAR, 0) >= Fauna.SOAR_MIN and count.get(Fauna.SOAR, 0) <= Fauna.SOAR_MAX and soar_low == 0, "живность: хищные птицы парят над самой высокой землёй карты (птиц %d, над низиной %d)" % [count.get(Fauna.SOAR, 0), soar_low])
+	_check(count.get(Fauna.FLOCK, 0) >= 5 and flock_far == 0, "живность: стайка мелких птиц держится над рощей (птиц %d, вдали от рощи %d)" % [count.get(Fauna.FLOCK, 0), flock_far])
+	_check(count.get(Fauna.WEDGE, 0) == Fauna.WEDGE_BIRDS, "живность: перелётный клин — один на карту, птиц %d" % count.get(Fauna.WEDGE, 0))
+	_check(moth_grass > 10 and moth_edge > 0 and moth_wrong == 0, "живность: бабочки — только над травой и у опушки, не на дороге, не у дома и не в чаще (на траве %d, у опушки %d, не там %d)" % [moth_grass, moth_edge, moth_wrong])
+	_check(count.get(Fauna.DRAGONFLY, 0) > 0 and fly_wrong == 0, "живность: стрекозы — только на берегу, рядом с водой (стрекоз %d, не там %d)" % [count.get(Fauna.DRAGONFLY, 0), fly_wrong])
+	_check(count.get(Fauna.BEE, 0) == 0, "живность: нет цветущих кустов — нет и пчёл")
+	_check(Fauna.spots(w) == list, "живность: одна карта — одна и та же живность на тех же местах")
+	# Цветущие кусты: у них пчелиные рои и больше бабочек.
+	var blooms := []
+	for k in 40:
+		blooms.append(Vector2(32.5 + k % 8 * 3, 5.5 + k / 8 * 4))
+	var bees := 0
+	var bees_off := 0
+	var more := 0
+	for item: Array in Fauna.spots(w, blooms):
+		if item[0] == Fauna.BEE:
+			bees += 1
+			if not blooms.has(item[1]):
+				bees_off += 1
+		elif item[0] == Fauna.BUTTERFLY:
+			more += 1
+	_check(bees >= Fauna.BEE_SWARM and bees % Fauna.BEE_SWARM == 0 and bees_off == 0, "живность: пчёлы роятся только у цветущих кустов, роями по %d (пчёл %d, не у куста %d)" % [Fauna.BEE_SWARM, bees, bees_off])
+	_check(more > count.get(Fauna.BUTTERFLY, 0), "живность: у цветущих кустов бабочек больше (%d против %d)" % [more, count.get(Fauna.BUTTERFLY, 0)])
+	# Пруд — тоже вода: стрекозы держатся у него, но не над самой постройкой.
+	var town := _flat_world(40)
+	var free: int = Fauna.spots(town).filter(func(item: Array) -> bool: return item[0] == Fauna.DRAGONFLY).size()
+	var id := 0
+	for k in 6:
+		id = town.next_building_id
+		town.next_building_id += 1
+		town.buildings[id] = {"type": "pool", "x": 4 + k * 6, "y": 10, "stock": 0, "sown": 0.0, "grown": 0.0, "workers": 0, "goods": {}, "planted": 0, "tooled": false, "plaster": false, "silt": 0, "dry": false}
+		for c: Vector2i in town.building_cells(id):
+			town.occupied[town.index_of(c)] = id
+	var at_pool := 0
+	var off_pool := 0
+	for item: Array in Fauna.spots(town):
+		if item[0] != Fauna.DRAGONFLY:
+			continue
+		var c := Vector2i(floori(item[1].x), floori(item[1].y))
+		if town.building_at(c) != 0 or c.y < 9 or c.y > 12:
+			off_pool += 1
+		else:
+			at_pool += 1
+	_check(free == 0 and at_pool > 0 and off_pool == 0, "живность: без воды стрекоз нет, у пруда — есть, и только рядом с ним (у пруда %d, не там %d)" % [at_pool, off_pool])
+	# Сколько живности видно: месяц и погода.
+	var quiet := true
+	for kind in [Fauna.BUTTERFLY, Fauna.DRAGONFLY, Fauna.BEE]:
+		for month in range(1, 13):
+			if Fauna.share(kind, month, 0.5, 0.0) > 0.0 or Fauna.share(kind, month, 0.0, 0.8) > 0.0:
+				quiet = false
+	_check(quiet, "живность: в дождь и в пыльную бурю насекомых нет")
+	_check(Fauna.share(Fauna.BUTTERFLY, 1, 0.0, 0.0) > Fauna.share(Fauna.BUTTERFLY, 9, 0.0, 0.0) * 3.0, "живность: весной бабочек намного больше, чем зимой")
+	_check(Fauna.share(Fauna.SOAR, 5, 0.0, 0.0) == 1.0 and Fauna.share(Fauna.SOAR, 5, 0.9, 0.0) == 0.0 and Fauna.share(Fauna.FLOCK, 5, 0.9, 0.0) == 0.0, "живность: в ясную погоду птицы летают, в ливень — прячутся")
+	var passage := 0
+	for month in range(1, 13):
+		if Fauna.share(Fauna.WEDGE, month, 0.0, 0.0) > 0.0:
+			passage += 1
+			if not month in Fauna.WEDGE_MONTHS:
+				passage += 100
+	_check(passage == Fauna.WEDGE_MONTHS.size() and passage < 12, "живность: клин аистов идёт только в месяцы перелёта (%d из 12)" % passage)
+	# Сетки: целые, с двумя одинаковыми крыльями, размах — единица.
+	var bad := PackedStringArray()
+	for kind in Fauna.KINDS.size():
+		var parts: Dictionary = Fauna.build(kind)
+		var verts: PackedVector3Array = parts["verts"]
+		var order: PackedInt32Array = parts["order"]
+		var fine: bool = verts.size() >= 6 and order.size() % 3 == 0 and parts["normals"].size() == verts.size() and parts["uv"].size() == verts.size()
+		var span := 0.0
+		for v in verts:
+			span = maxf(span, absf(v.x))
+			var twin := false
+			for o in verts:
+				if o.is_equal_approx(Vector3(-v.x, v.y, v.z)):
+					twin = true
+			if not twin:
+				fine = false
+		for index in order:
+			if index < 0 or index >= verts.size():
+				fine = false
+		if not fine or absf(span - 0.5) > 0.01:
+			bad.append(Fauna.KINDS[kind]["name"])
+	_check(bad.is_empty(), "живность: у каждого вида сетка цела, крылья одинаковые, размах — единица (не так: %s)" % ", ".join(bad))
+	var sizes: Array = Fauna.KINDS.map(func(spec: Dictionary) -> float: return spec["size"])
+	_check(sizes[Fauna.BEE] < sizes[Fauna.BUTTERFLY] and sizes[Fauna.BUTTERFLY] < sizes[Fauna.FLOCK] and sizes[Fauna.FLOCK] < sizes[Fauna.WEDGE] and sizes[Fauna.WEDGE] < sizes[Fauna.SOAR] and sizes[Fauna.SOAR] < 1.0, "живность: пчела меньше бабочки, бабочка меньше птицы, орёл — самый большой и меньше клетки")
+	_check(Look.FAUNA_LIT.get_luminance() > Look.FAUNA_SHADE.get_luminance() * 1.4 and Look.FAUNA_SHADE.get_luminance() > 0.3, "живность: на свету светлее, в тени — не чёрная (общий тон в view/look.gd)")
+	# Живность — украшение: правила её не знают.
+	var rules := 0
+	for path in ["res://sim/world.gd", "res://sim/month.gd", "res://sim/water.gd"]:
+		if FileAccess.get_file_as_string(path).contains("fauna"):
+			rules += 1
+	_check(rules == 0, "живность: правила игры о ней не знают — это украшение")
+
+
 func _test_stones() -> void:
 	var Stones = load("res://view/stones.gd")
 	var Relief = load("res://view/relief.gd")
@@ -4511,6 +4665,25 @@ func _test_stones() -> void:
 				bad.append("%s/%d" % [Stones.SHAPES[shape]["name"], variant])
 	_check(bad.is_empty(), "камни: у каждой формы три разных камня — стоят на земле, не висят и не проваливаются (плохо: %s)" % ", ".join(bad))
 	_check(Stones.build(Stones.BOULDER, 0)["verts"] != Stones.build(Stones.BOULDER, 1)["verts"], "камни: валуны одной формы не одинаковы")
+	# Облегчённая копия для файла модели: тот же камень, но в разы легче.
+	var heavy := 0
+	var lean := 0
+	var same := true
+	for shape in Stones.SHAPES.size():
+		var full: Dictionary = Stones.build(shape, 0)
+		var light: Dictionary = Stones.build(shape, 0, true)
+		heavy += full["verts"].size()
+		lean += light["verts"].size()
+		var box_full := AABB(full["verts"][0], Vector3.ZERO)
+		for v: Vector3 in full["verts"]:
+			box_full = box_full.expand(v)
+		var box_light := AABB(light["verts"][0], Vector3.ZERO)
+		for v: Vector3 in light["verts"]:
+			box_light = box_light.expand(v)
+		if light["order"].size() % 3 != 0 or light["verts"].is_empty() or absf(box_light.size.x - box_full.size.x) > 0.3 or absf(box_light.size.y - box_full.size.y) > 0.2:
+			same = false
+	_check(same and lean * 2 < heavy, "камни: облегчённая копия для файла модели — тот же камень, но легче вдвое и больше (точек %d против %d)" % [lean, heavy])
+	_check(Stones.build(Stones.BOULDER, 0) == Stones.build(Stones.BOULDER, 0, false), "камни: облегчённая копия не портит обычный камень")
 	var art := true
 	for path: String in Stones.ART:
 		art = art and ResourceLoader.exists(path)
@@ -4837,6 +5010,12 @@ func _test_hill_options() -> void:
 func _test_model_export() -> void:
 	var Flora = load("res://view/flora.gd")
 	var ModelExport = load("res://view/model_export.gd")
+	var Rocks = load("res://view/stones.gd")
+	var skipped := 0
+	for spec: Dictionary in Rocks.SHAPES:
+		if spec["name"] in ModelExport.STONES_SKIP:
+			skipped += 1
+	_check(skipped == ModelExport.STONES_SKIP.size() and skipped < Rocks.SHAPES.size() / 2 and ModelExport.STONE_PAINT.size() == Rocks.ART.size(), "файл модели: камни идут в файл (кроме мелких осколков), у каждой породы камня свой цвет")
 	var bad := ""
 	for species: String in Flora.names():
 		# В файл карты идут облегчённые копии деревьев.

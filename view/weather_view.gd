@@ -69,6 +69,11 @@ func rain() -> float:
 	return _rain
 
 
+## Сила пыльной бури сейчас, от 0 до 1 (её спрашивает живность объёмной карты).
+func dust() -> float:
+	return _dust
+
+
 func wind() -> float:
 	return _wind
 
@@ -360,7 +365,8 @@ func _draw_life(near: Rect2) -> void:
 
 ## Стая птиц пересекает небо; весной и осенью — перелёт, стаи больше.
 func _draw_birds(view: Rect2) -> void:
-	if _rain > 0.3 or _dust > 0.5:
+	# На объёмной карте птицы настоящие (view/fauna.gd) — нарисованная стая не нужна.
+	if _rain > 0.3 or _dust > 0.5 or relief.lens != null:
 		return
 	var period := 26.0
 	var pass_no := floori(_t / period)

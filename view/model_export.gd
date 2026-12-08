@@ -1,18 +1,23 @@
 extends RefCounted
 ## Выгрузка объёмной карты в файл модели .glb — его открывает Blender (Файл → Импорт →
 ## glTF) и «Средство 3D-просмотра» Windows. В файле: земля с раскраской, срез по краям,
-## деревья и кусты по породам, постройки, желоба и родники, вода. Одна клетка карты —
+## деревья и кусты по породам, камни, постройки, желоба и родники, вода. Одна клетка карты —
 ## одна единица длины. Движения (ветер, течение) в файле нет — это снимок карты.
 ##
 ## Запуск: Godot_Console.exe --path . -- --no-hud --map=<имя> --model=<файл.glb>
 
 const Flora = preload("res://view/flora.gd")
 const Water3D = preload("res://view/water3d.gd")
+const Stones = preload("res://view/stones.gd")
 
 ## Сторона картинки с раскраской земли, точек.
 const TEXTURE := 4096
 ## Качество сжатия картинки земли (0…1).
 const QUALITY := 0.90
+## Цвет камней в файле модели по породе: известняк, кремень, корка (в игре — картинки).
+const STONE_PAINT := [Color(0.80, 0.70, 0.52), Color(0.34, 0.25, 0.19), Color(0.66, 0.52, 0.36)]
+## Формы камней, которые в файл модели не идут (мелочь, а весит много).
+const STONES_SKIP := ["flint"]
 const SPECIES_NAMES := {
 	"olive": "Оливы", "oak": "Дубы", "pine": "Сосны", "cypress": "Кипарисы",
 	"fig": "Смоковницы", "pomegranate": "Гранаты", "acacia": "Акации",
@@ -120,7 +125,9 @@ static func _append(to: Dictionary, from: Dictionary, xform: Transform3D, tint: 
 		to["verts"].append(xform * verts[i])
 		to["normals"].append(turn * normals[i] if has_normals else Vector3.UP)
 		var c: Color = colors[i] if has_colors else Color.WHITE
-		to["colors"].append(Color(minf(c.r * tint.r, 1.0), minf(c.g * tint.g, 1.0), minf(c.b * tint.b, 1.0), 1.0))
+		# Краска игры задана «как видит глаз», а файл модели ждёт её в линейном виде:
+		# без перевода кора, камни и постройки выходят в Blender белёсыми.
+		to["colors"].append(Color(minf(c.r * tint.r, 1.0), minf(c.g * tint.g, 1.0), minf(c.b * tint.b, 1.0), 1.0).srgb_to_linear())
 	if from["uv"].size() == verts.size():
 		to["uv"].append_array(from["uv"])
 	else:
@@ -200,10 +207,11 @@ static func save(land: Node3D, path: String) -> Error:
 	root.name = "Карта"
 	# Что есть на карте: земля, срез, растения, постройки, каменные желоба, вода.
 	var chunks := []
-	var groups := {"skirt": _new_parts(), "town": _new_parts(), "works": _new_parts(), "water": _new_parts()}
+	var groups := {"skirt": _new_parts(), "town": _new_parts(), "works": _new_parts(), "water": _new_parts(), "stones": _new_parts()}
 	var flora := {}
 	_gather(land._land, land, "skirt", chunks, groups, flora)
 	_gather(land._plants, land, "town", chunks, groups, flora)
+	_gather(land._stones, land, "stones", chunks, groups, flora)
 	_gather(land._town, land, "town", chunks, groups, flora)
 	_gather(land._blocks, land, "town", chunks, groups, flora)
 	_gather(land._works, land, "works", chunks, groups, flora)
@@ -240,7 +248,7 @@ static func save(land: Node3D, path: String) -> Error:
 	_node(root, "Земля", ground_mesh)
 
 	var stone := _paint("Камень и постройки")
-	for item: Array in [["skirt", "Срез земли"], ["town", "Постройки"], ["works", "Желоба и родники"]]:
+	for item: Array in [["skirt", "Срез земли"], ["stones", "Камни"], ["town", "Постройки"], ["works", "Желоба и родники"]]:
 		var mesh := ArrayMesh.new()
 		_surface(mesh, groups[item[0]], stone, false)
 		_node(root, item[1], mesh)
@@ -293,6 +301,19 @@ static func _gather(node: Node, land: Node3D, group: String, chunks: Array, grou
 		var base: Transform3D = land.global_transform.affine_inverse() * node.global_transform
 		for i in multi.instance_count:
 			_plant(flora, kind, base * multi.get_instance_transform(i), multi.get_instance_color(i))
+	elif node is MultiMeshInstance3D and node.has_meta("stones"):
+		# Осколки кремня — мелочь, видная только вблизи: в файл не идут.
+		if Stones.SHAPES[node.get_meta("stones")]["name"] in STONES_SKIP:
+			return
+		# Камни: в игре их красит картинка, в файл идёт ровный цвет породы и облегчённая
+		# копия формы — камней на карте тысячи.
+		var multi: MultiMesh = node.multimesh
+		var base: Transform3D = land.global_transform.affine_inverse() * node.global_transform
+		var shape: Dictionary = Stones.build(node.get_meta("stones"), node.get_meta("variant", 0), true)
+		shape["uv"] = PackedVector2Array()
+		for i in multi.instance_count:
+			var rock: Color = STONE_PAINT[clampi(roundi(multi.get_instance_custom_data(i).r), 0, STONE_PAINT.size() - 1)]
+			_append(groups["stones"], shape, base * multi.get_instance_transform(i), rock * multi.get_instance_color(i))
 	elif node is MeshInstance3D and node.mesh != null:
 		var xform: Transform3D = land.global_transform.affine_inverse() * node.global_transform
 		if node.has_meta("flora"):

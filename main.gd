@@ -18,6 +18,7 @@ const Settle = preload("res://sim/settle.gd")
 const Orbit = preload("res://view/orbit.gd")
 const Wind = preload("res://view/wind.gd")
 const Hud = preload("res://ui/hud.gd")
+const Style = preload("res://ui/style.gd")
 const Balance = preload("res://data/balance.gd")
 const Calendar = preload("res://sim/calendar.gd")
 const Roads = preload("res://sim/roads.gd")
@@ -57,6 +58,9 @@ var world3d: Node3D
 var wind := Wind.new()
 var _mode3d := false
 var _orbiting := false
+## Осмотр карты (ключ --view): панелей и инструментов нет, внизу — подсказка.
+var _viewing := false
+var _view_hint: CanvasLayer
 var _orbit_moved := 0.0
 var _last_look := []
 
@@ -228,6 +232,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if _viewing:
+			# При осмотре карты работают только камера, пауза и подсказка.
+			match event.keycode:
+				KEY_H: _view_hint.visible = not _view_hint.visible
+				KEY_SPACE: clock.set_speed(0 if clock.speed != 0 else 1)
+				KEY_HOME: world3d.orbit.home()
+			return
 		var number: int = event.keycode - KEY_1
 		if number >= 0 and number < Hud.TOOLS.size():
 			hud.select_tool(Hud.TOOLS[number])
@@ -252,6 +263,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_HOME:
 				if _mode3d:
 					world3d.orbit.home()
+
+
+## Осмотр карты (ключ --view, двойным щелчком — karta.bat): только карта и камера.
+## Панелей и инструментов нет, ничего не строится и не сохраняется; внизу подсказка,
+## как крутить, приближать и двигать (H — убрать её).
+func _view_only() -> void:
+	_viewing = true
+	hud.visible = false
+	hud.select_tool("")
+	_view_hint = CanvasLayer.new()
+	add_child(_view_hint)
+	var panel := PanelContainer.new()
+	panel.theme = Style.theme()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_bottom = -14.0
+	var label := Label.new()
+	label.text = tr("VIEW_HINT")
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(label)
+	_view_hint.add_child(panel)
 
 
 ## Поворачивает карту на четверть оборота (step: 1 — по часовой, -1 — против).
@@ -743,6 +778,7 @@ func _map_check_text() -> String:
 # --layer=<имя>  включить слой: water, bread, services, troubles
 # --shot=<файл>  сохранить снимок экрана и выйти
 # --model=<файл.glb>  выгрузить объёмную карту в файл модели (для Blender) и выйти
+# --view         осмотр карты: без панелей и инструментов, внизу — как крутить и двигать
 
 func _run_debug_args() -> void:
 	var shot := ""
@@ -769,6 +805,8 @@ func _run_debug_args() -> void:
 			map_view.show_grid = true
 		elif arg == "--no-hud":
 			hud.visible = false
+		elif arg == "--view":
+			_view_only()
 		elif arg.begins_with("--put="):
 			# Поставить постройку для снимка: --put=<вид>,<x>,<y>
 			var put := arg.trim_prefix("--put=").split(",")
