@@ -1,5 +1,6 @@
 extends SceneTree
-## Сохраняет картинку листвы, которую рисует игра (view/flora.gd), в файл
+## Сохраняет картинку листвы игры (view/flora.gd: лист веточек руководителя, а нет его —
+## нарисованную программой) в файл
 ## blender/flora_leaves.png — её берёт питомник tools/blender/flora.py, чтобы модели
 ## деревьев в Blender были с той же листвой, что и в игре.
 ##
@@ -7,7 +8,7 @@ extends SceneTree
 
 func _init() -> void:
 	var Flora = load("res://view/flora.gd")
-	var sheet: Image = Flora.paint_atlas()
+	var sheet: Image = Flora.leaf_sheet()
 	var path := "res://blender/flora_leaves.png"
 	var result := sheet.save_png(path)
 	print("Листва: %s — %d×%d, %s" % [path, sheet.get_width(), sheet.get_height(), error_string(result)])

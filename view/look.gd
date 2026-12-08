@@ -20,10 +20,17 @@ const SHADE_ENERGY := 0.68
 ## светлая земля (светлее песка, а не тёмная полоса); камень — тёплый известняк.
 const SAND_TONE := Color(0.70, 0.75, 0.81)
 const ROAD_TONE := Color(0.96, 0.97, 0.92)
-const ROCK_TONE := Color(0.92, 0.93, 0.93)
+const ROCK_TONE := Color(1.05, 1.05, 1.05)
+## Тон природных уступов холма (картинки ledge, karst, scree).
+const LEDGE_TONE := Color(1.12, 1.13, 1.13)
+## Камни: тон их картинок и цвет песка, которым они присыпаны у земли.
+const STONE_TONE := Color(0.86, 0.83, 0.77)
+const DUST := Color(0.80, 0.70, 0.50)
 ## Общий тон построек: самые светлые стены и крыши не выгорают в чистый белый.
 const BUILD_TONE := Color(0.68, 0.67, 0.64)
 
 ## Деревья светит своя программа (view/flora.gd): цвет листвы на солнце и в тени.
-const LEAF_LIT := Color(1.18, 1.02, 0.78)
-const LEAF_SHADE := Color(0.48, 0.46, 0.40)
+## Кора деревьев: поправка к картинкам коры (под свет листвы они идут без неё).
+const BARK_TONE := Color(1.0, 0.98, 0.96)
+const LEAF_LIT := Color(1.08, 1.03, 0.82)
+const LEAF_SHADE := Color(0.46, 0.47, 0.41)

@@ -55,6 +55,10 @@ const CLIFF_HILL := 0.9
 const TERRACE_STEP := RISE
 const TERRACE_WALL := 0.35
 const TERRACE_CRAGS := 0.22
+## Природный уступ: во сколько раз шире стенка там, где уступ осыпался в откос; на
+## какую долю террасы линия уступа гуляет вверх по склону.
+const LEDGE_FALLEN := 3.0
+const LEDGE_WANDER := 0.16
 ## Самая высокая гора над землёй, в уровнях (для раскраски от подножия к вершине).
 const ROCK_TOP := ROCK_WALL + ROCK_SLOPE * ROCK_REACH
 
@@ -344,18 +348,31 @@ func rock_node(c: Vector2i, i: int, j: int) -> float:
 
 
 ## Насколько уступ поднят над покатым склоном в точке карты g: склон режется на
-## террасы высотой TERRACE_STEP — короткая крутая стенка и ровная площадка за ней.
+## террасы высотой TERRACE_STEP — короткий крутой уступ и ровная площадка за ним.
+## Уступ природный: два пласта породы с полкой между ними, линия уступа гуляет, а
+## местами он осыпался в пологий откос.
 func terrace_rise(g: Vector2) -> float:
 	var low := _field_at(_base, g)
 	var e := 0.25
 	var grade := Vector2(
 		_field_at(_base, g + Vector2(e, 0)) - _field_at(_base, g - Vector2(e, 0)),
 		_field_at(_base, g + Vector2(0, e)) - _field_at(_base, g - Vector2(0, e))).length() / (2.0 * e)
+	# Где уступ осыпался: там он шире и без полки.
+	var fallen := smoothstep(0.55, 0.85, _foot.get_noise_2d(g.x * 0.45 + 40.0, g.y * 0.45 - 12.0) * 0.5 + 0.5)
 	# Какую долю террасы занимает стенка: чем положе склон, тем меньше.
-	var riser := clampf(TERRACE_WALL * grade / TERRACE_STEP, 0.02, 0.5)
+	var riser := clampf(TERRACE_WALL * lerpf(1.0, LEDGE_FALLEN, fallen) * grade / TERRACE_STEP, 0.02, 0.8)
 	var band := low / TERRACE_STEP
-	var tread := (floorf(band) + smoothstep(0.0, riser, band - floorf(band))) * TERRACE_STEP
-	return tread - low + TERRACE_CRAGS * (_crags.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
+	var part := band - floorf(band)
+	# Линия уступа гуляет: он начинается чуть выше или ниже по склону.
+	var wander := LEDGE_WANDER * (_massif.get_noise_2d(g.x * 0.9 + 7.0, g.y * 0.9 + 3.0) * 0.5 + 0.5)
+	var t := clampf((part - wander) / riser, 0.0, 1.0)
+	var beds := 0.5 * smoothstep(0.0, 0.40, t) + 0.5 * smoothstep(0.60, 1.0, t)
+	var climb := lerpf(beds, smoothstep(0.0, 1.0, t), fallen)
+	# До начала уступа земля идёт по склону, дальше поднимается до площадки; ниже
+	# склона камень не опускается нигде.
+	var start := minf(part, wander)
+	var tread := maxf((floorf(band) + start + (1.0 - start) * climb) * TERRACE_STEP, low)
+	return tread - low + TERRACE_CRAGS * (_crags.get_noise_2d(g.x, g.y) * 0.5 + 0.5) * lerpf(1.0, 0.5, fallen)
 
 
 ## Высота земли без горы в точке карты.

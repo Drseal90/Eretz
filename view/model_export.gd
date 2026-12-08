@@ -255,7 +255,7 @@ static func save(land: Node3D, path: String) -> Error:
 	# Растения: на каждую породу — своя сетка из двух частей, древесины и листвы.
 	var bark := _paint("Кора")
 	var leaves := _paint("Листва")
-	leaves.albedo_texture = ImageTexture.create_from_image(Flora.paint_atlas())
+	leaves.albedo_texture = ImageTexture.create_from_image(Flora.leaf_sheet())
 	leaves.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	leaves.alpha_scissor_threshold = 0.40
 	for species: String in Flora.names():

@@ -112,6 +112,10 @@ shader_type spatial;
 render_mode skip_vertex_transform, unshaded, cull_disabled, depth_draw_opaque;
 " + Wind.GLSL + "
 uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D bark : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec3 bark_base = vec3(0.45, 0.38, 0.32);
+uniform vec3 bark_tone = vec3(1.0);
+uniform float bark_grain = 5.0;
 uniform vec3 sway = vec3(0.1, 0.07, 0.016);
 uniform vec3 silver : source_color = vec3(0.7, 0.75, 0.65);
 uniform float flip = 0.5;
@@ -123,8 +127,12 @@ varying float gust_v;
 varying float rnd;
 varying vec2 quad;
 varying vec3 wn;
+varying vec3 grain;
+varying vec3 grain_n;
 
 void vertex() {
+	grain = VERTEX;
+	grain_n = NORMAL;
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	float size = length(MODEL_MATRIX[1].xyz);
 	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -168,7 +176,18 @@ void vertex() {
 void fragment() {
 	vec3 col = COLOR.rgb * mix(1.35, 1.0, leafy);
 	vec3 n = normalize(wn);
-	if (leafy > 0.5) {
+	if (leafy < 0.5) {
+		// Кора: картинка породы ложится на ствол и сучья с трёх сторон, волокна — вдоль
+		// ствола. Краска вершин даёт только светлее-темнее; плоды и цветы — своего цвета.
+		vec3 w3 = abs(normalize(grain_n));
+		w3.y *= 0.35;
+		w3 /= (w3.x + w3.y + w3.z);
+		vec3 skin = texture(bark, grain.zy * bark_grain).rgb * w3.x + texture(bark, grain.xz * bark_grain).rgb * w3.y + texture(bark, grain.xy * bark_grain).rgb * w3.z;
+		float base = dot(bark_base, vec3(0.333));
+		float mine = dot(COLOR.rgb, vec3(0.333));
+		float own = max(smoothstep(0.10, 0.22, distance(COLOR.rgb / max(mine, 0.001), bark_base / base)), smoothstep(1.35, 1.60, mine / base));
+		col = mix(skin * bark_tone * clamp(mine / base, 0.6, 1.3), col, own);
+	} else {
 		vec4 px = texture(leaves, UV);
 		if (px.a < 0.40) {
 			discard;
@@ -188,8 +207,15 @@ void fragment() {
 ## Где лежат модели пород; в файле — деревья <порода>_1 … _4, у каждого две части:
 ## «kora» (древесина) и «listva» (листья с картинкой листвы).
 const MODELS := "res://assets/flora/%s.glb"
+## Листва и кора — картинки руководителя (готовит tools/prepare_nature.gd): общий лист
+## веточек всех пород (ряд на породу, в ряду CLUMPS веточек, место крепления — внизу
+## посередине; у пальмы весь ряд — одна ветвь) и кора по породам; у кустов кора общая.
+## Нет файла — листву рисует программа (paint_atlas), кора — краской.
+const LEAVES := "res://assets/flora/leaves.png"
+const BARK := "res://assets/flora/bark/%s.png"
 
 static var _atlas: ImageTexture
+static var _barks := {}
 static var _models := {}
 static var _meshes := {}
 static var _shader: Shader
@@ -274,6 +300,14 @@ static func material(species: String, wind: RefCounted) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
 	mat.set_shader_parameter("leaves", atlas())
+	var skin := bark(species)
+	if skin != null:
+		mat.set_shader_parameter("bark", skin)
+		mat.set_shader_parameter("bark_base", Vector3(spec["bark"].r, spec["bark"].g, spec["bark"].b))
+		mat.set_shader_parameter("bark_tone", Vector3(Look.BARK_TONE.r, Look.BARK_TONE.g, Look.BARK_TONE.b))
+		# Высота дерева в модели — 1: чем выше порода, тем чаще повтор, чтобы рисунок
+		# коры был одного размера у оливы и у сосны.
+		mat.set_shader_parameter("bark_grain", 3.2 * float(spec["tall"][1]))
 	var s: Array = spec["sway"]
 	mat.set_shader_parameter("sway", Vector3(s[0], s[1], s[2]))
 	mat.set_shader_parameter("silver", spec["silver"])
@@ -644,10 +678,41 @@ static func _mesh(parts: Dictionary) -> ArrayMesh:
 ## весь ряд — один перистый лист).
 static func atlas() -> ImageTexture:
 	if _atlas == null:
-		var img := paint_atlas()
+		var img := leaf_sheet()
 		img.generate_mipmaps()
 		_atlas = ImageTexture.create_from_image(img)
 	return _atlas
+
+
+## Картинка листвы всех пород: лист веточек руководителя, а нет его — рисует программа.
+static func leaf_sheet() -> Image:
+	if ResourceLoader.exists(LEAVES):
+		var tex := load(LEAVES) as Texture2D
+		if tex != null:
+			var img := tex.get_image()
+			if img != null and not img.is_empty():
+				if img.is_compressed():
+					img.decompress()
+				img.convert(Image.FORMAT_RGBA8)
+				img.clear_mipmaps()
+				return img
+	return paint_atlas()
+
+
+## Картинка коры породы (у кустов — общая) или null, если её нет.
+static func bark(species: String) -> Texture2D:
+	var key := "bush" if is_bush(species) else species
+	if not _barks.has(key):
+		var path := BARK % key
+		var skin: Texture2D = null
+		if ResourceLoader.exists(path):
+			var img := (load(path) as Texture2D).get_image()
+			if img.is_compressed():
+				img.decompress()
+			img.generate_mipmaps()
+			skin = ImageTexture.create_from_image(img)
+		_barks[key] = skin
+	return _barks[key]
 
 
 static func paint_atlas() -> Image:

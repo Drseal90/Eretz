@@ -97,6 +97,7 @@ func _init() -> void:
 	_test_flora()
 	_test_water3d()
 	_test_look()
+	_test_stones()
 	_test_hill_options()
 	_test_model_export()
 	_test_settle()
@@ -3197,17 +3198,18 @@ func _test_terraces() -> void:
 	_check(highest <= top + Relief.TERRACE_CRAGS + 0.001, "уступы: камень на склоне не выше вершины холма (%.2f при вершине %.2f)" % [highest, top])
 	_check(lowest >= 0.0, "уступы: камень нигде не опускается ниже склона")
 	_check(foot_ok and seam_ok, "уступы: на границе камня высота ноль, каменные клетки сходятся без щелей")
-	# Стенка: вдоль склона высота в одном месте прыгает почти на целый уровень.
+	# Уступ: вдоль склона высота в одном месте поднимается больше чем на пол-уровня на
+	# трети клетки (уступ природный: в два пласта, местами осыпался — но крутой).
 	var jump := 0.0
 	var steps := 0
 	var before: float = relief.height_at(Vector2(8.0, 13.5))
 	for k in range(1, 91):
 		var here: float = relief.height_at(Vector2(8.0 + k * 0.1, 13.5))
-		jump = maxf(jump, here - before)
-		if here - before > 0.25 * Relief.RISE:
+		jump = maxf(jump, here - relief.height_at(Vector2(8.0 + k * 0.1 - 0.3, 13.5)))
+		if here - before > 0.1 * Relief.RISE:
 			steps += 1
 		before = here
-	_check(jump > 0.3 * Relief.RISE and steps >= 2, "уступы: склон идёт ступенями с крутыми стенками (ступеней %d, самый крутой шаг %.2f уровня)" % [steps, jump])
+	_check(jump > 0.5 * Relief.RISE and steps >= 2, "уступы: склон идёт ступенями с крутыми уступами (крутых шагов %d, самый крутой подъём %.2f на трети клетки)" % [steps, jump])
 	# Площадка террасы ровнее покатого склона рядом с ней.
 	var tread: float = absf(relief.height_at(Vector2(15.0, 13.5)) - relief.height_at(Vector2(14.2, 13.5)))
 	var bare: float = absf(relief.base_at(Vector2(15.0, 13.5)) - relief.base_at(Vector2(14.2, 13.5)))
@@ -4445,8 +4447,95 @@ func _test_look() -> void:
 	_check(shade / lit >= 0.5 and shade / lit <= 0.75, "единый вид: тень светлая (%d %% от света), не чёрная" % int(100.0 * shade / lit))
 	_check(Look.SHADE_COLOR.r > Look.SHADE_COLOR.g and Look.SHADE_COLOR.g > Look.SHADE_COLOR.b, "единый вид: тень тёплая — коричневая, а не синяя")
 	_check(Look.LEAF_SHADE.r >= Look.LEAF_SHADE.b, "единый вид: тень на листве тоже тёплая")
-	for tone: Color in [Look.SAND_TONE, Look.ROAD_TONE, Look.ROCK_TONE, Look.BUILD_TONE]:
+	for tone: Color in [Look.SAND_TONE, Look.ROAD_TONE, Look.ROCK_TONE, Look.BUILD_TONE, Look.LEDGE_TONE, Look.STONE_TONE, Look.BARK_TONE]:
 		_check(tone.r > 0.3 and tone.g > 0.3 and tone.b > 0.3, "единый вид: тон земли и построек задан")
+
+
+## Пустынные камни (view/stones.gd) и природные уступы холма (view/relief.gd).
+func _test_stones() -> void:
+	var Stones = load("res://view/stones.gd")
+	var Relief = load("res://view/relief.gd")
+	# Склон: слева низина, справа уровень 1, между ними полоса камня — уступ.
+	var w := _flat_world(48)
+	for y in 48:
+		for x in 48:
+			w.levels[w.index_of(Vector2i(x, y))] = 0 if x < 20 else 1
+			if x >= 19 and x <= 21:
+				w.terrain[w.index_of(Vector2i(x, y))] = Terrain.ROCK
+			elif x >= 40:
+				w.terrain[w.index_of(Vector2i(x, y))] = Terrain.FOREST if y < 24 else Terrain.FERTILE
+	for x in range(2, 16):
+		w.place_road(Vector2i(x, 8))
+	w.place_house(Vector2i(6, 7))
+	var list: Array = Stones.spots(w)
+	var wrong := 0
+	var foot := 0
+	var open := 0
+	var kinds := {}
+	var big := 0.0
+	for item: Array in list:
+		var spot: Vector2 = item[3]
+		var c := Vector2i(floori(spot.x), floori(spot.y))
+		if w.terrain_at(c) != Terrain.PLAIN or w.has_road(c) or w.has_house(c) or w.building_at(c) != 0:
+			wrong += 1
+		if c.x == 18 or c.x == 22:
+			foot += 1
+		elif c.x < 18:
+			open += 1
+		kinds[item[0]] = true
+		big = maxf(big, item[4])
+	_check(list.size() > 40 and wrong == 0, "камни: лежат только на открытой земле — не на дороге, не под домом, не на пашне, в лесу и на скале (камней %d, не там %d)" % [list.size(), wrong])
+	# У подножия уступа 2 столбца клеток, на открытой низине — 18: сравниваем густоту.
+	_check(foot / 2.0 > open / 18.0 * 1.5, "камни: у подножия уступа их больше, чем на чистом песке (%d на 2 ряда против %d на 18)" % [foot, open])
+	_check(kinds.size() >= 4 and big < 1.0, "камни: разные — кучки, камни, плиты, валуны; самый большой меньше клетки (%.2f)" % big)
+	_check(Stones.spots(w) == list, "камни: одна карта — одни и те же камни на тех же местах")
+	var spare := _flat_world(48)
+	var before: int = Stones.spots(spare).size()
+	for x in range(0, 48):
+		spare.place_road(Vector2i(x, 20))
+	_check(Stones.spots(spare).size() <= before, "камни: проложили дорогу — камней на ней нет")
+	var bad := PackedStringArray()
+	for shape in Stones.SHAPES.size():
+		for variant in Stones.VARIANTS:
+			var parts: Dictionary = Stones.build(shape, variant)
+			var lo := 9.0
+			var hi := -9.0
+			var wide := 0.0
+			for v: Vector3 in parts["verts"]:
+				lo = minf(lo, v.y)
+				hi = maxf(hi, v.y)
+				wide = maxf(wide, Vector2(v.x, v.z).length())
+			var n: int = parts["verts"].size()
+			if n < 12 or parts["order"].size() % 3 != 0 or n != parts["normals"].size() or n != parts["colors"].size() \
+					or lo < -0.001 or hi < 0.05 or hi > 0.7 or wide > 0.75:
+				bad.append("%s/%d" % [Stones.SHAPES[shape]["name"], variant])
+	_check(bad.is_empty(), "камни: у каждой формы три разных камня — стоят на земле, не висят и не проваливаются (плохо: %s)" % ", ".join(bad))
+	_check(Stones.build(Stones.BOULDER, 0)["verts"] != Stones.build(Stones.BOULDER, 1)["verts"], "камни: валуны одной формы не одинаковы")
+	var art := true
+	for path: String in Stones.ART:
+		art = art and ResourceLoader.exists(path)
+	for key: String in ["ledge", "crag", "karst", "scree"]:
+		art = art and ResourceLoader.exists("res://assets/terrain/%s.png" % key)
+	_check(art, "камни и уступы: картинки поверхности камня на месте")
+	# Природный уступ: ступень настоящая, но край у неё не по линейке.
+	var relief = Relief.new()
+	relief.update(w)
+	var half: float = Relief.RISE * 0.5
+	var edges := []
+	var above := 0.0
+	for y in range(4, 44, 3):
+		var edge := -1.0
+		var x := 18.0
+		while x < 23.0:
+			var here: float = relief.height_at(Vector2(x, y + 0.5))
+			above = maxf(above, here)
+			if edge < 0.0 and here >= half:
+				edge = x
+			x += 0.05
+		edges.append(edge)
+	_check(edges.min() >= 18.0, "уступ: остаётся ступенью между уровнями — подъём есть в каждом месте")
+	_check(float(edges.max()) - float(edges.min()) > 0.1, "уступ: природный — край гуляет, а не идёт по линейке (разброс %.2f клетки)" % (float(edges.max()) - float(edges.min())))
+	_check(above <= Relief.RISE * 1.0 + Relief.TERRACE_CRAGS * Relief.RISE + 0.2, "уступ: не поднимается выше верхней площадки (%.2f)" % above)
 
 
 func _test_flora() -> void:
@@ -4568,6 +4657,44 @@ func _test_flora() -> void:
 				clear += 1
 	_check(sheet.get_width() == Flora.CELL * Flora.CLUMPS and sheet.get_height() == Flora.CELL * names.size() and solid > clear * 0.1 and clear > solid * 0.1,
 		"растения: листва каждой породы нарисована программой — лист картинок %d×%d" % [sheet.get_width(), sheet.get_height()])
+	# Листва и кора с картинок руководителя.
+	var real: Image = Flora.leaf_sheet()
+	var cell: int = real.get_width() / Flora.CLUMPS
+	var off := PackedStringArray()
+	if ResourceLoader.exists(Flora.LEAVES):
+		for species: String in names:
+			var row: int = names.find(species)
+			var leaf := 0
+			var sum := 0.0
+			var stem := 0
+			for y in range(row * cell, (row + 1) * cell, 2):
+				for x in range(0, cell, 2):
+					if real.get_pixel(x, y).a > 0.5:
+						leaf += 1
+						if y >= (row + 1) * cell - cell / 8:
+							sum += x
+							stem += 1
+			# Черенок первой веточки — внизу посередине (у пальмы ветвь идёт вдоль ряда).
+			var mid := sum / maxi(stem, 1) / cell if species != "palm" else 0.5
+			if leaf < 200 or leaf * 4 > cell * cell * 0.92 or stem == 0 and species != "palm" or absf(mid - 0.5) > 0.2:
+				off.append(species)
+	_check(ResourceLoader.exists(Flora.LEAVES) and real.get_height() == cell * names.size() and off.is_empty(),
+		"растения: листва — веточки с картинок руководителя: ряд на породу, черенок внизу посередине (плохо: %s)" % ", ".join(off))
+	var no_bark := PackedStringArray()
+	for species: String in names:
+		if not ResourceLoader.exists(Flora.BARK % ("bush" if Flora.is_bush(species) else species)):
+			no_bark.append(species)
+	_check(no_bark.is_empty(), "растения: у каждой породы своя картинка коры, у кустов — общая (нет: %s)" % ", ".join(no_bark))
+	# Сосна и тамариск: четыре дерева — четыре возраста, молодое заметно ниже старого.
+	for species: String in ["pine", "tamarisk"]:
+		var tops := []
+		for model: Dictionary in Flora.models(species):
+			var top := 0.0
+			for v: Vector3 in model["verts"]:
+				top = maxf(top, v.y)
+			tops.append(top)
+		_check(tops.size() == Flora.SHAPES and tops[0] < 0.75 and tops[0] >= 0.5 and absf(tops[3] - 1.0) < 0.01 and tops[1] > tops[0],
+			"растения: %s — от молодого дерева до старого (рост молодого %.2f от старого)" % [species, tops[0] if not tops.is_empty() else 0.0])
 
 
 ## Живая вода (view/water3d.gd) и вода построек (view/build3d.gd).

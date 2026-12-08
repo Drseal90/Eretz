@@ -18,6 +18,7 @@ const Wind = preload("res://view/wind.gd")
 const Water3D = preload("res://view/water3d.gd")
 const Water = preload("res://sim/water.gd")
 const Look = preload("res://view/look.gd")
+const Stones = preload("res://view/stones.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -38,6 +39,8 @@ const WET_REACH := 2
 ## Дальше PLANT_FAR клеток от камеры дерево показано облегчённой копией.
 const PLANT_CHUNK := 16
 const PLANT_FAR := 46.0
+## Камни собраны кусками карты по столько клеток.
+const STONE_CHUNK := 24
 ## Каменный жёлоб: ширина, высота бортика, шаг точек по земле; длина ручья от родника.
 const TROUGH_WIDE := 0.15
 const TROUGH_RIM := 0.06
@@ -56,13 +59,15 @@ uniform sampler2D extra : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D rock : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D cliff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D wall : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D karst : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D crag : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ledge : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D scree : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
 uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
 uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
+uniform vec3 ledge_tone = vec3(0.9, 0.9, 0.9);
 uniform vec2 map_size = vec2(80.0, 80.0);
 uniform float level_h = 0.41;
 uniform float grid = 0.0;
@@ -107,28 +112,37 @@ void fragment() {
 	col = mix(col, col * vec3(0.80, 0.74, 0.66), rim * 0.55);
 	col = mix(col, trod, way);
 
+	// Щебень: на голой земле пятнами лежит мелкий камень — земля не бывает пустой.
+	vec3 rubble = texture(scree, g / 4.0).rgb;
+	float gravel = smoothstep(0.56, 0.76, n1 + (n3 - 0.5) * 0.28) * (1.0 - green) * (1.0 - way) * (1.0 - smoothstep(0.4, 0.7, e.a));
+	col = mix(col, rubble * ledge_tone * vec3(0.98, 0.95, 0.90), gravel * 0.60);
+
 	// Камень. Крутые грани — обрыв со слоями породы, пологие — выветренный верх;
-	// у подножия — осыпь. На склоне холма крутая грань — кладка подпорной стены.
+	// у подножия — осыпь. На склоне холма крутая грань — природный уступ известняка.
 	float stone = smoothstep(0.22, 0.50, c.g + (n2 - 0.5) * 0.22);
 	vec2 face = vec2(abs(fn.x), abs(fn.z)) / (abs(fn.x) + abs(fn.z) + 0.0001);
 	face = smoothstep(0.25, 0.75, face);
 	float up = wp.y / level_h;
-	vec3 crag = texture(cliff, vec2(g.y / 3.2, -up / 3.4)).rgb * face.x + texture(cliff, vec2(g.x / 3.2, -up / 3.4)).rgb * face.y;
-	vec3 masonry = texture(wall, vec2(g.y / 1.5, -up / 1.5)).rgb * face.x + texture(wall, vec2(g.x / 1.5, -up / 1.5)).rgb * face.y;
-	vec3 top = texture(rock, g / 7.0).rgb;
+	vec3 bluff = texture(crag, vec2(g.y / 4.0, -up / 8.0)).rgb * face.x + texture(crag, vec2(g.x / 4.0, -up / 8.0)).rgb * face.y;
+	vec3 scarp = texture(ledge, vec2(g.y / 1.5, -up / 3.66)).rgb * face.x + texture(ledge, vec2(g.x / 1.5, -up / 3.66)).rgb * face.y;
+	vec3 top = texture(karst, g / 5.0).rgb;
 	// Слои породы: полосы по высоте, чуть наклонённые и рваные.
 	float beds = texture(noise, vec2(up * 0.23 + n1 * 0.10 + g.x * 0.004, 0.31 + n2 * 0.03)).r;
 	float bed_line = smoothstep(0.42, 0.5, abs(fract(up * 1.9 + n2 * 0.6) - 0.5));
 	float side = smoothstep(0.10, 0.34, steep + (n3 - 0.5) * 0.08);
-	vec3 mount = mix(top * vec3(1.04, 1.01, 0.95), crag * (0.80 + 0.42 * beds) * (1.0 - 0.16 * bed_line), side);
+	vec3 mount = mix(top, bluff * (0.88 + 0.24 * beds) * (1.0 - 0.06 * bed_line), side);
 	// Трава и кустики на пологих полках горы.
-	float ledge = (1.0 - smoothstep(0.03, 0.12, steep)) * smoothstep(0.52, 0.68, n2) * smoothstep(0.75, 1.0, c.g);
-	mount = mix(mount, texture(grass, g / 5.0).rgb * vec3(0.78, 0.84, 0.50), ledge * 0.55);
-	// Осыпь у подножия: мелкий светлый щебень на границе камня и земли.
-	float scree = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
-	mount = mix(mount, top * vec3(0.98, 0.93, 0.84) * (0.9 + 0.2 * n3), scree * (1.0 - side) * 0.7);
+	float perch = (1.0 - smoothstep(0.03, 0.12, steep)) * smoothstep(0.52, 0.68, n2) * smoothstep(0.75, 1.0, c.g);
+	mount = mix(mount, texture(grass, g / 5.0).rgb * vec3(0.78, 0.84, 0.50), perch * 0.55);
+	// Осыпь у подножия: щебень на границе камня и земли.
+	float foot = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
+	mount = mix(mount, rubble, foot * (1.0 - side) * 0.8);
 	mount *= rock_tone;
-	vec3 terrace = mix(mix(col, top, 0.30), masonry * masonry * vec3(1.02, 0.94, 0.78), smoothstep(0.07, 0.22, steep));
+	// Уступ холма: на крутой грани — пласты известняка; наверху и у подножия — плиты
+	// и щебень, между которыми видна земля.
+	float brow = smoothstep(0.08, 0.26, steep + (n3 - 0.5) * 0.07);
+	vec3 shelf = mix(col, mix(rubble, top, smoothstep(0.35, 0.65, n2)) * ledge_tone, 0.40 + 0.40 * smoothstep(0.35, 0.70, n1 + foot * 0.3));
+	vec3 terrace = mix(shelf, scarp * ledge_tone * (0.90 + 0.22 * beds), brow);
 	vec3 rocky = mix(mount, terrace, smoothstep(0.35, 0.65, e.g));
 	col = mix(col, rocky, stone);
 
@@ -173,6 +187,8 @@ var show_grid := false:
 var _sun: DirectionalLight3D
 var _land: Node3D
 var _plants: Node3D
+var _stones: Node3D
+var _stone_mat: ShaderMaterial
 var _town: Node3D
 var _people: Node3D
 var _blocks: Node3D
@@ -228,6 +244,8 @@ func _ready() -> void:
 	add_child(_land)
 	_plants = Node3D.new()
 	add_child(_plants)
+	_stones = Node3D.new()
+	add_child(_stones)
 	_town = Node3D.new()
 	add_child(_town)
 	_people = Node3D.new()
@@ -249,7 +267,7 @@ func _ready() -> void:
 	shader.code = LAND_SHADER
 	_land_mat = ShaderMaterial.new()
 	_land_mat.shader = shader
-	for file in ["sand", "grass", "rock", "cliff", "wall", "road"]:
+	for file in ["sand", "grass", "karst", "crag", "ledge", "scree", "road"]:
 		_land_mat.set_shader_parameter(file, _art(ART_GROUND + file + ".png"))
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -260,7 +278,7 @@ func _ready() -> void:
 	noise_img.generate_mipmaps()
 	_land_mat.set_shader_parameter("noise", ImageTexture.create_from_image(noise_img))
 	_land_mat.set_shader_parameter("level_h", RISE)
-	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE]]:
+	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE], ["ledge_tone", Look.LEDGE_TONE]]:
 		_land_mat.set_shader_parameter(tone[0], Vector3(tone[1].r, tone[1].g, tone[1].b))
 	_land_mat.set_shader_parameter("grid", 1.0 if show_grid else 0.0)
 	Water3D.prepare(_land_mat, wind)
@@ -372,6 +390,7 @@ func _sync() -> void:
 		_cover_key = cover_key
 		_build_cover()
 		_build_plants()
+		_build_stones()
 	_sync_town()
 	_sync_works()
 	var blocks_key := hash(world.roads)
@@ -504,7 +523,7 @@ func _near_step(c: Vector2i) -> bool:
 
 ## Две картинки «что где лежит», по точке на клетку: шейдер земли сам сглаживает
 ## границы. cover: трава, камень, лес, вода. extra: дорога, склон холма (там камень —
-## подпорная стена), пучки сухой травы, двор под постройкой.
+## природный уступ), пучки сухой травы, двор под постройкой.
 func _build_cover() -> void:
 	var w: int = world.width
 	var h: int = world.height
@@ -521,7 +540,7 @@ func _build_cover() -> void:
 				1.0 if t == Terrain.WATER or t == Terrain.SEA else 0.0))
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var yard: bool = world.building_at(c) != 0 or world.has_house(c)
-			# Кладка стены — только там, где рядом и правда уступ; гора в низине у холма
+			# Уступ — только там, где рядом и правда перепад уровней; гора в низине у холма
 			# остаётся горой.
 			var slope: float = relief.hill_at(Vector2(x + 0.5, y + 0.5))
 			if slope > 0.0 and t == Terrain.ROCK and not _near_step(c):
@@ -621,6 +640,51 @@ func _build_plants() -> void:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			node.extra_cull_margin = 4.0
 			_plants.add_child(node)
+
+
+# --- Камни ---
+
+## Пустынные камни (view/stones.gd): где какой лежит, решает Stones.spots; здесь они
+## ставятся на землю. Камни одной формы в одном куске карты рисуются разом.
+func _build_stones() -> void:
+	for child in _stones.get_children():
+		child.queue_free()
+	if _stone_mat == null:
+		_stone_mat = Stones.material()
+	var lists := {}
+	for spot: Array in Stones.spots(world):
+		var at: Vector2 = spot[3]
+		var key := [spot[0], spot[1], int(at.x) / STONE_CHUNK, int(at.y) / STONE_CHUNK]
+		if not lists.has(key):
+			lists[key] = []
+		lists[key].append(spot)
+	for key: Array in lists:
+		var items: Array = lists[key]
+		var spec: Dictionary = Stones.SHAPES[key[0]]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.use_colors = true
+		multi.use_custom_data = true
+		multi.mesh = Stones.mesh(key[0], key[1])
+		multi.instance_count = items.size()
+		for i in items.size():
+			var spot: Array = items[i]
+			var at: Vector2 = spot[3]
+			var size: float = spot[4]
+			var roll := hash(at)
+			var v := 0.90 + (roll % 17) / 100.0
+			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[5]).scaled(Vector3.ONE * size), Vector3(at.x, relief.height_at(at) * RISE - 0.01, at.y)))
+			multi.set_instance_color(i, Color(v, v * (0.97 + ((roll >> 5) % 7) / 100.0), v * (0.94 + ((roll >> 9) % 9) / 100.0)))
+			# Вторая запись — сколько раз картинка повторяется на камне: чем он крупнее, тем чаще.
+			multi.set_instance_custom_data(i, Color(float(spot[2]), 1.4 + size * 2.0, 0, 0))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = multi
+		node.material_override = _stone_mat
+		node.set_meta("stones", key[0])
+		node.visibility_range_end = spec["far"]
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if spec["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.extra_cull_margin = 1.0
+		_stones.add_child(node)
 
 
 # --- Постройки ---

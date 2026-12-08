@@ -20,8 +20,10 @@
 сами тянутся к свету — к точкам, рассыпанным по форме кроны (так растут настоящие
 деревья: ветка идёт туда, где свободно). Толщина ветки складывается из толщин тех
 веток, что из неё растут. На концах веток — листья: изогнутые листы с картинкой
-пучка листвы этой породы (blender/flora_leaves.png — её рисует игра, см.
-tools/dump_leaves.gd). Пальма собирается отдельно: ствол в кольцах, венец перистых
+веточки этой породы; черенок веточки (низ картинки) сидит на конце ветки. Картинка —
+blender/flora_leaves.png: лист веточек руководителя, его сохраняет
+tools/dump_leaves.gd. У сосны и тамариска четыре дерева — четыре возраста и облика
+(FORMS), по листам форм руководителя. Пальма собирается отдельно: ствол в кольцах, венец перистых
 листьев, сухая «юбка» и гроздья фиников.
 
 Размеры в рецептах — в долях высоты дерева; модель выходит в клетках карты
@@ -112,6 +114,35 @@ SPECIES = {
                      bark=(0.36, 0.31, 0.25)),
 }
 
+# Возрасты и облики: поправки к рецепту породы для дерева с этим номером. size — рост
+# рядом с самым высоким деревом породы; sweep — ствол заметно наклонён (ветер), carry —
+# насколько крона уходит за наклоном ствола. Сосна и тамариск — по листам форм
+# руководителя: молодое дерево, зрелое, наклонённое ветром, старое.
+FORMS = {
+    # Сосна: молодая — пирамидкой до земли; зрелая — голый ствол и крона облаком;
+    # наклонённая ветром; старая — высокий ствол и плоский зонт.
+    "pine": [
+        dict(size=0.62, crown="cone", fork=0.12, leader=0.96, low=0.12, wide=0.27, limbs=0, lean=0.03, gnarl=0.01,
+             seeds=190, reach=0.18, kill=0.060, step=0.040, cards=120, card=0.150, rise=0.25, thick=0.036),
+        dict(size=0.86, crown="cloud", fork=0.50, leader=0.80, low=0.50, wide=0.36, lean=0.08, gnarl=0.05),
+        dict(size=0.90, crown="cloud", fork=0.50, leader=0.72, low=0.52, wide=0.40, lean=0.34, sweep=True, carry=1.25,
+             gnarl=0.03, thick=0.044),
+        dict(size=1.0, crown="umbrella", fork=0.64, leader=0.0, low=0.72, wide=0.54, lean=0.07, gnarl=0.04, limbs=5,
+             thick=0.046, seeds=210, cards=130, card=0.180, rise=0.04),
+    ],
+    # Тамариск: молодой — куст в несколько стволиков; зрелый — короткий толстый ствол и
+    # широкая плакучая крона; наклонённый; старый — в несколько стволов, ветви до земли.
+    "tamarisk": [
+        dict(size=0.62, stems=5, crown="ball", fork=0.0, low=0.10, wide=0.30, thick=0.030, cards=70, card=0.240,
+             seeds=110, rise=0.20),
+        dict(size=0.86, crown="weep", fork=0.20, low=0.22, wide=0.50, thick=0.066, limbs=4, rise=-0.02),
+        dict(size=0.84, crown="weep", fork=0.24, low=0.24, wide=0.46, thick=0.070, lean=0.30, sweep=True, carry=1.0,
+             limbs=4, rise=-0.02, gnarl=0.04),
+        dict(size=1.0, crown="weep", fork=0.11, low=0.14, wide=0.62, thick=0.078, limbs=3, seeds=230, cards=150,
+             card=0.230, rise=-0.05, flute=0.18, flare=1.9),
+    ],
+}
+
 
 def lerp(a, b, t):
     return a + (b - a) * t
@@ -178,6 +209,13 @@ def crown_point(spec, rng, lumps, inner):
         lift = rng.uniform(-0.15, 1.0)
         r = wide * math.sqrt(max(1.0 - lift * lift, 0.05)) * shell
         return Vector((math.cos(a) * r, math.sin(a) * r, lerp(low + 0.10, 0.96, (lift + 0.15) / 1.15)))
+    if kind == "weep":
+        # Тамариск: широкий купол, края свисают к земле.
+        lift = rng.uniform(-0.2, 1.0)
+        r = wide * math.sqrt(max(1.0 - lift * lift, 0.05)) * shell
+        base = low + (1.0 - low) * 0.40
+        z = base + lift * (0.96 - base) - 0.34 * (1.0 - low) * (r / wide) ** 2
+        return Vector((math.cos(a) * r, math.sin(a) * r, max(z, 0.10)))
     if kind == "ball":
         lift = rng.uniform(-0.8, 1.0)
         r = wide * math.sqrt(max(1.0 - lift * lift, 0.05)) * shell
@@ -224,6 +262,14 @@ def start_tree(spec, rng, seeds):
     sk = Skeleton()
     step = spec["step"]
     lean = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), 0.0)) * spec["lean"]
+    if spec.get("sweep"):
+        # Дерево, наклонённое ветром: наклон в полную силу, крона уходит за стволом.
+        lean = lean.normalized() * spec["lean"] if lean.length > 1e-6 else Vector((spec["lean"], 0.0, 0.0))
+    carry = spec.get("carry", 0.0)
+    if carry:
+        for p in seeds:
+            p.x += lean.x * carry
+            p.y += lean.y * carry
     top_z = max(spec["fork"], spec["leader"])
     # Ствол: от земли до развилки (или до вершины, если ствол идёт сквозь крону).
     knots = [Vector((0.0, 0.0, 0.0))]
@@ -513,6 +559,10 @@ def leaves(parts, sk, r, kids, tip, spec, rng, row, bush, far=False):
     grow = clamp(math.sqrt(want / max(len(sites), 1)), 1.0, 1.35)
     low = spec["low"]
     heart = Vector((0.0, 0.0, 0.10 if bush else lerp(low, 1.0, 0.42)))
+    if spec.get("carry") and sites:
+        # Крона ушла за наклонённым стволом — её середина там, где листва.
+        heart.x = sum(sk.at[i].x for i in sites) / len(sites)
+        heart.y = sum(sk.at[i].y for i in sites) / len(sites)
     stance = spec["stance"]
     for index, i in enumerate(sites):
         p = sk.at[i]
@@ -548,7 +598,8 @@ def leaves(parts, sk, r, kids, tip, spec, rng, row, bush, far=False):
             face = right.cross(upward)
             turn = rng.uniform(-0.5, 0.5)
             right, face = right * math.cos(turn) + face * math.sin(turn), face * math.cos(turn) - right * math.sin(turn)
-            center = p + upward * size * 0.30
+            # Черенок веточки (низ картинки) — у конца ветки.
+            center = p + upward * size * 0.44
             card(parts, center, right, upward, face, size, 0.16, row, clump, rng.random() < 0.5, tint, flutter, heart, not far)
             if not far:
                 dim = (tint[0] * 0.90, tint[1] * 0.90, tint[2] * 0.90)
@@ -573,16 +624,19 @@ def leaves(parts, sk, r, kids, tip, spec, rng, row, bush, far=False):
             side.normalize()
             face = side.cross(ahead)
             d = ahead
-        spin = rng.uniform(0.0, TAU)
-        ax = d * math.cos(spin) + side * math.sin(spin)
-        ay = side * math.cos(spin) - d * math.sin(spin)
-        center = p + d * size * 0.22 + face * size * 0.07
+        # Веточка растёт из конца ветки наружу: черенок (низ картинки) — у ветки.
+        spin = rng.uniform(-0.45, 0.45)
+        ay = d * math.cos(spin) + side * math.sin(spin)
+        ax = side * math.cos(spin) - d * math.sin(spin)
+        center = p + ay * size * 0.42 + face * size * 0.05
         card(parts, center, ax, ay, face, size, 0.20, row, clump, rng.random() < 0.5, tint, flutter, heart, not far)
         if far:
             continue
+        # Вторая веточка стоит над веткой — крона пышная и сбоку.
         dim = (tint[0] * 0.90, tint[1] * 0.90, tint[2] * 0.90)
         tall = 0.55 if stance == "flat" else 0.90
-        card(parts, center + face * size * 0.04, d, face * tall, side, size * 0.92, 0.10, row, rng.randrange(CLUMPS), rng.random() < 0.5, dim, flutter, heart, False)
+        lift = face * tall + d * 0.35
+        card(parts, p + d * size * 0.10 + lift * size * 0.42, side, lift, d, size * 0.92, 0.10, row, rng.randrange(CLUMPS), rng.random() < 0.5, dim, flutter, heart, False)
     return sites
 
 
@@ -700,7 +754,10 @@ def palm(parts, spec, rng, row, far=False):
 
 def grow(species, shape, far=False):
     """Одно растение; far — его облегчённая копия для дальнего вида."""
-    spec = SPECIES[species]
+    spec = dict(SPECIES[species])
+    forms = FORMS.get(species)
+    if forms:
+        spec.update(forms[shape % len(forms)])
     row = ROWS.index(species)
     rng = random.Random("%s/%d" % (species, shape))
     parts = Parts()
@@ -724,6 +781,9 @@ def grow(species, shape, far=False):
         for i in sites[:spec["fruits"]]:
             at = sk.at[i] + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1.5, 0.2))) * 0.04
             fruit(parts, at, 0.030, spec["fruit"], rng)
+    size = spec.get("size", 1.0)
+    if size != 1.0:
+        parts.verts = [(v[0] * size, v[1] * size, v[2] * size) for v in parts.verts]
     return parts
 
 

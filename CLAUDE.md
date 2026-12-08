@@ -58,8 +58,10 @@
   `blender -b -P tools/blender/flora.py`, затем `--import`; он же пишет
   `blender/flora.blend` — все модели рядом. Ключи питомника после `--`:
   `--only=<порода>` (только показать, файлы не пишет), `--shot=<файл.png>`,
-  `--far-shot=<файл.png>`. Картинку листвы рисует игра (`Flora.paint_atlas`), для
-  Blender её сохраняет `tools/dump_leaves.gd` в `blender/flora_leaves.png`.
+  `--far-shot=<файл.png>`. Листва — веточки с картинок руководителя
+  (`Flora.leaf_sheet`; нет файла — рисует программа, `Flora.paint_atlas`), для Blender
+  её сохраняет `tools/dump_leaves.gd` в `blender/flora_leaves.png`. У сосны и
+  тамариска четыре дерева — четыре возраста (`FORMS` в питомнике).
 - На карту модели ставит `view/flora.gd`: `Flora.models` читает файл породы,
   `Flora.tree` отдаёт сетку дерева (полную или облегчённую), что где растёт —
   `Flora.grows`, список пород — `SPECIES`. Нет файла породы — дерево выращивает
@@ -70,9 +72,27 @@
 - Живая вода объёмного вида — `view/water3d.gd`: вода построек (`Kit.pools` в
   `view/build3d.gd`, уровень по запасу), желоба, родники и сток — `_sync_works` в
   `view/land3d.gd`. Что куда течёт, решают правила `sim/water.gd`.
-- Цвета земли объёмного вида (песок, скала, трава, дорога в `LAND_SHADER`
-  `view/land3d.gd`) подогнаны по замерам под образец руководителя от 2026-12-07 —
-  менять только по его слову.
+- Единый стиль игры — `design/STYLE.md` (образец руководителя `design/stil_obrazec.jpg`
+  от 2026-12-08, промпты под стиль — `design/PROMPTS_3D.md`). Общий тон объёмной карты
+  — только в `view/look.gd`: солнце, свет и тень, тон песка, дороги, камня, уступов,
+  камней, построек, коры и листвы; подогнано по замерам образца — менять по слову
+  руководителя. Сама раскраска земли — `LAND_SHADER` в `view/land3d.gd`.
+- Картинки природы от ChatGPT (`assets/from_chatgpt/`, в git не хранятся) готовит
+  `Godot_Console.exe --headless --path . --script res://tools/prepare_nature.gd`
+  (ключ `-- --only=<land|stones|bark|leaves>`), затем `--import`: камень уступов и гор
+  — `assets/terrain/<ledge|crag|karst|scree>.png`, поверхность камней —
+  `assets/terrain/stone_<lime|flint|crust>.png`, кора — `assets/flora/bark/<порода>.png`
+  (у кустов общая `bush.png`), листва — `assets/flora/leaves.png` (ряд на породу,
+  четыре веточки, черенок внизу посередине). После новой листвы — `tools/dump_leaves.gd`
+  и питомник деревьев.
+- Уступы холма — природные (не кладка): форму даёт `terrace_rise` в `view/relief.gd`
+  (два пласта, край гуляет, местами осыпь). Пустынные камни — `view/stones.gd`
+  (формы лепит программа, где что лежит — `Stones.spots`: только открытая земля,
+  гуще у подножия уступов); на карту их ставит `_build_stones` в `view/land3d.gd`.
+  Камни — украшение: на правила не влияют.
+- Живая проверка игры (настоящее окно, подставные мышь и клавиши, снимки, скорость):
+  `Godot_Console.exe --path . --script res://tools/live_test.gd -- --map=giva_relief
+  --settle --months=54 --out=<папка для снимков>`. Ничего не сохраняет.
 - Террасные горы: `sim/terrace_gen.gd` — стены по уступам, проезды, почва за стеной,
   отчёт по ярусам (стройка, поля, цистерны, колодцы, шаги от входа). В `draw.json`
   это настройка `farm_terraces` (`{"soil": доля}`); новую гору с террасами делает
