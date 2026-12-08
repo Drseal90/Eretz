@@ -85,6 +85,7 @@ func _init() -> void:
 	_test_mountains()
 	_test_terraces()
 	_test_giva_relief()
+	_test_hevron()
 	_test_terrace_walls()
 	_test_map_turn()
 	_test_orbit()
@@ -3238,6 +3239,48 @@ func _test_terraces() -> void:
 						if absf(relief.rock_node(c, k, m) - fresh.rock_node(c, k, m)) > 0.0001:
 							same = false
 	_check(same, "уступы: после смены уровня частичный пересчёт даёт то же, что расчёт с нуля")
+
+
+## Карта Хеврона по физико-географическому макету (missions/hevron/README.md):
+## настоящие высоты, тель на отроге под Джебель-Румейдой, родник у теля, долина.
+func _test_hevron() -> void:
+	var map: RefCounted = MapFile.load_map("res://missions/hevron")
+	_check(map != null, "Хеврон: карта читается")
+	if map == null:
+		return
+	_check(map.width == 140 and map.height == 140 and map.climate == "hills", "Хеврон: 140×140 клеток, климат «горы»")
+	_check(MapCheck.check(map).is_empty(), "Хеврон: проверка карты без замечаний")
+	var tel := Vector2i(37, 70)
+	var cave := Vector2i(109, 66)
+	_check(map.level_at(tel) == 3, "Хеврон: тель стоит высоко, на третьем уровне")
+	# Над телем с юго-запада господствует Джебель-Румейда (источники: тель трудно оборонять).
+	var above := 0
+	for dy in range(0, 40):
+		for dx in range(-30, 10):
+			var c := tel + Vector2i(dx, dy)
+			if map.in_bounds(c) and map.level_at(c) == 4:
+				above += 1
+	_check(above > 100, "Хеврон: к юго-западу от теля — гора выше него")
+	_check(map.level_at(cave) < map.level_at(tel) and map.has_road(cave), "Хеврон: поле Махпела ниже теля, к нему ведёт дорога")
+	var springs: Array[Vector2i] = []
+	var valley := 0
+	var water := 0
+	for i in map.terrain.size():
+		if map.terrain[i] == Terrain.SPRING:
+			springs.append(map.cell_of(i))
+		elif map.terrain[i] == Terrain.WATER:
+			water += 1
+		elif map.terrain[i] == Terrain.FERTILE and map.levels[i] == 0:
+			valley += 1
+	_check(springs.size() == 1 and absi(springs[0].x - tel.x) + absi(springs[0].y - tel.y) <= 20 and springs[0].x > tel.x, "Хеврон: один родник — у восточного подножия теля")
+	_check(MapCheck.stats(map)["springs"] == 1, "Хеврон: до родника можно дойти от входа")
+	_check(valley >= 3000 and water == 6, "Хеврон: дно долины возделано, в долине водоём")
+	_check(map.entry.y == 139 and map.exit_point.y == 0 and map.has_road(tel), "Хеврон: дорога с юга на север, вход с юга, ветка на тель")
+	var old := 0
+	for id in map.buildings:
+		if map.buildings[id]["type"] in ["vineyard", "olive_grove"]:
+			old += 1
+	_check(old == 5, "Хеврон: три старых виноградника и две старые масличные рощи")
 
 
 ## Карта Гивы, снятая с 3D-модели холма (Blender), и её приведение к принятому виду.
