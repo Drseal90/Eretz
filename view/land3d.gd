@@ -196,6 +196,12 @@ var _fauna: Node3D
 var _fauna_mats := {}
 ## Места цветущих кустов — их запоминает расстановка растений, по ним селятся бабочки и пчёлы.
 var _blooms := []
+## Камни карты (список Stones.spots): на больших греются ящерицы.
+var _stone_spots := []
+## Высоты земли картинкой: по ней шейдер живности ставит зверей на землю.
+var _heights: ImageTexture
+var _heights_scale := Vector2.ONE
+var _heights_bias := Vector2.ZERO
 var _town: Node3D
 var _people: Node3D
 var _blocks: Node3D
@@ -487,6 +493,12 @@ func _build_land() -> void:
 			node.material_override = _land_mat
 			_land.add_child(node)
 	_build_skirt(high, nx, ny)
+	var picture := Image.create_from_data(nx, ny, false, Image.FORMAT_RF, high.to_byte_array())
+	picture.convert(Image.FORMAT_RH)
+	_heights = ImageTexture.create_from_image(picture)
+	_heights_scale = Vector2(float(SUB) / nx, float(SUB) / ny)
+	_heights_bias = Vector2(0.5 / nx, 0.5 / ny)
+	_fauna_ground()
 	_land_mat.set_shader_parameter("map_size", Vector2(w, h))
 
 
@@ -673,7 +685,8 @@ func _build_stones() -> void:
 	if _stone_mat == null:
 		_stone_mat = Stones.material()
 	var lists := {}
-	for spot: Array in Stones.spots(world):
+	_stone_spots = Stones.spots(world)
+	for spot: Array in _stone_spots:
 		var at: Vector2 = spot[3]
 		var key := [spot[0], spot[1], int(at.x) / STONE_CHUNK, int(at.y) / STONE_CHUNK]
 		if not lists.has(key):
@@ -711,14 +724,14 @@ func _build_stones() -> void:
 
 # --- Живность ---
 
-## Птицы и насекомые (view/fauna.gd): кто где живёт, решает Fauna.spots; здесь они
+## Птицы, насекомые и звери (view/fauna.gd): кто где живёт, решает Fauna.spots; здесь они
 ## ставятся над землёй. Летают сами — путь считает шейдер. Птицы — одним куском на
 ## вид, насекомые — кусками карты: издали их не видно и рисовать не нужно.
 func _build_fauna() -> void:
 	for child in _fauna.get_children():
 		child.queue_free()
 	var lists := {}
-	for spot: Array in Fauna.spots(world, _blooms):
+	for spot: Array in Fauna.spots(world, _blooms, _stone_spots):
 		var kind: int = spot[0]
 		var at: Vector2 = spot[1]
 		var far: float = Fauna.KINDS[kind]["far"]
@@ -761,6 +774,15 @@ func _build_fauna() -> void:
 			# Птицы улетают далеко от своего места: кусок считается видимым над всей картой.
 			node.custom_aabb = AABB(Vector3(-span, -10.0, -span), Vector3(world.width + span * 2.0, 60.0, world.height + span * 2.0))
 		_fauna.add_child(node)
+	_fauna_ground()
+
+
+## Звери ходят по земле: шейдер живности берёт её высоту из картинки высот.
+func _fauna_ground() -> void:
+	for kind: int in _fauna_mats:
+		_fauna_mats[kind].set_shader_parameter("heights", _heights)
+		_fauna_mats[kind].set_shader_parameter("heights_scale", _heights_scale)
+		_fauna_mats[kind].set_shader_parameter("heights_bias", _heights_bias)
 
 
 # --- Постройки ---

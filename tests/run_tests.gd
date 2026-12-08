@@ -4581,8 +4581,14 @@ func _test_fauna() -> void:
 		var order: PackedInt32Array = parts["order"]
 		var fine: bool = verts.size() >= 6 and order.size() % 3 == 0 and parts["normals"].size() == verts.size() and parts["uv"].size() == verts.size()
 		var span := 0.0
+		var nose := -1.0
+		var tail := 1.0
+		var feet := 1.0
 		for v in verts:
 			span = maxf(span, absf(v.x))
+			nose = maxf(nose, v.z)
+			tail = minf(tail, v.z)
+			feet = minf(feet, v.y)
 			var twin := false
 			for o in verts:
 				if o.is_equal_approx(Vector3(-v.x, v.y, v.z)):
@@ -4592,12 +4598,88 @@ func _test_fauna() -> void:
 		for index in order:
 			if index < 0 or index >= verts.size():
 				fine = false
-		if not fine or absf(span - 0.5) > 0.01:
+		if kind in Fauna.GROUND:
+			# Зверь: длина тела — единица, стоит на земле, у каждой точки есть оттенок.
+			if absf(nose - tail - 1.0) > 0.06 or absf(feet) > 0.01 or parts["colors"].size() != verts.size():
+				fine = false
+		elif absf(span - 0.5) > 0.01:
+			fine = false
+		if not fine:
 			bad.append(Fauna.KINDS[kind]["name"])
-	_check(bad.is_empty(), "живность: у каждого вида сетка цела, крылья одинаковые, размах — единица (не так: %s)" % ", ".join(bad))
+	_check(bad.is_empty(), "живность: у каждого вида сетка цела, левая и правая стороны одинаковые; у птиц размах — единица, звери длиной в единицу стоят на земле (не так: %s)" % ", ".join(bad))
 	var sizes: Array = Fauna.KINDS.map(func(spec: Dictionary) -> float: return spec["size"])
 	_check(sizes[Fauna.BEE] < sizes[Fauna.BUTTERFLY] and sizes[Fauna.BUTTERFLY] < sizes[Fauna.FLOCK] and sizes[Fauna.FLOCK] < sizes[Fauna.WEDGE] and sizes[Fauna.WEDGE] < sizes[Fauna.SOAR] and sizes[Fauna.SOAR] < 1.0, "живность: пчела меньше бабочки, бабочка меньше птицы, орёл — самый большой и меньше клетки")
 	_check(Look.FAUNA_LIT.get_luminance() > Look.FAUNA_SHADE.get_luminance() * 1.4 and Look.FAUNA_SHADE.get_luminance() > 0.3, "живность: на свету светлее, в тени — не чёрная (общий тон в view/look.gd)")
+	# --- Звери: ящерицы на больших камнях, даманы на скалах, газели вдали от людей ---
+	var Rocks = load("res://view/stones.gd")
+	var zoo := _flat_world(90)
+	for y in range(10, 16):
+		for x in range(10, 16):
+			zoo.terrain[zoo.index_of(Vector2i(x, y))] = Terrain.ROCK
+	for y in range(70, 76):
+		for x in range(70, 76):
+			zoo.terrain[zoo.index_of(Vector2i(x, y))] = Terrain.ROCK
+	for x in range(60, 86):
+		zoo.place_road(Vector2i(x, 68))
+	zoo.place_house(Vector2i(72, 67))
+	var rocks := []
+	for k in 120:
+		# Большие камни вперемешку с мелкими: ящерице годятся только большие.
+		rocks.append([k % 6, k % 3, 0, Vector2(3.3 + k % 12 * 7.1, 22.4 + k / 12 * 4.3), 0.6, 0.0])
+	var beasts: Array = Fauna.spots(zoo, [], rocks)
+	var lizards := 0
+	var lizard_wrong := 0
+	var hyraxes := 0
+	var hyrax_wrong := 0
+	var herds := {}
+	var gazelle_wrong := 0
+	for item: Array in beasts:
+		var at: Vector2 = item[1]
+		var c := Vector2i(floori(at.x), floori(at.y))
+		match item[0]:
+			Fauna.LIZARD:
+				lizards += 1
+				var seat := false
+				for rock: Array in rocks:
+					if rock[3] == at and Rocks.SHAPES[rock[0]]["name"] in Fauna.LIZARD_STONES:
+						seat = true
+				if not seat or item[2] < 0.05:
+					lizard_wrong += 1
+			Fauna.HYRAX:
+				hyraxes += 1
+				if at.distance_to(Vector2(13, 13)) > 4.5 or Fauna._people_near(zoo, c, Fauna.HYRAX_SHY - 1):
+					hyrax_wrong += 1
+			Fauna.GAZELLE:
+				herds[item[3].r] = herds.get(item[3].r, 0) + 1
+				var reach: float = item[3].b * 1.45
+				if Fauna._people_near(zoo, c, Fauna.GAZELLE_SHY - 3) or not Terrain.can_build(zoo.terrain_at(c)) \
+						or at.x - reach < 0.0 or at.y - reach < 0.0 or at.x + reach > 90.0 or at.y + reach > 90.0:
+					gazelle_wrong += 1
+	_check(lizards > 3 and lizards < 60 and lizard_wrong == 0, "звери: ящерицы сидят только на больших камнях — на валуне, глыбе, плите — и на их верхушке (ящериц %d, не там %d)" % [lizards, lizard_wrong])
+	_check(hyraxes >= 2 and hyrax_wrong == 0, "звери: даманы — колонией на скале, и не на той, что рядом с домом и дорогой (даманов %d, не там %d)" % [hyraxes, hyrax_wrong])
+	var small := 0
+	for herd: float in herds:
+		if herds[herd] < 3:
+			small += 1
+	_check(herds.size() >= 2 and herds.size() <= Fauna.GAZELLE_HERDS and small == 0 and gazelle_wrong == 0, "звери: газели — стадами от трёх голов, на открытой земле, вдали от домов и дорог, и за край карты не уходят (стад %d, не там %d)" % [herds.size(), gazelle_wrong])
+	_check(Fauna.spots(zoo, [], rocks) == beasts and Fauna.spots(zoo).filter(func(item: Array) -> bool: return item[0] == Fauna.LIZARD).is_empty(), "звери: одна карта — одни и те же звери; нет камней — нет ящериц")
+	# Застроили луг: стадо на нём больше не пасётся.
+	var crowded := _flat_world(90)
+	for y in range(4, 90, 8):
+		for x in range(0, 90):
+			crowded.place_road(Vector2i(x, y))
+	_check(Fauna.spots(crowded).filter(func(item: Array) -> bool: return item[0] == Fauna.GAZELLE).is_empty(), "звери: где кругом дороги — газелей нет")
+	# Уступ: луг газелей не пересекает перепад высот.
+	var stepped := _flat_world(60)
+	for y in 60:
+		for x in 60:
+			stepped.levels[stepped.index_of(Vector2i(x, y))] = (x / 6) % 2
+	_check(Fauna.spots(stepped).filter(func(item: Array) -> bool: return item[0] == Fauna.GAZELLE).is_empty(), "звери: на изрезанной уступами земле газели не пасутся — им нужен ровный луг")
+	_check(Fauna.share(Fauna.LIZARD, 3, 0.0, 0.0) > Fauna.share(Fauna.LIZARD, 10, 0.0, 0.0) * 4.0 and Fauna.share(Fauna.LIZARD, 3, 0.5, 0.0) == 0.0, "звери: ящерицы греются в тёплые месяцы, зимой их почти нет, в дождь — нет вовсе")
+	_check(Fauna.share(Fauna.GAZELLE, 10, 0.0, 0.0) == 1.0 and Fauna.share(Fauna.GAZELLE, 10, 0.9, 0.0) == 0.0 and Fauna.share(Fauna.HYRAX, 5, 0.0, 0.9) == 0.0 and Fauna.share(Fauna.HYRAX, 5, 0.0, 0.0) == 1.0, "звери: газели и даманы видны круглый год, в ливень и пыльную бурю уходят в укрытие")
+	_check(Fauna.stone_top(Rocks.BOULDER, 0) > 0.1 and Fauna.stone_top(Rocks.BOULDER, 0) < 0.6 and Fauna.stone_top(Rocks.SLAB, 1) < Fauna.stone_top(Rocks.BOULDER, 1), "звери: ящерица сидит на верхушке камня — на валуне выше, чем на плите")
+	var beast_sizes: Array = Fauna.KINDS.map(func(spec: Dictionary) -> float: return spec["size"])
+	_check(beast_sizes[Fauna.LIZARD] < beast_sizes[Fauna.HYRAX] and beast_sizes[Fauna.HYRAX] < beast_sizes[Fauna.GAZELLE] and beast_sizes[Fauna.GAZELLE] < 0.8, "звери: ящерица меньше дамана, даман меньше газели, газель меньше клетки")
 	# Живность — украшение: правила её не знают.
 	var rules := 0
 	for path in ["res://sim/world.gd", "res://sim/month.gd", "res://sim/water.gd"]:
