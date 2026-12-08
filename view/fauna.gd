@@ -12,6 +12,8 @@ extends RefCounted
 ## сидят кучками на скалах и перебегают с места на место; стада газелей пасутся на
 ## открытой земле вдали от домов и дорог — идут, встают, опускают голову к траве.
 ## Звери ходят по земле: её высоту шейдер берёт из картинки высот карты (`heights`).
+## Газелей и даманов ведёт view/herds.gd: они замечают людей, убегают и прячутся,
+## обходят деревья и камни. Шейдер только ставит их на землю и шевелит ноги и шею.
 ##
 ## Кто где живёт, решает `spots` (по карте, всегда одинаково). Летают все сами: путь
 ## каждой птицы и бабочки считает видеокарта по времени (шейдер), игра их по кадрам не
@@ -81,9 +83,11 @@ const BEE_SWARM := 5
 const LIZARD_STONES := ["boulder", "block", "slab"]
 const LIZARD_RATE := 0.22
 ## Колония даманов — одна на квадрат HYRAX_BLOCK клеток, если в нём есть скала, до
-## которой от домов, дорог и построек не ближе HYRAX_SHY клеток.
+## которой от домов и построек не ближе HYRAX_SHY клеток, а от дороги — HYRAX_ROAD:
+## мимо дороги даманы живут, от прохожих прячутся в щели (view/herds.gd).
 const HYRAX_BLOCK := 14
 const HYRAX_SHY := 4
+const HYRAX_ROAD := 1
 const HYRAX_COLONIES := 14
 ## Стадо газелей — одно на квадрат GAZELLE_BLOCK клеток: ровная открытая земля на
 ## GAZELLE_ROOM клеток вокруг, и до домов, дорог и построек не ближе GAZELLE_SHY клеток.
@@ -128,19 +132,6 @@ float ground(vec2 xz) {
 	return textureLod(heights, xz * heights_scale + heights_bias, 0.0).r;
 }
 
-// Шаг газели: идёт чуть больше половины времени, потом стоит. Возвращает, сколько
-// пути пройдено; f — доля текущего шага.
-float stroll(float t, vec4 d, out float f) {
-	float u = t * d.g + d.a * 50.0;
-	f = fract(u);
-	return floor(u) + smoothstep(0.0, 0.55, f);
-}
-
-vec2 graze_at(float s, vec4 d) {
-	float a = s * 0.8 + d.a * 6.2832;
-	return vec2(cos(a) + 0.4 * cos(2.3 * a + d.a * 9.0), sin(a * 0.9 + d.a * 12.0) + 0.4 * sin(1.7 * a)) * d.b;
-}
-
 // Где живность в миг t: d — её числа (зерно, скорость, размах пути, своё зерно).
 vec3 path(float t, vec4 d, vec3 home) {
 	float p = d.r * 6.2832;
@@ -164,20 +155,9 @@ vec3 path(float t, vec4 d, vec3 home) {
 		// Ящерица: сидит на своём камне.
 		return home;
 	}
-	if (mode == 7) {
-		// Даман: сидит и изредка перебегает на новое место рядом.
-		float tt = t * d.g + d.a * 50.0;
-		float i = floor(tt);
-		vec3 a = hop(i + d.a * 91.0);
-		vec3 b = hop(i + 1.0 + d.a * 91.0);
-		vec2 at = home.xz + mix(a.xz, b.xz, smoothstep(0.0, 0.12, fract(tt))) * d.b;
-		return vec3(at.x, ground(at), at.y);
-	}
-	if (mode == 8) {
-		// Газель: бредёт по своему лугу, останавливаясь.
-		float f;
-		vec2 at = home.xz + graze_at(stroll(t, d, f), d);
-		return vec3(at.x, ground(at), at.y);
+	if (mode >= 7) {
+		// Даман и газель: где зверь, решает игра (view/herds.gd), здесь — только земля.
+		return vec3(home.x, ground(home.xz), home.z);
 	}
 	if (mode == 4) {
 		// Стрекоза: висит на месте и рывком перелетает.
@@ -224,8 +204,13 @@ void vertex() {
 	vec3 home = MODEL_MATRIX[3].xyz;
 	float size = length(MODEL_MATRIX[0].xyz);
 	// Сколько живности сейчас видно: лишние прячутся (птицы стаи и клина — вместе).
-	float lot = (mode == 1 || mode == 2 || mode == 8) ? fract(d.r * 7.13) : fract(d.r * 7.13 + d.a * 3.71);
-	if (lot > share) {
+	float lot = (mode == 1 || mode == 2) ? fract(d.r * 7.13) : fract(d.r * 7.13 + d.a * 3.71);
+	if (mode >= 7) {
+		// Газелей и даманов ведёт игра: место и поворот — в матрице, в числах — фаза
+		// шага, ход (0 стоит, 1 идёт, 2 бежит), поза (-1 насторожился, 1 щиплет траву)
+		// и виден ли зверь.
+		size *= d.a;
+	} else if (lot > share) {
 		size = 0.0;
 	}
 	if (mode == 2) {
@@ -243,27 +228,18 @@ void vertex() {
 	fwd.y *= 0.5;
 	float moving = 0.0;
 	float graze = 0.0;
+	float alert = 0.0;
 	if (mode == 6) {
 		// Ящерица то и дело поворачивается на камне.
 		float tt = t * 0.11 * d.g + d.a * 40.0;
 		float yaw = d.r * 6.2832 + mix(hop(floor(tt) + d.a * 17.0).x, hop(floor(tt) + 1.0 + d.a * 17.0).x, smoothstep(0.0, 0.05, fract(tt))) * 1.3;
 		fwd = vec3(cos(yaw), 0.0, sin(yaw));
 	}
-	if (mode == 7) {
-		float tt = t * d.g + d.a * 50.0;
-		float i = floor(tt);
-		vec2 way = hop(i + 1.0 + d.a * 91.0).xz - hop(i + d.a * 91.0).xz;
-		fwd = vec3(way.x, 0.0, way.y);
-		moving = 1.0 - step(0.12, fract(tt));
-	}
-	if (mode == 8) {
-		float f;
-		float s = stroll(t, d, f);
-		vec2 way = graze_at(s + 0.03, d) - graze_at(s, d);
-		fwd = vec3(way.x, 0.0, way.y);
-		moving = f < 0.55 ? sin(f / 0.55 * 3.1416) : 0.0;
-		// Не на каждой остановке газель щиплет траву: иногда просто стоит и смотрит.
-		graze = smoothstep(0.60, 0.70, f) * (1.0 - smoothstep(0.90, 0.98, f)) * step(0.35, fract(hop(floor(t * d.g + d.a * 50.0) + d.a * 7.0).y * 3.7));
+	if (mode >= 7) {
+		fwd = MODEL_MATRIX[2].xyz;
+		moving = d.g;
+		graze = max(d.b, 0.0);
+		alert = max(-d.b, 0.0);
 	}
 	if (mode >= 6) {
 		// Зверь стоит по склону: нос выше или ниже хвоста.
@@ -288,25 +264,34 @@ void vertex() {
 		// в прозрачности цвета — шея и голова (у них 0).
 		float p = d.a * 40.0;
 		float head = 1.0 - COLOR.a;
+		float walk = min(moving, 1.0);
+		float run = max(moving - 1.0, 0.0);
 		if (mode == 6) {
 			// Ящерица отжимается: приподнимает перед тела.
 			float push = max(0.0, sin(t * 8.0 + p)) * smoothstep(0.55, 0.9, sin(t * 0.45 + p * 3.0));
 			v.y += max(v.z + 0.1, 0.0) * 0.30 * push;
 		} else {
-			float gait = mode == 7 ? 16.0 : 7.5;
-			v.z += UV.x * sin(t * gait + p) * (mode == 7 ? 0.16 : 0.10) * moving;
-			v.y += abs(UV.x) * max(0.0, cos(t * gait + p) * sign(UV.x)) * 0.05 * moving;
+			// Фазу шага считает игра по пройденному пути: ноги не скользят по земле.
+			float ph = d.r;
+			v.z += UV.x * sin(ph) * (mode == 7 ? 0.16 : 0.10 + 0.12 * run) * walk;
+			v.y += abs(UV.x) * max(0.0, cos(ph) * sign(UV.x)) * (0.05 + 0.05 * run) * walk;
 			if (mode == 8) {
-				// Шея с головой опускается к траве: поворот вокруг плеч.
+				// Шея с головой опускается к траве: поворот вокруг плеч. Насторожилась —
+				// шея прямее и выше; на бегу — вытянута вперёд.
 				vec2 pivot = vec2(0.60, 0.19);
 				vec2 arm = v.yz - pivot;
-				float turn = graze * 1.75 * head;
+				float turn = (graze * 1.75 - alert * 0.20 + run * 0.40) * head;
 				v.yz = pivot + vec2(arm.x * cos(turn) - arm.y * sin(turn), arm.y * cos(turn) + arm.x * sin(turn));
 				// И сама чуть припадает на передние ноги: нос достаёт до травы.
 				v.y -= graze * max(v.z, 0.0) * 0.32 * step(0.03, v.y);
+				// На бегу газель идёт прыжками.
+				v.y += run * 0.10 * (0.5 + 0.5 * sin(ph * 2.0));
 			} else {
-				// Даман на бегу подпрыгивает.
-				v.y += 0.06 * moving * abs(sin(t * gait + p));
+				// Даман на бегу подпрыгивает; насторожился — встаёт столбиком.
+				v.y += 0.06 * walk * abs(sin(ph));
+				float rear = alert * max(v.z + 0.28, 0.0);
+				v.y += rear * 0.55;
+				v.z -= rear * 0.30;
 			}
 		}
 	} else {
@@ -502,7 +487,7 @@ static func spots(world: RefCounted, blooms: Array = [], stones: Array = []) -> 
 			for attempt in 24:
 				var roll := _hash(bx + attempt * 5, by - attempt * 3, 61)
 				var c := Vector2i(bx + roll % HYRAX_BLOCK, by + (roll >> 8) % HYRAX_BLOCK)
-				if not world.in_bounds(c) or world.terrain[c.y * w + c.x] != Terrain.ROCK or _people_near(world, c, HYRAX_SHY):
+				if not world.in_bounds(c) or world.terrain[c.y * w + c.x] != Terrain.ROCK or not hyrax_quiet(world, c):
 					continue
 				colonies += 1
 				# На уступе колония сидит у его верхнего края, а не на отвесной стенке.
@@ -543,13 +528,20 @@ static func spots(world: RefCounted, blooms: Array = [], stones: Array = []) -> 
 
 
 ## Есть ли дорога, дом или постройка не дальше reach клеток от клетки c.
-static func _people_near(world: RefCounted, c: Vector2i, reach: int) -> bool:
+## roads = false — дороги не в счёт, только дома и постройки.
+static func _people_near(world: RefCounted, c: Vector2i, reach: int, roads := true) -> bool:
 	for y in range(maxi(c.y - reach, 0), mini(c.y + reach, world.height - 1) + 1):
 		for x in range(maxi(c.x - reach, 0), mini(c.x + reach, world.width - 1) + 1):
 			var n := Vector2i(x, y)
-			if world.has_road(n) or world.has_house(n) or world.building_at(n) != 0:
+			if (roads and world.has_road(n)) or world.has_house(n) or world.building_at(n) != 0:
 				return true
 	return false
+
+
+## Спокойно ли колонии даманов у клетки c: дома и постройки — не ближе HYRAX_SHY
+## клеток, дорога — не вплотную.
+static func hyrax_quiet(world: RefCounted, c: Vector2i) -> bool:
+	return not _people_near(world, c, HYRAX_SHY, false) and not _people_near(world, c, HYRAX_ROAD)
 
 
 ## Годится ли место под стадо: вокруг клетки c на GAZELLE_ROOM клеток — ровная

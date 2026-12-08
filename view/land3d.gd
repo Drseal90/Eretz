@@ -20,6 +20,7 @@ const Water = preload("res://sim/water.gd")
 const Look = preload("res://view/look.gd")
 const Stones = preload("res://view/stones.gd")
 const Fauna = preload("res://view/fauna.gd")
+const Herds = preload("res://view/herds.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -198,6 +199,15 @@ var _fauna_mats := {}
 var _blooms := []
 ## Камни карты (список Stones.spots): на больших греются ящерицы.
 var _stone_spots := []
+## Газели и даманы: как они себя ведут, решает view/herds.gd; здесь их рисуют.
+var _herds: RefCounted = Herds.new()
+var _herds_world: RefCounted
+## Вид зверя -> [узел, номера зверей в _herds.animals].
+var _herd_nodes := {}
+## Деревья и кусты открытой земли: звери их обходят. Vector3(x, y, радиус).
+var _plant_spots := []
+## Где сейчас люди на улицах (клетки): их замечают звери.
+var _people_at := PackedVector2Array()
 ## Высоты земли картинкой: по ней шейдер живности ставит зверей на землю.
 var _heights: ImageTexture
 var _heights_scale := Vector2.ONE
@@ -329,6 +339,7 @@ func set_world(new_world: RefCounted) -> void:
 	_plants_key = 0
 	_blocks_key = 0
 	_works_key = 0
+	_herds_world = null
 	for key in _standing:
 		_standing[key][0].queue_free()
 	_standing.clear()
@@ -374,6 +385,7 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_sync()
 	_sync_people()
+	_sync_herds(delta)
 	# Ветер шагает вместе с погодой (view/weather_view.gd); без неё — сам.
 	if weather == null:
 		wind.step(delta, 0.0, 0.0)
@@ -613,6 +625,7 @@ func _build_plants() -> void:
 					wet[n.y * w + n.x] = 1
 	var lists := {}
 	_blooms.clear()
+	_plant_spots.clear()
 	for y in h:
 		for x in w:
 			var c := Vector2i(x, y)
@@ -637,6 +650,8 @@ func _build_plants() -> void:
 				var tall: float = Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
 				if species in Fauna.BLOOMING:
 					_blooms.append(spot)
+				if t == Terrain.PLAIN:
+					_plant_spots.append(Vector3(spot.x, spot.y, 0.26 if Flora.is_bush(species) else 0.20))
 				var v := 0.90 + ((roll >> 11) % 21) / 100.0
 				var tint := Color(v * (0.95 + ((roll >> 15) % 11) / 100.0), v, v * (0.88 + ((roll >> 18) % 17) / 100.0))
 				var key := [species, roll % Flora.SHAPES, x / PLANT_CHUNK, y / PLANT_CHUNK]
@@ -731,8 +746,12 @@ func _build_fauna() -> void:
 	for child in _fauna.get_children():
 		child.queue_free()
 	var lists := {}
-	for spot: Array in Fauna.spots(world, _blooms, _stone_spots):
+	var spots: Array = Fauna.spots(world, _blooms, _stone_spots)
+	for spot: Array in spots:
 		var kind: int = spot[0]
+		if kind == Fauna.HYRAX or kind == Fauna.GAZELLE:
+			# Этих ведёт игра (view/herds.gd): им — свои куски, см. _build_herds.
+			continue
 		var at: Vector2 = spot[1]
 		var far: float = Fauna.KINDS[kind]["far"]
 		var key := [kind, int(at.x) / FAUNA_CHUNK if far > 0.0 else 0, int(at.y) / FAUNA_CHUNK if far > 0.0 else 0]
@@ -774,7 +793,73 @@ func _build_fauna() -> void:
 			# Птицы улетают далеко от своего места: кусок считается видимым над всей картой.
 			node.custom_aabb = AABB(Vector3(-span, -10.0, -span), Vector3(world.width + span * 2.0, 60.0, world.height + span * 2.0))
 		_fauna.add_child(node)
+	_build_herds(spots)
 	_fauna_ground()
+
+
+## Газели и даманы. Новая карта — звери расселяются заново (Fauna.spots); на прежней
+## карте что-то построили — стада остаются, где были, а потревоженные уходят.
+func _build_herds(spots: Array) -> void:
+	var blocks: Array = _plant_spots.duplicate()
+	for stone: Array in _stone_spots:
+		if Stones.SHAPES[stone[0]]["name"] in Fauna.LIZARD_STONES:
+			blocks.append(Vector3(stone[3].x, stone[3].y, float(stone[4]) * 0.42))
+	if _herds_world != world:
+		_herds_world = world
+		_herds.setup(world, spots, blocks)
+	else:
+		_herds.resync(world, blocks)
+	_herd_nodes.clear()
+	var lists := {}
+	for i in _herds.animals.size():
+		var kind: int = _herds.animals[i]["kind"]
+		if not lists.has(kind):
+			lists[kind] = []
+		lists[kind].append(i)
+	for kind: int in lists:
+		var spec: Dictionary = Fauna.KINDS[kind]
+		if not _fauna_mats.has(kind):
+			_fauna_mats[kind] = Fauna.material(kind)
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.use_colors = true
+		multi.use_custom_data = true
+		multi.mesh = Fauna.mesh(kind)
+		multi.instance_count = lists[kind].size()
+		for k in lists[kind].size():
+			multi.set_instance_color(k, _herds.animals[lists[kind][k]]["tint"])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = multi
+		node.material_override = _fauna_mats[kind]
+		node.set_meta("fauna", kind)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if spec["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Стадо может убежать далеко: кусок считается видимым над всей картой.
+		node.custom_aabb = AABB(Vector3(-2.0, -10.0, -2.0), Vector3(world.width + 4.0, 60.0, world.height + 4.0))
+		_fauna.add_child(node)
+		_herd_nodes[kind] = [node, lists[kind]]
+	_sync_herds(0.0)
+
+
+## Шаг поведения зверей и их места на карте. Высоту земли и наклон по склону
+## добавляет шейдер живности.
+func _sync_herds(delta: float) -> void:
+	if _herd_nodes.is_empty():
+		return
+	var rain: float = weather.rain() if weather != null else 0.0
+	var dust: float = weather.dust() if weather != null else 0.0
+	for kind: int in _herd_nodes:
+		_herds.sheltered[kind] = Fauna.share(kind, world.month, rain, dust) <= 0.0
+	if delta > 0.0:
+		_herds.step(delta, _people_at)
+	for kind: int in _herd_nodes:
+		var multi: MultiMesh = _herd_nodes[kind][0].multimesh
+		var list: Array = _herd_nodes[kind][1]
+		var size: float = Fauna.KINDS[kind]["size"]
+		for k in list.size():
+			var a: Dictionary = _herds.animals[list[k]]
+			var pos: Vector2 = a["pos"]
+			multi.set_instance_transform(k, Transform3D(Basis(Vector3.UP, a["yaw"]).scaled(Vector3.ONE * size), Vector3(pos.x, 0.0, pos.y)))
+			multi.set_instance_custom_data(k, Color(a["phase"], a["move"], a["pose"], a["show"]))
 
 
 ## Звери ходят по земле: шейдер живности берёт её высоту из картинки высот.
@@ -915,6 +1000,7 @@ func _sync_people() -> void:
 	if walkers == null:
 		return
 	var list: Array = walkers._walkers
+	_people_at.clear()
 	while _figures.size() < list.size():
 		var node := MeshInstance3D.new()
 		node.material_override = _build_mat
@@ -933,6 +1019,7 @@ func _sync_people() -> void:
 		var a := Vector2(path[k]) + Vector2(0.5, 0.5)
 		var b := Vector2(path[k + 1]) + Vector2(0.5, 0.5)
 		var g := a.lerp(b, walker["at"] - k)
+		_people_at.append(g)
 		var kind := "goods"
 		var cloth := Build3D.TUNIC
 		match int(walker["kind"]):

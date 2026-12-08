@@ -99,6 +99,7 @@ func _init() -> void:
 	_test_look()
 	_test_stones()
 	_test_fauna()
+	_test_herds()
 	_test_hill_options()
 	_test_model_export()
 	_test_settle()
@@ -4616,12 +4617,13 @@ func _test_fauna() -> void:
 	for y in range(10, 16):
 		for x in range(10, 16):
 			zoo.terrain[zoo.index_of(Vector2i(x, y))] = Terrain.ROCK
-	for y in range(70, 76):
+	for y in range(70, 74):
 		for x in range(70, 76):
 			zoo.terrain[zoo.index_of(Vector2i(x, y))] = Terrain.ROCK
 	for x in range(60, 86):
 		zoo.place_road(Vector2i(x, 68))
 	zoo.place_house(Vector2i(72, 67))
+	zoo.place_house(Vector2i(72, 69))
 	var rocks := []
 	for k in 120:
 		# Большие камни вперемешку с мелкими: ящерице годятся только большие.
@@ -4656,7 +4658,23 @@ func _test_fauna() -> void:
 						or at.x - reach < 0.0 or at.y - reach < 0.0 or at.x + reach > 90.0 or at.y + reach > 90.0:
 					gazelle_wrong += 1
 	_check(lizards > 3 and lizards < 60 and lizard_wrong == 0, "звери: ящерицы сидят только на больших камнях — на валуне, глыбе, плите — и на их верхушке (ящериц %d, не там %d)" % [lizards, lizard_wrong])
-	_check(hyraxes >= 2 and hyrax_wrong == 0, "звери: даманы — колонией на скале, и не на той, что рядом с домом и дорогой (даманов %d, не там %d)" % [hyraxes, hyrax_wrong])
+	_check(hyraxes >= 2 and hyrax_wrong == 0, "звери: даманы — колонией на скале, и не на той, что рядом с домом (даманов %d, не там %d)" % [hyraxes, hyrax_wrong])
+	# Дорога мимо скалы колонии не мешает (от прохожих даманы прячутся); вплотную — мешает.
+	var wayside := _flat_world(28)
+	for y in range(10, 14):
+		for x in range(10, 14):
+			wayside.terrain[wayside.index_of(Vector2i(x, y))] = Terrain.ROCK
+	for x in range(2, 26):
+		wayside.place_road(Vector2i(x, 16))
+	var by_road: int = Fauna.spots(wayside).filter(func(item: Array) -> bool: return item[0] == Fauna.HYRAX).size()
+	for x in range(2, 26):
+		wayside.place_road(Vector2i(x, 14))
+		wayside.place_road(Vector2i(x, 9))
+	for y in range(9, 15):
+		wayside.place_road(Vector2i(9, y))
+		wayside.place_road(Vector2i(14, y))
+	var at_road: int = Fauna.spots(wayside).filter(func(item: Array) -> bool: return item[0] == Fauna.HYRAX).size()
+	_check(by_road >= 2 and at_road == 0, "звери: дорога в трёх клетках от скалы даманам не мешает, дорога вплотную — мешает (даманов %d и %d)" % [by_road, at_road])
 	var small := 0
 	for herd: float in herds:
 		if herds[herd] < 3:
@@ -4686,6 +4704,238 @@ func _test_fauna() -> void:
 		if FileAccess.get_file_as_string(path).contains("fauna"):
 			rules += 1
 	_check(rules == 0, "живность: правила игры о ней не знают — это украшение")
+
+
+## Прогон поведения зверей: seconds секунд шагами по 0.05. Возвращает, сколько раз
+## видимая газель оказалась не на открытой земле (в лесу, на скале, на дороге).
+func _herd_run(herds: RefCounted, w: RefCounted, seconds: float, people: PackedVector2Array = PackedVector2Array()) -> int:
+	var off := 0
+	for i in int(seconds / 0.05):
+		herds.step(0.05, people)
+		for a: Dictionary in herds.animals:
+			if a["kind"] != 8 or a["show"] < 0.5:
+				continue
+			var c := Vector2i(floori(a["pos"].x), floori(a["pos"].y))
+			if not w.in_bounds(c) or not Terrain.can_build(w.terrain_at(c)) or w.has_road(c):
+				off += 1
+	return off
+
+
+## Пять газелей одним стадом вокруг клетки (40, 40).
+func _herd_spots(Fauna: GDScript) -> Array:
+	var spots := []
+	for k in 5:
+		spots.append([Fauna.GAZELLE, Vector2(40.5 + (k % 3 - 1) * 0.9, 40.1 + (k / 3) * 0.9), 0.0, Color(0.5, 0.08, 1.4, k / 5.0), Color.WHITE])
+	return spots
+
+
+func _test_herds() -> void:
+	var Fauna = load("res://view/fauna.gd")
+	var Herds = load("res://view/herds.gd")
+	# Карта: открытое поле, к востоку от стада — полоса леса.
+	var w := _flat_world(80)
+	for y in range(20, 61):
+		for x in range(48, 52):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.FOREST
+	var spots := _herd_spots(Fauna)
+	var home := Vector2.ZERO
+	for spot: Array in spots:
+		home += spot[1] / 5.0
+	# --- Спокойно пасутся ---
+	var herds = Herds.new()
+	herds.setup(w, spots)
+	_check(herds.herds.size() == 1 and herds.animals.size() == 5 and herds.herds[0]["state"] == Herds.GRAZE, "стада: пять газелей с одним зерном — одно стадо, оно пасётся")
+	var off := 0
+	var grazed := 0.0
+	var walked := 0.0
+	for chunk in 30:
+		off += _herd_run(herds, w, 3.0)
+		for a: Dictionary in herds.animals:
+			grazed = maxf(grazed, a["pose"])
+			walked = maxf(walked, a["move"])
+	var strayed := 0
+	var stirred := 0
+	for k in 5:
+		var a: Dictionary = herds.animals[k]
+		if a["pos"].distance_to(home) > Herds.TETHER + Herds.SPREAD + 0.5:
+			strayed += 1
+		if a["pos"].distance_to(spots[k][1]) > 0.3:
+			stirred += 1
+	_check(herds.herds[0]["state"] == Herds.GRAZE and off == 0 and strayed == 0 and stirred >= 3 and grazed > 0.9 and walked > 0.5 and walked <= 1.01,
+		"стада: без людей газели бродят шагом рядом со своим местом и щиплют траву (ушли далеко %d, сдвинулись %d, вне луга %d)" % [strayed, stirred, off])
+	# --- Насторожились: человек в 7,5 клетки ---
+	herds = Herds.new()
+	herds.setup(w, spots)
+	var west: Vector2 = spots[0][1]
+	var man := PackedVector2Array([west + Vector2(-7.5, 0.0)])
+	_herd_run(herds, w, 3.0, man)
+	var staring := 0
+	for k in 5:
+		var a: Dictionary = herds.animals[k]
+		var to_man: Vector2 = (man[0] - a["pos"]).normalized()
+		if a["speed"] == 0.0 and a["pose"] < -0.9 and Vector2(sin(a["yaw"]), cos(a["yaw"])).dot(to_man) > 0.9 and a["pos"].distance_to(spots[k][1]) < 0.3:
+			staring += 1
+	_check(herds.herds[0]["state"] == Herds.ALERT and staring == 5, "стада: человек в %.1f клетки — газели замерли, подняли головы и смотрят на него (так стоят %d из 5)" % [7.5, staring])
+	# Человек ушёл — снова пасутся.
+	_herd_run(herds, w, Herds.CALM_TIME + 2.0)
+	_check(herds.herds[0]["state"] == Herds.GRAZE and herds.animals[0]["pose_goal"] >= 0.0, "стада: человек ушёл — стадо постояло и снова пасётся")
+	# --- Бегут: человек в 4 клетках ---
+	herds = Herds.new()
+	herds.setup(w, spots)
+	man = PackedVector2Array([west + Vector2(-4.0, 0.0)])
+	_herd_run(herds, w, 0.6, man)
+	var bolted: bool = herds.herds[0]["state"] == Herds.FLEE
+	var fast := 0.0
+	off = 0
+	for chunk in 24:
+		off += _herd_run(herds, w, 0.5, man)
+		for a: Dictionary in herds.animals:
+			fast = maxf(fast, a["move"])
+	var close := 0
+	var apart := 0
+	for a: Dictionary in herds.animals:
+		if a["pos"].distance_to(man[0]) < Herds.GAZELLE_ALERT:
+			close += 1
+		if a["pos"].distance_to(herds.herds[0]["at"]) > 2.5:
+			apart += 1
+	_check(bolted and fast > 1.8 and close == 0 and apart == 0 and off == 0 and herds.herds[0]["at"].distance_to(man[0]) > 14.0,
+		"стада: человек в 4 клетках — стадо срывается бегом, уходит далеко и держится вместе; в лес не забегает (рядом с человеком %d, отбились %d, вне луга %d)" % [close, apart, off])
+	_check(herds.herds[0]["state"] in [Herds.CALM, Herds.GRAZE], "стада: отбежав, газели стоят и смотрят назад, потом пасутся")
+	var new_home: Vector2 = herds.herds[0]["at"]
+	_herd_run(herds, w, 40.0)
+	_check(herds.herds[0]["state"] == Herds.GRAZE and herds.herds[0]["home"].distance_to(new_home) < 0.01 and herds.animals[0]["pos"].distance_to(new_home) < Herds.TETHER + Herds.SPREAD + 0.5, "стада: на прежнее место стадо не возвращается — пасётся там, куда убежало")
+	# Одна карта и одни люди — одно и то же поведение.
+	var twin = Herds.new()
+	twin.setup(w, spots)
+	_herd_run(twin, w, 0.6, man)
+	_herd_run(twin, w, 12.0, man)
+	_herd_run(twin, w, 40.0)
+	_check(twin.animals[3]["pos"].is_equal_approx(herds.animals[3]["pos"]), "стада: одна карта и одни прохожие — звери ведут себя одинаково")
+	# --- Обходят камень ---
+	var field := _flat_world(80)
+	herds = Herds.new()
+	herds.setup(field, spots, [Vector3(44.0, 40.5, 0.5)])
+	var runner: Dictionary = herds.animals[0]
+	runner["pos"] = Vector2(41.5, 40.5)
+	runner["yaw"] = PI * 0.5
+	runner["goal"] = Vector2(46.5, 40.5)
+	runner["going"] = true
+	runner["rest"] = 100.0
+	var gap := 9.0
+	var side := 0.0
+	for i in 600:
+		herds.step(0.05)
+		gap = minf(gap, runner["pos"].distance_to(Vector2(44.0, 40.5)))
+		side = maxf(side, absf(runner["pos"].y - 40.5))
+	_check(gap >= 0.5 + Herds.BODY - 0.02 and side > 0.4 and runner["pos"].distance_to(Vector2(46.5, 40.5)) < 0.2, "стада: газель обходит большой камень на пути и доходит до места (ближе всего к середине камня %.2f клетки)" % gap)
+	# --- Уходят от стройки ---
+	herds = Herds.new()
+	herds.setup(field, spots)
+	for y in range(30, 51):
+		field.place_road(Vector2i(43, y))
+	herds.resync(field)
+	bolted = herds.herds[0]["state"] == Herds.FLEE
+	# Новое место стада — там, куда оно прибежало (пастись оно потом будет вокруг него).
+	off = _herd_run(herds, field, 8.0)
+	var at: Vector2 = herds.herds[0]["home"]
+	apart = 0
+	for a: Dictionary in herds.animals:
+		if a["pos"].distance_to(at) > 2.5:
+			apart += 1
+	off += _herd_run(herds, field, 40.0)
+	_check(bolted and off == 0 and apart == 0 and not Fauna._people_near(field, Vector2i(floori(at.x), floori(at.y)), Fauna.GAZELLE_SHY - 1),
+		"стада: рядом проложили дорогу — стадо уходит на тихое место, не ближе %d клеток от неё (ушло на %.1f клетки)" % [Fauna.GAZELLE_SHY, at.distance_to(home)])
+	# Стройка вдалеке стадо не тревожит.
+	var before: Vector2 = herds.herds[0]["home"]
+	field.place_road(Vector2i(70, 70))
+	herds.resync(field)
+	_check(herds.herds[0]["state"] != Herds.FLEE and herds.herds[0]["home"] == before, "стада: стройка вдалеке стадо не тревожит")
+	# Некуда уйти — стадо уходит с карты.
+	var yard := _flat_world(80)
+	herds = Herds.new()
+	herds.setup(yard, spots)
+	for k in range(37, 45):
+		yard.place_road(Vector2i(k, 37))
+		yard.place_road(Vector2i(k, 44))
+		yard.place_road(Vector2i(37, k))
+		yard.place_road(Vector2i(44, k))
+	herds.resync(yard)
+	_herd_run(herds, yard, 1.0)
+	var seen := 0
+	for a: Dictionary in herds.animals:
+		if a["show"] > 0.0:
+			seen += 1
+	_check(herds.herds[0]["state"] == Herds.GONE and seen == 0, "стада: стадо обнесли дорогами со всех сторон — оно ушло с карты (видно %d)" % seen)
+	# --- Даманы ---
+	var crag := _flat_world(40)
+	for y in range(18, 22):
+		for x in range(18, 22):
+			crag.terrain[crag.index_of(Vector2i(x, y))] = Terrain.ROCK
+	var colony := []
+	for p: Vector2 in [Vector2(19.8, 20.0), Vector2(20.2, 19.9), Vector2(20.0, 20.25)]:
+		colony.append([Fauna.HYRAX, p, 0.0, Color(0.3, 0.07, 0.2, 0.5), Color.WHITE])
+	herds = Herds.new()
+	herds.setup(crag, colony)
+	_herd_run(herds, crag, 20.0)
+	var perched := 0
+	for k in 3:
+		if herds.animals[k]["pos"].distance_to(colony[k][1]) < 0.3 and herds.animals[k]["show"] == 1.0:
+			perched += 1
+	_check(herds.herds[0]["state"] == Herds.GRAZE and perched == 3, "стада: без людей даманы сидят на своих камнях (на месте %d из 3)" % perched)
+	man = PackedVector2Array([Vector2(20.0, 23.7)])
+	_herd_run(herds, crag, 1.5, man)
+	var upright := 0
+	for a: Dictionary in herds.animals:
+		if a["pose"] < -0.9:
+			upright += 1
+	_check(herds.herds[0]["state"] == Herds.ALERT and upright == 3, "стада: человек в трёх с половиной клетках — даманы встали столбиком (%d из 3)" % upright)
+	man = PackedVector2Array([Vector2(20.0, 22.4)])
+	_herd_run(herds, crag, 3.0, man)
+	seen = 0
+	for a: Dictionary in herds.animals:
+		if a["show"] > 0.0:
+			seen += 1
+	_check(herds.herds[0]["state"] == Herds.HIDDEN and seen == 0, "стада: человек ближе трёх клеток — колония нырнула в щель (видно %d)" % seen)
+	_herd_run(herds, crag, 20.0, man)
+	_check(herds.herds[0]["state"] == Herds.HIDDEN and herds.animals[0]["show"] == 0.0, "стада: пока человек рядом, даманы не выходят")
+	_herd_run(herds, crag, Herds.BURROW_TIME - 2.0)
+	var early: bool = herds.herds[0]["state"] == Herds.HIDDEN
+	_herd_run(herds, crag, 10.0)
+	perched = 0
+	for k in 3:
+		if herds.animals[k]["pos"].distance_to(colony[k][1]) < 0.3 and herds.animals[k]["show"] == 1.0:
+			perched += 1
+	_check(early and herds.herds[0]["state"] == Herds.GRAZE and perched == 3, "стада: человек ушёл — даманы выжидают и возвращаются на свои камни (на месте %d из 3)" % perched)
+	# Дом рядом со скалой — колония пропадает.
+	crag.place_road(Vector2i(20, 24))
+	herds.resync(crag)
+	var stays: bool = herds.herds[0]["state"] != Herds.GONE
+	crag.place_house(Vector2i(20, 23))
+	herds.resync(crag)
+	_check(stays and herds.herds[0]["state"] == Herds.GONE, "стада: дорога мимо скалы колонию не гонит, дом рядом — гонит")
+	# --- Погода ---
+	herds = Herds.new()
+	herds.setup(w, spots + colony)
+	herds.sheltered = {Fauna.GAZELLE: true, Fauna.HYRAX: true}
+	_herd_run(herds, w, 3.0)
+	seen = 0
+	for a: Dictionary in herds.animals:
+		if a["show"] > 0.0:
+			seen += 1
+	herds.sheltered = {}
+	_herd_run(herds, w, Herds.BURROW_TIME + 8.0)
+	var back := 0
+	for a: Dictionary in herds.animals:
+		if a["show"] == 1.0:
+			back += 1
+	_check(seen == 0 and back == 8, "стада: в ливень и пыльную бурю звери в укрытии, после — выходят (в бурю видно %d, после вышли %d из 8)" % [seen, back])
+	# Поведение — не правила: еды и ущерба нет, правила игры о стадах не знают.
+	var rules := 0
+	for path in ["res://sim/world.gd", "res://sim/month.gd", "res://sim/water.gd"]:
+		if FileAccess.get_file_as_string(path).contains("herds"):
+			rules += 1
+	_check(rules == 0 and Herds.GAZELLE_ALERT > Herds.GAZELLE_FLEE and Herds.HYRAX_ALERT > Herds.HYRAX_FLEE and Herds.GAZELLE_FLEE > Herds.HYRAX_FLEE and Herds.RUN > 2.5 * 1.5,
+		"стада: газель пугливее дамана и бегает быстрее прохожего; правила игры о стадах не знают")
 
 
 func _test_stones() -> void:
