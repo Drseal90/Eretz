@@ -161,7 +161,7 @@ void fragment() {
 	col = mix(col, col * 1.10 + vec3(0.05, 0.04, 0.02), smoothstep(0.54, 0.70, streak) * blow * bare * 0.85);
 	if (wet > 0.01) {
 		// Открытая вода карты — живая: рябь по ветру, блики, круги от дождя.
-		col = mix(col, water_look(g, wind_flow * 0.25, vec3(0.19, 0.44, 0.56), smoothstep(0.55, 0.95, c.a), normalize(CAMERA_POSITION_WORLD - wp)), wet);
+		col = mix(col, water_look(g, wind_flow * 0.25, vec3(0.19, 0.44, 0.56), smoothstep(0.55, 0.95, c.a), PROJECTION_MATRIX[3][3] > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : normalize(CAMERA_POSITION_WORLD - wp)), wet);
 	}
 	// Сетка клеток.
 	vec2 cell = abs(fract(g) - 0.5);
@@ -182,6 +182,10 @@ var walkers: Node
 var wind: RefCounted = Wind.new()
 var weather: Node
 var camera: Camera3D
+## Свет привязан к экрану (ERETZ Hybrid Engine, design/HYBRID.md): солнце всегда
+## светит слева сверху, как на картинках старых игр, и тени при повороте карты лежат в
+## одну сторону. Выключено — солнце привязано к карте: тени поворачиваются с ней.
+var sun_on_screen := false
 var show_grid := false:
 	set(value):
 		show_grid = value
@@ -189,6 +193,10 @@ var show_grid := false:
 			_land_mat.set_shader_parameter("grid", 1.0 if value else 0.0)
 
 var _sun: DirectionalLight3D
+## Откуда сейчас светит солнце (чтобы не переставлять его без нужды).
+var _sun_from := Vector3.ZERO
+## Для чего уже расставлена видимость дальних и ближних копий: [изометрия, расстояние].
+var _reach_key := []
 var _land: Node3D
 var _plants: Node3D
 var _stones: Node3D
@@ -253,7 +261,7 @@ func _ready() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
-	_sun.look_at_from_position(Look.SUN_FROM * 100.0, Vector3.ZERO)
+	_sync_sun()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
@@ -406,8 +414,70 @@ func _process(delta: float) -> void:
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
 	orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
 	orbit.step(delta)
+	_sync_camera()
+	_sync_sun()
+	_sync_reach()
+
+
+## Ставит камеру по виду orbit: с перспективой или без неё (изометрия).
+func _sync_camera() -> void:
+	if orbit.iso:
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.size = orbit.span()
+		camera.far = orbit.depth() + 40.0
+	else:
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		camera.fov = Orbit.FOV
+		camera.far = 900.0
 	camera.transform = Transform3D(orbit.basis(), orbit.eye())
-	_sun.directional_shadow_max_distance = orbit.dist * 2.2 + 30.0
+	_sun.directional_shadow_max_distance = orbit.depth()
+
+
+## Откуда светит солнце. Привязано к карте — всегда с одной стороны света; привязано
+## к экрану — поворачивается вместе с камерой, и свет всегда слева сверху.
+func sun_from() -> Vector3:
+	return Look.SUN_FROM.rotated(Vector3.UP, orbit.yaw) if sun_on_screen else Look.SUN_FROM
+
+
+func _sync_sun() -> void:
+	var from := sun_from()
+	if from.is_equal_approx(_sun_from):
+		return
+	_sun_from = from
+	_sun.look_at_from_position(from * 100.0, Vector3.ZERO)
+	# Листву и блики воды светит своя программа — ей солнце передаём отдельно.
+	for species in _flora_mats:
+		_flora_mats[species].set_shader_parameter("sun", from)
+	for mat: ShaderMaterial in [_land_mat, _water_mat]:
+		if mat != null:
+			mat.set_shader_parameter("water_sun", from)
+
+
+## Дальние и ближние копии. С перспективой движок сам меняет их по расстоянию до
+## камеры. Без перспективы всё на экране одного размера, как на расстоянии orbit.dist,
+## поэтому копия выбирается одна на весь кадр — по приближению.
+func _sync_reach() -> void:
+	var key := [orbit.iso, snappedf(orbit.dist, 0.25) if orbit.iso else 0.0]
+	if key == _reach_key:
+		return
+	_reach_key = key
+	for group: Node3D in [_plants, _stones, _fauna]:
+		for node in group.get_children():
+			if not node is GeometryInstance3D or node.is_queued_for_deletion():
+				continue
+			if not node.has_meta("reach"):
+				node.set_meta("reach", Vector2(node.visibility_range_begin, node.visibility_range_end))
+			var reach: Vector2 = node.get_meta("reach")
+			if reach == Vector2.ZERO:
+				continue
+			if orbit.iso:
+				node.visibility_range_begin = 0.0
+				node.visibility_range_end = 0.0
+				node.visible = orbit.dist >= reach.x and (reach.y <= 0.0 or orbit.dist < reach.y)
+			else:
+				node.visibility_range_begin = reach.x
+				node.visibility_range_end = reach.y
+				node.visible = true
 
 
 func _sync() -> void:
@@ -433,6 +503,9 @@ func _sync() -> void:
 	if blocks_key != _blocks_key:
 		_blocks_key = blocks_key
 		_sync_blocks()
+	# Растения, камни и живность могли быть поставлены заново.
+	_reach_key = []
+	_sun_from = Vector3.ZERO
 
 
 # --- Земля ---

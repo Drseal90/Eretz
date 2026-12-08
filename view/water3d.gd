@@ -100,7 +100,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 to_eye = normalize(CAMERA_POSITION_WORLD - wp);
+	// Без перспективы (изометрия) взгляд на всю воду — с одной стороны.
+	vec3 to_eye = PROJECTION_MATRIX[3][3] > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : normalize(CAMERA_POSITION_WORLD - wp);
 	float depth = COLOR.a;
 	vec2 p = wp.xz;
 	float alpha = mix(0.80, 0.97, depth);

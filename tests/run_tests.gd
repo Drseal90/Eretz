@@ -88,6 +88,7 @@ func _init() -> void:
 	_test_terrace_walls()
 	_test_map_turn()
 	_test_orbit()
+	_test_hybrid()
 	_test_build3d()
 	_test_rock_gen()
 	_test_turn_build()
@@ -4074,6 +4075,159 @@ func _test_orbit() -> void:
 	_check(Orbit.hit(relief, Vector3(5, 10, 5), Vector3(0.6, 0.8, 0.0), rise, 24, 30) == Orbit.NO_HIT
 		and Orbit.hit(relief, Vector3(-40, 10, -40), Vector3(-0.5, -0.707, -0.5), rise, 24, 30) == Orbit.NO_HIT,
 		"объём: луч в небо или мимо карты ни во что не попадает")
+
+
+## ERETZ Hybrid Engine, шаг 1 (design/HYBRID.md): вид без перспективы (изометрия),
+## классические остановки камеры, свет к экрану или к карте.
+func _test_hybrid() -> void:
+	var Orbit = load("res://view/orbit.gd")
+	var Relief = load("res://view/relief.gd")
+	var view := Vector2(1600, 900)
+	var o = Orbit.new()
+	o.goal_target = Vector3(12, 0, 15)
+	o.goal_tilt = Orbit.TILT_CLASSIC
+	o.snap()
+	# Одна и та же клетка у точки взгляда и далеко за ней.
+	var near_w: float = o.screen_of(Vector3(13, 0, 14), view).x - o.screen_of(Vector3(12, 0, 15), view).x
+	var far_w: float = o.screen_of(Vector3(-17, 0, -16), view).x - o.screen_of(Vector3(-18, 0, -15), view).x
+	_check(far_w < near_w * 0.8, "гибрид: с перспективой дальняя клетка на экране меньше ближней")
+	var scale_persp: float = o.screen_of(o.target + o.basis().x, view).x - view.x * 0.5
+	o.iso = true
+	_check(o.screen_of(o.target, view).distance_to(view * 0.5) < 0.01, "гибрид: без перспективы точка взгляда — в середине экрана")
+	near_w = o.screen_of(Vector3(13, 0, 14), view).x - o.screen_of(Vector3(12, 0, 15), view).x
+	far_w = o.screen_of(Vector3(-17, 0, -16), view).x - o.screen_of(Vector3(-18, 0, -15), view).x
+	_check(absf(far_w - near_w) < 0.01 and near_w > 1.0, "гибрид: без перспективы дальняя клетка того же размера, что ближняя")
+	_check(absf(o.screen_of(o.target + o.basis().x, view).x - view.x * 0.5 - scale_persp) < 0.01,
+		"гибрид: у точки взгляда масштаб тот же, что с перспективой")
+	# Классический вид: клетка — ромб вдвое шире своей высоты.
+	var left: Vector2 = o.screen_of(Vector3(12, 0, 16), view)
+	var right: Vector2 = o.screen_of(Vector3(13, 0, 15), view)
+	var top: Vector2 = o.screen_of(Vector3(12, 0, 15), view)
+	var bottom: Vector2 = o.screen_of(Vector3(13, 0, 16), view)
+	_check(absf((right.x - left.x) / (bottom.y - top.y) - 2.0) < 0.001 and absf(left.y - right.y) < 0.01 and absf(top.x - bottom.x) < 0.01,
+		"гибрид: под классическим углом клетка — ромб вдвое шире своей высоты")
+	# Лучи: все в одну сторону, и луч через точку экрана проходит через точку мира.
+	var a: Array = o.ray(Vector2(100, 100), view)
+	var b: Array = o.ray(Vector2(1500, 800), view)
+	var p := Vector3(4.5, 0.7, 21.5)
+	var through: Array = o.ray(o.screen_of(p, view), view)
+	var off: Vector3 = p - through[0]
+	_check(a[1].is_equal_approx(b[1]) and not a[0].is_equal_approx(b[0]) and off.cross(through[1]).length() < 0.001 and off.dot(through[1]) > 0.0,
+		"гибрид: без перспективы лучи взгляда идут в одну сторону, и точка экрана ведёт к своей точке мира")
+	# Приближение к указателю: точка земли под ним остаётся на месте.
+	var under := Vector3(18, 0, 9)
+	var before: Vector2 = o.screen_of(under, view)
+	o.zoom(1.6, under)
+	o.snap()
+	_check(o.screen_of(under, view).distance_to(before) < 0.01 and absf(o.span() - 2.0 * o.dist * tan(deg_to_rad(Orbit.FOV) * 0.5)) < 0.0001 and o.dist < Orbit.DIST_HOME,
+		"гибрид: приближение без перспективы — кадр крупнее, точка под указателем на месте")
+	# Тащим карту за землю: она сдвигается ровно за указателем.
+	o.goal_target = Vector3(12, 0, 15)
+	o.snap()
+	var grip: Vector3 = o.target
+	o.drag(Vector2(120, -70), view.y)
+	o.snap()
+	_check(o.screen_of(grip, view).distance_to(view * 0.5 + Vector2(120, -70)) < 0.01, "гибрид: карта без перспективы тащится ровно за указателем")
+	# Указатель на карте с холмами и горами; вся видимая земля — перед камерой.
+	var w := World.new()
+	MapGen.generate(w, 24, 30, 4321)
+	var relief = Relief.new()
+	relief.update(w)
+	var rise := 0.41
+	var pick_ok := true
+	var front_ok := true
+	for k in 8:
+		o.goal_yaw = k * PI / 4.0 + 0.1
+		o.goal_tilt = clampf(0.30 + 0.15 * k, Orbit.TILT_MIN, Orbit.TILT_MAX)
+		o.goal_dist = 40.0
+		o.goal_target = Vector3(12, 0, 15)
+		o.snap()
+		for c: Vector2i in [Vector2i(3, 4), Vector2i(12, 15), Vector2i(20, 26), Vector2i(7, 19)]:
+			var g := Vector2(c) + Vector2(0.5, 0.5)
+			var at := Vector3(g.x, relief.height_at(g) * rise, g.y)
+			var look: Array = o.ray(o.screen_of(at, view), view)
+			var hit: Vector3 = Orbit.hit(relief, look[0], look[1], rise, 24, 30)
+			if hit == Orbit.NO_HIT or (Vector2i(floori(hit.x), floori(hit.z)) != c and hit.distance_to(look[0]) > at.distance_to(look[0]) - 0.05):
+				pick_ok = false
+		for corner: Vector2 in [Vector2.ZERO, Vector2(view.x, 0), Vector2(0, view.y), view, view * 0.5]:
+			var look: Array = o.ray(corner, view)
+			# Где луч встречает уровень моря и самую высокую землю.
+			for level: float in [0.0, relief.top_height() * rise + 3.0]:
+				var t: float = (look[0].y - level) / -look[1].y
+				if t < 0.5 or t > o.depth() + 0.01:
+					front_ok = false
+	_check(pick_ok, "гибрид: указатель без перспективы находит клетку под собой при любом повороте и наклоне")
+	_check(front_ok, "гибрид: вся видимая земля — перед камерой и в пределах её обзора")
+	# Классические остановки.
+	o.goal_yaw = 1.0
+	o.goal_tilt = 0.9
+	o.settle()
+	_check(o.goal_yaw == 1.0 and o.goal_tilt == 0.9, "гибрид: без остановок отпущенная камера остаётся как есть")
+	o.stops = true
+	var stops_ok := true
+	for turn: float in [1.0, -0.3, 2.9, 7.1, -4.0, 0.39, 0.40]:
+		o.goal_yaw = turn
+		o.goal_tilt = 0.9
+		o.settle()
+		var part: float = TAU / Orbit.STOPS
+		var steps: float = o.goal_yaw / part
+		if absf(steps - roundf(steps)) > 0.0001 or absf(o.goal_yaw - turn) > part * 0.5 + 0.0001 or o.goal_tilt != Orbit.TILT_CLASSIC:
+			stops_ok = false
+	_check(stops_ok, "гибрид: с остановками камера доворачивается к ближайшему направлению и к наклону старых игр")
+	o.goal_tilt = 1.2
+	o.home()
+	_check(o.goal_tilt == Orbit.TILT_CLASSIC and absf(sin(Orbit.TILT_CLASSIC) - 0.5) < 0.0001, "гибрид: исходный вид с остановками — под классическим углом 30°")
+	o.stops = false
+	o.home()
+	_check(o.goal_tilt == Orbit.TILT_HOME, "гибрид: без остановок исходный вид прежний")
+	# Свет: к карте или к экрану.
+	var land = load("res://view/land3d.gd").new()
+	var Look = load("res://view/look.gd")
+	var map_ok := true
+	var screen_ok := true
+	var side := []
+	for turn: float in [0.0, 1.0, 2.5, -1.3]:
+		land.orbit.goal_yaw = turn
+		land.orbit.snap()
+		land.sun_on_screen = false
+		if not land.sun_from().is_equal_approx(Look.SUN_FROM):
+			map_ok = false
+		land.sun_on_screen = true
+		var from: Vector3 = land.sun_from()
+		var axes: Basis = land.orbit.basis()
+		side.append(Vector3(from.dot(axes.x), from.y, from.dot(Vector3(axes.z.x, 0, axes.z.z).normalized())))
+		if not side[-1].is_equal_approx(side[0]) or absf(from.length() - Look.SUN_FROM.length()) > 0.0001:
+			screen_ok = false
+	_check(map_ok, "гибрид: свет к карте — солнце стоит на месте, как бы ни повернули карту")
+	_check(screen_ok and side[0].x < 0.0 and side[0].y > 0.5, "гибрид: свет к экрану — солнце всегда слева сверху, на той же высоте")
+	# Дальние и ближние копии: без перспективы — одна на весь кадр, по приближению.
+	land._plants = Node3D.new()
+	land._stones = Node3D.new()
+	land._fauna = Node3D.new()
+	var full := MeshInstance3D.new()
+	full.visibility_range_end = 46.0
+	var light := MeshInstance3D.new()
+	light.visibility_range_begin = 46.0
+	var always := MeshInstance3D.new()
+	for node: MeshInstance3D in [full, light, always]:
+		land._plants.add_child(node)
+	land.orbit.iso = true
+	land.orbit.goal_dist = 30.0
+	land.orbit.snap()
+	land._sync_reach()
+	var close_ok: bool = full.visible and not light.visible and always.visible and full.visibility_range_end == 0.0 and light.visibility_range_begin == 0.0
+	land.orbit.goal_dist = 80.0
+	land.orbit.snap()
+	land._sync_reach()
+	_check(close_ok and not full.visible and light.visible and always.visible,
+		"гибрид: без перспективы вблизи все деревья полные, издали — все облегчённые")
+	land.orbit.iso = false
+	land._sync_reach()
+	_check(full.visible and light.visible and full.visibility_range_end == 46.0 and light.visibility_range_begin == 46.0,
+		"гибрид: с перспективой копии снова меняются по расстоянию до камеры")
+	for group: Node3D in [land._plants, land._stones, land._fauna]:
+		group.free()
+	land.free()
 
 
 ## Объёмные постройки (view/build3d.gd): набор умеет собрать каждую постройку игры.

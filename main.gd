@@ -61,7 +61,10 @@ var _orbiting := false
 ## Осмотр карты (ключ --view): панелей и инструментов нет, внизу — подсказка.
 var _viewing := false
 var _view_hint: CanvasLayer
+var _view_label: Label
 var _orbit_moved := 0.0
+## Клавиши поворота или наклона были нажаты в прошлом кадре (для остановок камеры).
+var _key_turning := false
 var _last_look := []
 
 var _tool := ""
@@ -170,6 +173,11 @@ func _process(delta: float) -> void:
 			orbit.tip(TIP_SPEED * delta)
 		if Input.is_key_pressed(KEY_F):
 			orbit.tip(-TIP_SPEED * delta)
+		# Клавиши поворота отпущены — камера встаёт на классическую остановку.
+		var turning := Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_R) or Input.is_key_pressed(KEY_F)
+		if _key_turning and not turning:
+			orbit.settle()
+		_key_turning = turning
 	elif move != Vector2.ZERO and not hud.is_typing():
 		_move_camera(move.normalized() * PAN_SPEED * delta / camera.zoom.x)
 
@@ -177,7 +185,7 @@ func _process(delta: float) -> void:
 	if _mode3d:
 		map_view.relief.lens_view = get_viewport().get_visible_rect().size
 		var o: RefCounted = world3d.orbit
-		var look := [o.target, o.yaw, o.tilt, o.dist]
+		var look := [o.target, o.yaw, o.tilt, o.dist, o.iso]
 		if look != _last_look:
 			_last_look = look
 			overlay.queue_redraw()
@@ -217,6 +225,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_orbiting = false
 					if _orbit_moved < CLICK_SLACK:
 						hud.select_tool("")
+					else:
+						world3d.orbit.settle()
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
@@ -238,6 +248,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_H: _view_hint.visible = not _view_hint.visible
 				KEY_SPACE: clock.set_speed(0 if clock.speed != 0 else 1)
 				KEY_HOME: world3d.orbit.home()
+				KEY_F7: _view_switch("iso")
+				KEY_F8: _view_switch("stops")
+				KEY_F11: _view_switch("sun")
 			return
 		var number: int = event.keycode - KEY_1
 		if number >= 0 and number < Hud.TOOLS.size():
@@ -260,9 +273,48 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not _mode3d:
 					_turn_map(1)
 			KEY_F6: _on_action("view3d")
+			KEY_F7: _view_switch("iso")
+			KEY_F8: _view_switch("stops")
+			KEY_F11: _view_switch("sun")
 			KEY_HOME:
 				if _mode3d:
 					world3d.orbit.home()
+
+
+## Переключатели вида ERETZ Hybrid Engine (design/HYBRID.md, шаг 1) — пробные, чтобы
+## руководитель сравнил на экране: iso — изометрия без перспективы, stops —
+## классические остановки камеры, sun — свет привязан к экрану или к карте.
+func _view_switch(what: String) -> void:
+	if not _mode3d:
+		return
+	var orbit: RefCounted = world3d.orbit
+	match what:
+		"iso":
+			orbit.iso = not orbit.iso
+		"stops":
+			orbit.stops = not orbit.stops
+			orbit.settle()
+		"sun":
+			world3d.sun_on_screen = not world3d.sun_on_screen
+	if _viewing:
+		_view_refresh()
+	else:
+		hud.show_message(_view_now())
+
+
+## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
+func _view_refresh() -> void:
+	if _view_label != null:
+		_view_label.text = tr("VIEW_HINT") + "\n" + _view_now()
+
+
+## Строка «что сейчас включено» для переключателей вида.
+func _view_now() -> String:
+	var orbit: RefCounted = world3d.orbit
+	return tr("VIEW_NOW") % [
+		tr("VIEW_ISO_ON") if orbit.iso else tr("VIEW_ISO_OFF"),
+		tr("VIEW_STOPS_ON") if orbit.stops else tr("VIEW_STOPS_OFF"),
+		tr("VIEW_SUN_SCREEN") if world3d.sun_on_screen else tr("VIEW_SUN_MAP")]
 
 
 ## Осмотр карты (ключ --view, двойным щелчком — karta.bat): только карта и камера.
@@ -281,11 +333,11 @@ func _view_only() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_bottom = -14.0
-	var label := Label.new()
-	label.text = tr("VIEW_HINT")
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(label)
+	_view_label = Label.new()
+	_view_label.text = tr("VIEW_HINT") + "\n" + _view_now()
+	_view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_view_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(_view_label)
 	_view_hint.add_child(panel)
 
 
@@ -884,6 +936,20 @@ func _run_debug_args() -> void:
 		elif arg.begins_with("--dist="):
 			world3d.orbit.goal_dist = clampf(float(arg.trim_prefix("--dist=")), Orbit.DIST_MIN, Orbit.DIST_MAX)
 			world3d.orbit.snap()
+		elif arg == "--iso":
+			# Вид без перспективы (изометрия)
+			world3d.orbit.iso = true
+			_view_refresh()
+		elif arg == "--stops":
+			# Классические остановки камеры: вид сразу встаёт на ближайшую
+			world3d.orbit.stops = true
+			world3d.orbit.settle()
+			world3d.orbit.snap()
+			_view_refresh()
+		elif arg.begins_with("--sun="):
+			# --sun=<screen|map>: свет привязан к экрану или к карте
+			world3d.sun_on_screen = arg.trim_prefix("--sun=") == "screen"
+			_view_refresh()
 		elif arg.begins_with("--turn="):
 			# Повернуть карту: --turn=<1|2|3> четверти оборота (ставить до --cam)
 			_turn_map(int(arg.trim_prefix("--turn=")))

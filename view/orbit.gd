@@ -6,6 +6,13 @@ extends RefCounted
 ##
 ## Точка мира: x и z — клетки карты (как x и y в правилах), y — высота.
 ## Чистая математика без узлов сцены — её можно проверять без экрана.
+##
+## ERETZ Hybrid Engine, шаг 1 (design/HYBRID.md) — три переключателя:
+## iso — вид без перспективы, как в старых изометрических играх: дальнее того же
+## размера, что ближнее, улицы не сходятся вдаль;
+## stops — классические остановки: отпущенная камера доворачивается к ближайшему из
+## STOPS направлений и к наклону TILT_CLASSIC (клетка — ромб вдвое шире своей высоты).
+## Третий переключатель — свет — в view/land3d.gd (sun_on_screen).
 
 ## Угол обзора камеры по вертикали, градусы. Узкий — вид близок к прежней изометрии.
 const FOV := 30.0
@@ -16,6 +23,14 @@ const DIST_MAX := 260.0
 ## Исходный вид: наклон как у прежней плоской карты (около 33°), взгляд с юго-востока.
 const TILT_HOME := 0.58
 const DIST_HOME := 62.0
+## Наклон старых изометрических игр: 30° — ромб клетки вдвое шире своей высоты.
+const TILT_CLASSIC := PI / 6.0
+## Сколько направлений у классических остановок (4 — только «ромбом», 8 — ещё и «прямо»).
+const STOPS := 8
+## Без перспективы камера стоит так, чтобы вся видимая земля была перед ней:
+## запас на холмы и деревья у нижнего края экрана и зазор до ближней границы обзора.
+const ISO_MARGIN := 24.0
+const ISO_GAP := 2.0
 ## Скорость, с которой вид догоняет цель (чем больше, тем резче).
 const SMOOTH := 9.0
 const PICK_STEP := 0.2
@@ -29,6 +44,10 @@ var goal_target := Vector3.ZERO
 var goal_yaw := 0.0
 var goal_tilt := TILT_HOME
 var goal_dist := DIST_HOME
+## Вид без перспективы (изометрия).
+var iso := false
+## Классические остановки включены.
+var stops := false
 
 
 ## Сразу ставит вид в цель, без плавного перехода.
@@ -56,9 +75,32 @@ func back() -> Vector3:
 	return Vector3(cos(tilt) * sin(a), sin(tilt), cos(tilt) * cos(a))
 
 
+## Высота куска мира, который виден на экране у точки взгляда (в клетках). Без
+## перспективы это высота всего кадра: приближение меняет её, а не расстояние.
+func span() -> float:
+	return 2.0 * dist * tan(deg_to_rad(FOV) * 0.5)
+
+
+## Без перспективы: на сколько видимая земля уходит от точки взгляда вдоль взгляда
+## (к камере и от неё) — с запасом на холмы и деревья.
+func reach() -> float:
+	return span() * 0.5 / tan(tilt) + ISO_MARGIN
+
+
+## Насколько далеко камера от точки взгляда. Без перспективы на картинку это не
+## влияет — нужно только, чтобы вся видимая земля была перед камерой.
+func eye_dist() -> float:
+	return reach() + ISO_GAP if iso else dist
+
+
+## Дальняя граница видимой земли от камеры (для теней и обзора).
+func depth() -> float:
+	return reach() * 2.0 + ISO_GAP if iso else dist * 2.2 + 30.0
+
+
 ## Где стоит камера.
 func eye() -> Vector3:
-	return target + back() * dist
+	return target + back() * eye_dist()
 
 
 ## Оси камеры: x — вправо по экрану, y — вверх по экрану, z — на зрителя.
@@ -95,7 +137,7 @@ func pan(right: float, forward: float) -> void:
 
 ## Сдвиг «за землю»: указатель прошёл pixels точек по экрану высотой view_height.
 func drag(pixels: Vector2, view_height: float) -> void:
-	var per_pixel := 2.0 * dist * tan(deg_to_rad(FOV) * 0.5) / view_height
+	var per_pixel := span() / view_height
 	pan(-pixels.x * per_pixel, pixels.y * per_pixel / maxf(sin(tilt), 0.2))
 
 
@@ -109,8 +151,18 @@ func keep_inside(w: float, h: float) -> void:
 func home() -> void:
 	# Ближайший полный оборот, чтобы вид не крутился лишние круги.
 	goal_yaw = roundf(goal_yaw / TAU) * TAU
-	goal_tilt = TILT_HOME
+	goal_tilt = TILT_CLASSIC if stops else TILT_HOME
 	goal_dist = DIST_HOME
+
+
+## Классическая остановка: камеру отпустили — она доворачивается к ближайшему из
+## STOPS направлений и встаёт под наклон старых игр. Без остановок ничего не делает.
+func settle() -> void:
+	if not stops:
+		return
+	var part := TAU / STOPS
+	goal_yaw = roundf(goal_yaw / part) * part
+	goal_tilt = TILT_CLASSIC
 
 
 ## Луч от камеры через точку экрана: [откуда, направление].
@@ -119,6 +171,9 @@ func ray(screen: Vector2, view: Vector2) -> Array:
 	var half := tan(deg_to_rad(FOV) * 0.5)
 	var nx := (screen.x / view.x * 2.0 - 1.0) * half * view.x / view.y
 	var ny := (1.0 - screen.y / view.y * 2.0) * half
+	if iso:
+		# Без перспективы все лучи идут в одну сторону, а начинаются в разных местах.
+		return [eye() + (b.x * nx + b.y * ny) * dist, -b.z]
 	return [eye(), (b.x * nx + b.y * ny - b.z).normalized()]
 
 
@@ -126,12 +181,16 @@ func ray(screen: Vector2, view: Vector2) -> Array:
 func screen_of(p: Vector3, view: Vector2) -> Vector2:
 	var b := basis()
 	var rel := p - eye()
-	var depth := -rel.dot(b.z)
-	if depth <= 0.001:
-		return Vector2(INF, INF)
 	var half := tan(deg_to_rad(FOV) * 0.5)
-	var nx := rel.dot(b.x) / depth / (half * view.x / view.y)
-	var ny := rel.dot(b.y) / depth / half
+	# С перспективой точка тем ближе к середине экрана, чем она дальше; без неё —
+	# расстояние до точки ничего не меняет.
+	var far := dist
+	if not iso:
+		far = -rel.dot(b.z)
+		if far <= 0.001:
+			return Vector2(INF, INF)
+	var nx := rel.dot(b.x) / far / (half * view.x / view.y)
+	var ny := rel.dot(b.y) / far / half
 	return Vector2((nx + 1.0) * 0.5 * view.x, (1.0 - ny) * 0.5 * view.y)
 
 
