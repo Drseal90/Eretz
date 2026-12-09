@@ -391,10 +391,11 @@ const BUILDINGS := {
 	# укрепление Гихона (missions/ierusalim/README.md).
 	"zion_fort": {"size": 3, "workers": 0},
 	"spring_tower": {"size": 2, "workers": 0},
+	"city_wall": {"size": 1, "workers": 0},
 }
 
 ## Памятные постройки: их ставит только карта, снести их нельзя.
-const LANDMARKS := ["zion_fort", "spring_tower"]
+const LANDMARKS := ["zion_fort", "spring_tower", "city_wall"]
 
 # --- Карты (ТЗ C1, E4) ---
 

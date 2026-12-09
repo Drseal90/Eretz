@@ -39,6 +39,11 @@
 		{"type": "zion_fort", "place": "zion", "dx": 1, "dy": -1, "level": 2},
 		{"type": "spring_tower", "place": "gihon"}
 	],
+	"walls": [
+		{"type": "city_wall", "closed": true, "cells": [
+			[56, 64], [73, 64], [71, 68], [70, 71], [70, 76], [68, 82], [66, 88], [64, 92],
+			[62, 88], [62, 82], [60, 77], [58, 73], [56, 70]]}
+	],
 	"old": {"attempts": 6000, "items": [
 		{"type": "olive_grove", "around": "olivet", "reach": 26, "apart": 10},
 		{"type": "olive_grove", "around": "olivet", "reach": 26, "apart": 10},

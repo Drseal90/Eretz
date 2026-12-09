@@ -1,0 +1,35 @@
+{
+	"title": "Мегиддо",
+	"size": 140,
+	"climate": "shephelah",
+	"seed": 7,
+	"soil": 40,
+	"bands": [103.0, 122.0, 140.0, 156.0],
+	"ground": {"steep": 6.0, "crags": 0.1, "woods_from": 3, "woods_base": 0.3, "woods_per_level": 0.06},
+	"carve": [
+		{"name": "Лощина родника у подножия холма", "width": 2.5, "line": [
+			[32.5847, 35.1827, 8], [32.5845, 35.1820, 20], [32.5841, 35.1810, 14], [32.5838, 35.1798, 0]]}
+	],
+	"places": [
+		{"name": "tel", "label": "Тель-Мегиддо (вершина холма)", "at": [32.5850, 35.1843], "top": 3, "mark": "d02020"},
+		{"name": "gate", "label": "Северный подъём к воротам", "at": [32.5864, 35.1848], "mark": "ffffff"},
+		{"name": "spring", "label": "Родник в пещере у юго-западного подножия", "at": [32.5845, 35.1820], "mark": "1848d0"},
+		{"name": "road_south", "label": "Морской путь: с юга, из прохода Вади-Ара", "at": [32.5767, 35.1880]},
+		{"name": "road_foot", "label": "Морской путь: у восточного подножия холма", "at": [32.5852, 35.1885]},
+		{"name": "road_north", "label": "Морской путь: на север, в долину", "at": [32.5943, 35.1900]},
+		{"name": "road_east", "label": "Дорога на восток, к Изреелю и Беф-Сану", "at": [32.5850, 35.1952]},
+		{"name": "fields", "label": "Поля Изреельской долины", "at": [32.5840, 35.1915], "mark": "3c8c3c"}
+	],
+	"roads": [
+		["road_south", "road_foot", "road_north"],
+		["@main", "gate", "tel"],
+		["tel", "spring"],
+		["road_foot", "road_east"]
+	],
+	"clear": [{"place": "tel", "radius2": 110}],
+	"springs": ["spring"],
+	"old": {"attempts": 6000, "items": [
+		{"type": "olive_grove", "around": "gate", "reach": 22, "apart": 10},
+		{"type": "vineyard", "around": "spring", "reach": 18, "apart": 10}
+	]}
+}

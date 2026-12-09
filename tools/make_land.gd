@@ -73,6 +73,7 @@ func _init() -> void:
 	for name: String in cfg.get("outcrops", []):
 		_outcrop(world, cells[name])
 	var landmarks := _objects(world, cfg.get("objects", []))
+	var wall := _walls(world, cfg.get("walls", []))
 	var old := _old(world, cfg.get("old", {}), seed_value)
 	# Настоящие высоты идут в карту: по ним объёмный вид рисует землю (view/relief.gd).
 	world.ground = dem.meters.duplicate()
@@ -93,7 +94,7 @@ func _init() -> void:
 		var c: Vector2i = cells[place["name"]]
 		if c.x >= 0:
 			print("  %s — клетка %s (%d м, уровень %d)" % [place.get("label", place["name"]), c, int(dem.at(c)), world.level_at(c)])
-	print("Вход — %s, выход — %s; дороги — %d клеток; старых посадок — %d; памятных построек — %d" % [world.entry, world.exit_point, road, old, landmarks])
+	print("Вход — %s, выход — %s; дороги — %d клеток; старых посадок — %d; памятных построек — %d; городская стена — %d клеток, ворот — %d" % [world.entry, world.exit_point, road, old, landmarks, wall.x, wall.y])
 	var counts := {}
 	for t in world.terrain:
 		counts[t] = int(counts.get(t, 0)) + 1
@@ -232,6 +233,41 @@ func _objects(world: RefCounted, objects: Array) -> int:
 	return placed
 
 
+## Древняя городская стена: ломаная по клеткам карты (cells), closed — замкнуть. Стена
+## идёт клетка за клеткой без разрывов; где её пересекает дорога — ворота (звена нет);
+## камень уступа под стеной становится ровной землёй. Возвращает (звеньев, ворот).
+func _walls(world: RefCounted, walls: Array) -> Vector2i:
+	var placed := 0
+	var gates := 0
+	for wall: Dictionary in walls:
+		var points: Array = wall["cells"].duplicate()
+		if wall.get("closed", false):
+			points.append(points[0])
+		var was_gate := false
+		for i in points.size() - 1:
+			var c := Vector2i(int(points[i][0]), int(points[i][1]))
+			var to := Vector2i(int(points[i + 1][0]), int(points[i + 1][1]))
+			var whole := to - c
+			while c != to:
+				if world.has_road(c):
+					if not was_gate:
+						gates += 1
+					was_gate = true
+				else:
+					was_gate = false
+					var t: int = world.terrain_at(c)
+					if t == Terrain.ROCK or t == Terrain.FOREST:
+						world.terrain[world.index_of(c)] = Terrain.PLAIN
+					if world.place_building(str(wall.get("type", "city_wall")), c) == "":
+						placed += 1
+				var left := to - c
+				if left.x != 0 and absi(left.x) * absi(whole.y) >= absi(left.y) * absi(whole.x):
+					c.x += signi(left.x)
+				else:
+					c.y += signi(left.y)
+	return Vector2i(placed, gates)
+
+
 ## Старые посадки (плодоносят сразу): по очереди, каждая — случайное свободное место
 ## не дальше reach клеток от своего места; keep_off — не ближе стольких клеток к самому
 ## месту, apart — не ближе к другой посадке, min_level — не ниже этого уровня.
@@ -277,4 +313,5 @@ func _old(world: RefCounted, cfg: Dictionary, seed_value: int) -> int:
 #     на макете);
 #   roads — дороги цепочками мест (см. _roads); clear — открытые площадки;
 #   springs, pools — места родников и водоёмов; outcrops — скальные выходы с деревьями;
-#   objects — памятные постройки; old — старые посадки.
+#   objects — памятные постройки; old — старые посадки;
+#   walls — древние городские стены: type, cells (ломаная по клеткам карты), closed.

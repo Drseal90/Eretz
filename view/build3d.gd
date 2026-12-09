@@ -200,7 +200,7 @@ const RECIPES := {
 	"warehouse": "store", "granary": "store", "caravan_yard": "store", "market": "store",
 	"well": "water", "pool": "water", "cistern": "water", "flood_store": "water", "source": "water",
 	"altar": "civic", "court": "civic",
-	"zion_fort": "landmark", "spring_tower": "landmark",
+	"zion_fort": "landmark", "spring_tower": "landmark", "city_wall": "landmark",
 }
 
 
@@ -549,6 +549,18 @@ static func _civic(k: Kit, s: float, type: String, pick: int) -> void:
 static func _landmark(k: Kit, type: String) -> void:
 	var old := Color(0.70, 0.64, 0.53)
 	var dark := Color(0.56, 0.51, 0.43)
+	if type == "city_wall":
+		# Звено древней городской стены: клетка стены из крупного камня с боевым ходом
+		# и зубцами; соседние звенья смыкаются, на склоне стена идёт ступенями.
+		k.box(Vector3(0, -1.6, 0), Vector3(1.0, 1.6, 1.0), dark, 0.0, false)
+		k.box(Vector3(0, 0, 0), Vector3(1.0, 0.24, 1.0), old)
+		k.box(Vector3(0, 0.24, 0), Vector3(0.96, 0.18, 0.96), dark)
+		k.box(Vector3(0, 0.42, 0), Vector3(0.70, 0.012, 0.70), SOOT, 0.0, false)
+		for a in [-0.36, 0.0, 0.36]:
+			for b in [-0.42, 0.42]:
+				k.box(Vector3(a, 0.42, b), Vector3(0.20, 0.10, 0.12), old, 0.0, false)
+				k.box(Vector3(b, 0.42, a), Vector3(0.12, 0.10, 0.20), old, 0.0, false)
+		return
 	if type == "spring_tower":
 		# Башня у родника: квадрат из огромных глыб, стены толщиной в комнату, внутри —
 		# пещера родника; к городу вверх по склону идёт ход между двумя стенами.

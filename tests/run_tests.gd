@@ -89,6 +89,7 @@ func _init() -> void:
 	_test_ierusalim()
 	_test_real_heights()
 	_test_landmarks()
+	_test_megiddo()
 	_test_terrace_walls()
 	_test_map_turn()
 	_test_orbit()
@@ -3398,6 +3399,26 @@ func _test_real_heights() -> void:
 
 
 ## Памятные постройки карты: стоят с начала игры, игрок их не строит и не сносит.
+func _test_megiddo() -> void:
+	var map: RefCounted = MapFile.load_map("res://missions/megiddo")
+	_check(map != null, "Мегиддо: карта читается")
+	if map == null:
+		return
+	_check(map.width == 140 and map.height == 140 and map.climate == "shephelah", "Мегиддо: 140×140 клеток, климат предгорий")
+	_check(MapCheck.check(map).is_empty(), "Мегиддо: проверка карты без замечаний")
+	_check(map.ground.size() == 140 * 140 and map.cell_size > 14.0 and map.cell_size < 14.6, "Мегиддо: карта хранит настоящие высоты, клетка около 14,3 м")
+	var tel := Vector2i(64, 75)
+	var spring := Vector2i(52, 76)
+	var plain := Vector2i(114, 81)
+	_check(map.level_at(tel) == 4 and map.has_road(tel), "Мегиддо: вершина холма — верхний уровень, на неё ведёт дорога")
+	_check(map.terrain_at(spring) == Terrain.SPRING and map.level_at(spring) < map.level_at(tel), "Мегиддо: родник — у подножия холма, ниже вершины")
+	_check(map.ground[map.index_of(tel)] - map.ground[map.index_of(plain)] > 50.0, "Мегиддо: холм стоит над долиной выше чем на 50 м")
+	_check(map.level_at(plain) == 0 and Terrain.is_green(map.terrain_at(plain)), "Мегиддо: Изреельская долина — нижний уровень, зелёная земля")
+	_check(map.entry.y == 139 or map.entry.y == 138, "Мегиддо: главная дорога входит с юга, из прохода Вади-Ара")
+	_check(map.exit_point.y <= 1, "Мегиддо: главная дорога уходит на север")
+	_check(not map.has_road(Vector2i(64, 100)) and map.has_road(Vector2i(94, 72)), "Мегиддо: главная дорога идёт у восточного подножия холма, не через вершину")
+
+
 func _test_landmarks() -> void:
 	var Hud = load("res://ui/hud.gd")
 	var Build3D = load("res://view/build3d.gd")
@@ -3417,6 +3438,33 @@ func _test_landmarks() -> void:
 	var city: RefCounted = MapFile.load_map("res://missions/ierusalim")
 	if city == null:
 		return
+	var wall := 0
+	var low_x := 999
+	var high_x := -1
+	var low_y := 999
+	var high_y := -1
+	var chained := true
+	for id in city.buildings:
+		var piece: Dictionary = city.buildings[id]
+		if piece["type"] != "city_wall":
+			continue
+		wall += 1
+		low_x = mini(low_x, piece["x"])
+		high_x = maxi(high_x, piece["x"])
+		low_y = mini(low_y, piece["y"])
+		high_y = maxi(high_y, piece["y"])
+		# У каждого звена есть сосед по стороне: стена или ворота (дорога).
+		var joined := false
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = Vector2i(piece["x"], piece["y"]) + d
+			var other: int = city.building_at(n)
+			if city.has_road(n) or (other != 0 and city.buildings[other]["type"] == "city_wall"):
+				joined = true
+		chained = chained and joined
+	_check(wall >= 60 and chained, "городская стена Иерусалима: %d звеньев, стена идёт без разрывов" % wall)
+	_check(low_x < 65 and high_x > 69 and low_y < 68 and high_y > 80, "городская стена Иерусалима: крепость Сион — внутри стены")
+	_check(city.has_road(Vector2i(70, 74)) and city.building_at(Vector2i(70, 74)) == 0, "городская стена Иерусалима: на дороге к Гихону — ворота, а не стена")
+	_check(city.check_demolish(Vector2i(60, 64)) == World.REFUSE_LANDMARK, "городская стена Иерусалима: снести нельзя")
 	var fort := Vector2i(-1, -1)
 	var tower := Vector2i(-1, -1)
 	for id in city.buildings:
