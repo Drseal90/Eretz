@@ -1,0 +1,49 @@
+{
+	"title": "Иерусалим",
+	"size": 140,
+	"climate": "hills",
+	"seed": 7,
+	"soil": 35,
+	"bands": [652.0, 684.0, 722.0, 762.0],
+	"ground": {"steep": 7.5, "crags": 0.3, "woods_from": 3, "woods_base": 0.5, "woods_per_level": 0.06},
+	"carve": [
+		{"name": "Центральная долина (Тиропеон)", "width": 3.0, "line": [
+			[31.7826, 35.2302, 5], [31.7800, 35.2318, 10], [31.7775, 35.2333, 16], [31.7745, 35.2343, 24],
+			[31.7720, 35.2345, 24], [31.7703, 35.2351, 12], [31.7690, 35.2357, 5]]},
+		{"name": "Кедрон", "width": 3.0, "line": [
+			[31.7826, 35.2400, 4], [31.7790, 35.2390, 8], [31.7753, 35.2382, 10], [31.7739, 35.2373, 12],
+			[31.7731, 35.2368, 12], [31.7717, 35.2366, 12], [31.7702, 35.2363, 10], [31.7688, 35.2357, 6],
+			[31.7665, 35.2362, 0]]}
+	],
+	"places": [
+		{"name": "zion", "label": "Крепость Сион (гребень Города Давида)", "at": [31.7738, 35.2359], "top": 2, "mark": "d02020"},
+		{"name": "gihon", "label": "Родник Гихон", "at": [31.7731, 35.2366], "mark": "1848d0"},
+		{"name": "rogel", "label": "Эйн-Рогель (Бир-Айюб)", "at": [31.7677, 35.2357], "mark": "102878"},
+		{"name": "pool", "label": "Нижний водоём (Биркет эль-Хамра)", "at": [31.7703, 35.2352], "mark": "58b8e8"},
+		{"name": "moriah", "label": "Гора Мориа, гумно Орны", "at": [31.7780, 35.2354], "top": 2, "mark": "ffffff"},
+		{"name": "olivet", "label": "Масличная гора", "at": [31.7790, 35.2447], "top": 3, "mark": "3c8c3c"},
+		{"name": "road_south", "label": "Дорога отцов: с юга, от Хеврона и Вифлеема", "at": [31.7655, 35.2275]},
+		{"name": "road_west", "label": "Дорога отцов: над долиной Хинном, западнее города", "at": [31.7767, 35.2278]},
+		{"name": "road_north", "label": "Дорога отцов: на север, к Гиве", "at": [31.7826, 35.2305]},
+		{"name": "garden", "label": "Царский сад", "at": [31.7698, 35.2360]}
+	],
+	"roads": [
+		["road_south", "road_west", "road_north"],
+		["@main", "moriah", "zion", "gihon", "garden", "rogel"],
+		["moriah", "olivet"]
+	],
+	"clear": [{"place": "moriah", "radius2": 18}],
+	"springs": ["gihon", "rogel"],
+	"pools": ["pool"],
+	"objects": [
+		{"type": "zion_fort", "place": "zion", "dx": 1, "dy": -1, "level": 2},
+		{"type": "spring_tower", "place": "gihon"}
+	],
+	"old": {"attempts": 6000, "items": [
+		{"type": "olive_grove", "around": "olivet", "reach": 26, "apart": 10},
+		{"type": "olive_grove", "around": "olivet", "reach": 26, "apart": 10},
+		{"type": "olive_grove", "around": "olivet", "reach": 26, "apart": 10},
+		{"type": "vineyard", "around": "pool", "reach": 16, "apart": 10},
+		{"type": "olive_grove", "around": "pool", "reach": 16, "apart": 10}
+	]}
+}

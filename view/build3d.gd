@@ -184,6 +184,7 @@ static func parts(type: String, size: int, pick: int = 0, level: int = 1, grow: 
 				"store": _store(k, s, type, pick)
 				"water": _water(k, s, type, grow)
 				"civic": _civic(k, s, type, pick)
+				"landmark": _landmark(k, type)
 	return k
 
 
@@ -199,6 +200,7 @@ const RECIPES := {
 	"warehouse": "store", "granary": "store", "caravan_yard": "store", "market": "store",
 	"well": "water", "pool": "water", "cistern": "water", "flood_store": "water", "source": "water",
 	"altar": "civic", "court": "civic",
+	"zion_fort": "landmark", "spring_tower": "landmark",
 }
 
 
@@ -539,6 +541,69 @@ static func _civic(k: Kit, s: float, type: String, pick: int) -> void:
 	for x in [-0.5, 0.5]:
 		k.box(Vector3(x, 0.06, 0.40), Vector3(0.50, 0.07, 0.12), WOOD, 0.0, false)
 	k.box(Vector3(0, 0.06, 0.205), Vector3(0.30, 0.34, 0.012), DOOR, 0.0, false)
+
+
+## Памятные постройки карты Иерусалима (источники — missions/ierusalim/README.md).
+## Ось x — на восток, к Кедрону; z — на юг. Часть кладки уходит ниже нуля: постройка
+## стоит на склоне, и лишнее скрывает земля.
+static func _landmark(k: Kit, type: String) -> void:
+	var old := Color(0.70, 0.64, 0.53)
+	var dark := Color(0.56, 0.51, 0.43)
+	if type == "spring_tower":
+		# Башня у родника: квадрат из огромных глыб, стены толщиной в комнату, внутри —
+		# пещера родника; к городу вверх по склону идёт ход между двумя стенами.
+		k.box(Vector3(0.25, -1.2, 0), Vector3(1.34, 1.2, 1.34), dark, 0.0, false)
+		for i in 4:
+			# Ряды глыб: каждый чуть уже нижнего.
+			k.box(Vector3(0.25, i * 0.24, 0), Vector3(1.30 - i * 0.03, 0.24, 1.30 - i * 0.03), old if i % 2 == 0 else dark)
+		k.box(Vector3(0.25, 0.96, 0), Vector3(0.62, 0.012, 0.62), SOOT, 0.0, false)
+		for x in [-0.30, 0.0, 0.30, 0.60, 0.80]:
+			for z in [-0.56, 0.56]:
+				k.box(Vector3(x, 0.96, z), Vector3(0.14, 0.12, 0.10), old, 0.0, false)
+		for z in [-0.30, 0.0, 0.30]:
+			for x in [-0.31, 0.81]:
+				k.box(Vector3(x, 0.96, z), Vector3(0.10, 0.12, 0.14), old, 0.0, false)
+		# Укреплённый ход: две параллельные стены, между ними узкий проход.
+		for z in [-0.26, 0.26]:
+			k.box(Vector3(-0.70, -1.0, z), Vector3(0.60, 1.62, 0.22), old)
+		k.box(Vector3(-0.70, 0, 0), Vector3(0.60, 0.02, 0.30), SOOT, 0.0, false)
+		# Скальный водоём рядом с башней.
+		k.box(Vector3(0.25, -0.3, 0.84), Vector3(0.90, 0.36, 0.28), dark, 0.0, false)
+		k.pool("rect", Vector3(0.25, 0.065, 0.84), Vector2(0.38, 0.09), WATER)
+		return
+	# Крепость Сион. Ступенчатая каменная конструкция: подпорная «мантия» из рядов
+	# камня сбегает по склону к Кедрону и расходится книзу.
+	for i in 9:
+		var x := 0.62 + i * 0.10
+		var wide := 2.0 + i * 0.11
+		k.box(Vector3(x, -0.30 * i - 2.4, 0), Vector3(0.12, 2.4, wide), old if i % 2 == 0 else dark)
+	# Площадка крепости на подпорных террасах.
+	k.box(Vector3(-0.47, -2.0, 0), Vector3(2.04, 2.0, 2.7), dark, 0.0, false)
+	# Стены крепости: толстые, из крупного камня, с зубцами.
+	for side in [-1.0, 1.0]:
+		k.box(Vector3(-0.47, 0, side * 1.24), Vector3(2.04, 0.62, 0.22), old)
+		k.box(Vector3(-0.47 + side * 0.91, 0, 0), Vector3(0.22, 0.62, 2.7), old)
+		for j in 6:
+			k.box(Vector3(-1.35 + j * 0.35, 0.62, side * 1.24), Vector3(0.16, 0.10, 0.22), old, 0.0, false)
+		for j in 7:
+			k.box(Vector3(-0.47 + side * 0.91, 0.62, -1.05 + j * 0.35), Vector3(0.22, 0.10, 0.16), old, 0.0, false)
+	# Ворота с запада, со стороны гребня.
+	k.box(Vector3(-1.495, 0, 0.30), Vector3(0.012, 0.40, 0.30), DOOR, 0.0, false)
+	# Большое каменное здание над мантией — дом правителя.
+	_block(k, Vector3(-0.30, 0, -0.25), Vector3(1.10, 0.70, 1.10), CREAM.darkened(0.08), 0.0, false)
+	k.box(Vector3(-0.86, 0, -0.25), Vector3(0.012, 0.30, 0.16), DOOR, 0.0, false)
+	# Угловая башня над Кедроном.
+	k.box(Vector3(0.20, 0, 1.00), Vector3(0.62, 1.25, 0.62), old)
+	k.box(Vector3(0.20, 1.25, 1.00), Vector3(0.50, 0.012, 0.50), SOOT, 0.0, false)
+	for x in [-0.03, 0.20, 0.43]:
+		for z in [0.76, 1.24]:
+			k.box(Vector3(x, 1.25, z), Vector3(0.12, 0.10, 0.10), old, 0.0, false)
+	for z in [0.88, 1.12]:
+		for x in [-0.06, 0.46]:
+			k.box(Vector3(x, 1.25, z), Vector3(0.10, 0.10, 0.12), old, 0.0, false)
+	# Двор: цистерна и хозяйственная пристройка.
+	k.tube(Vector3(-0.90, 0, 0.75), 0.16, 0.10, dark, -1.0, 10)
+	_block(k, Vector3(0.10, 0, 0.20), Vector3(0.50, 0.36, 0.44), MUD, 0.0, false)
 
 
 # --- Люди на улицах и мелочи ---

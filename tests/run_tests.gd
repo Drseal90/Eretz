@@ -86,6 +86,9 @@ func _init() -> void:
 	_test_terraces()
 	_test_giva_relief()
 	_test_hevron()
+	_test_ierusalim()
+	_test_real_heights()
+	_test_landmarks()
 	_test_terrace_walls()
 	_test_map_turn()
 	_test_orbit()
@@ -1884,7 +1887,8 @@ func _test_treasury_numbers() -> void:
 	_check(w.treasury == Balance.START_TREASURY and Balance.START_TREASURY == 8000, "в начале игры в казне 8000 шекелей")
 	var priced := true
 	for tool in Balance.BUILDINGS.keys() + ["road", "house", "roadblock"]:
-		if Balance.COSTS.get(tool, 0) <= 0:
+		# Памятные постройки ставит карта: цены у них нет.
+		if Balance.COSTS.get(tool, 0) <= 0 and not (tool in Balance.LANDMARKS):
 			priced = false
 	_check(priced, "у каждой постройки, дороги, участка и заставы есть цена")
 	_check(World.cost_of("demolish") == 0, "снос бесплатный")
@@ -3281,6 +3285,152 @@ func _test_hevron() -> void:
 		if map.buildings[id]["type"] in ["vineyard", "olive_grove"]:
 			old += 1
 	_check(old == 5, "Хеврон: три старых виноградника и две старые масличные рощи")
+
+
+## Карта Иерусалима по физико-географическому макету (missions/ierusalim/README.md):
+## настоящие высоты, гребень Города Давида между Кедроном и Центральной долиной,
+## Гихон у его восточного подножия, выше к северу — гора Мориа, за Кедроном — Масличная.
+func _test_ierusalim() -> void:
+	var map: RefCounted = MapFile.load_map("res://missions/ierusalim")
+	_check(map != null, "Иерусалим: карта читается")
+	if map == null:
+		return
+	_check(map.width == 140 and map.height == 140 and map.climate == "hills", "Иерусалим: 140×140 клеток, климат «горы»")
+	_check(MapCheck.check(map).is_empty(), "Иерусалим: проверка карты без замечаний")
+	var zion := Vector2i(65, 70)
+	var moriah := Vector2i(63, 38)
+	var olivet := Vector2i(131, 28)
+	_check(map.level_at(zion) == 2 and map.has_road(zion), "Иерусалим: крепость Сион — на гребне, второй уровень, к ней ведёт дорога")
+	# Гребень обрывается в долины с двух сторон: с востока Кедрон, с запада Центральная долина.
+	var kidron := false
+	var tyropoeon := false
+	for dy in range(5, 13):
+		for dx in range(4, 13):
+			if map.level_at(zion + Vector2i(dx, dy)) == 0:
+				kidron = true
+			if map.level_at(zion + Vector2i(-dx, dy)) < 2:
+				tyropoeon = true
+	_check(kidron and tyropoeon, "Иерусалим: к востоку от гребня — Кедрон, к западу — Центральная долина")
+	_check(map.level_at(moriah) == 3 and moriah.y < zion.y and map.has_road(moriah) and Terrain.can_build(map.terrain_at(moriah + Vector2i(2, 2))), "Иерусалим: гора Мориа — севернее и выше крепости, площадка открыта, дорога есть")
+	_check(map.level_at(olivet) == 4 and olivet.x > zion.x + 40 and map.has_road(olivet), "Иерусалим: Масличная гора — за Кедроном, выше всех, на неё ведёт дорога")
+	var springs: Array[Vector2i] = []
+	var garden := 0
+	var water := 0
+	for i in map.terrain.size():
+		if map.terrain[i] == Terrain.SPRING:
+			springs.append(map.cell_of(i))
+		elif map.terrain[i] == Terrain.WATER:
+			water += 1
+		elif map.terrain[i] == Terrain.FERTILE and map.levels[i] == 0:
+			garden += 1
+	_check(springs.size() == 2, "Иерусалим: два родника — Гихон и Эйн-Рогель")
+	if springs.size() == 2:
+		var gihon := springs[0]
+		var rogel := springs[1]
+		_check(gihon.x > zion.x and absi(gihon.x - zion.x) + absi(gihon.y - zion.y) <= 16 and map.level_at(gihon) < map.level_at(zion), "Иерусалим: Гихон — у восточного подножия гребня, ниже крепости")
+		_check(rogel.y > gihon.y + 30 and map.level_at(rogel) == 0, "Иерусалим: Эйн-Рогель — ниже по Кедрону, на дне долины")
+	_check(MapCheck.stats(map)["springs"] == 2, "Иерусалим: до обоих родников можно дойти от входа")
+	_check(garden >= 1200 and water == 6, "Иерусалим: низовье Кедрона возделано (Царский сад), у южного конца города — водоём")
+	_check(map.entry.y == 139 and map.exit_point.y == 0, "Иерусалим: вход с юга, выход на север")
+	# «Дорога отцов» идёт западнее города, по водоразделу; в город от неё — ветка.
+	var west := true
+	for c: Vector2i in Roads.path(map, PackedInt32Array([map.index_of(map.entry)]), PackedInt32Array([map.index_of(map.exit_point)])):
+		if c.x > zion.x - 25:
+			west = false
+	_check(map.entry.x < 30 and map.has_road(Vector2i(11, 48)) and west, "Иерусалим: главная дорога идёт западнее города, не через него")
+	var groves := 0
+	var on_olivet := 0
+	var vineyards := 0
+	for id in map.buildings:
+		var b: Dictionary = map.buildings[id]
+		if b["type"] == "olive_grove":
+			groves += 1
+			if map.level_at(Vector2i(b["x"], b["y"])) >= 2 and int(b["x"]) > 90:
+				on_olivet += 1
+		elif b["type"] == "vineyard":
+			vineyards += 1
+	_check(groves == 4 and on_olivet == 3 and vineyards == 1, "Иерусалим: три старые масличные рощи на Масличной горе, роща и виноградник у Царского сада")
+
+
+## Настоящие высоты карты (карты по спутниковой модели): правила знают уровни 0–4, а
+## землю на экране рисуют метры; высоты переживают сохранение и запись карты в файлы.
+func _test_real_heights() -> void:
+	var Relief = load("res://view/relief.gd")
+	var w := _flat_world(12)
+	var relief: RefCounted = Relief.new()
+	relief.update(w)
+	_check(not relief.real, "настоящие высоты: без них землю рисуют уровни")
+	# Склон: 10 м подъёма на клетку в 10 м — на экране клетка высоты на клетку длины.
+	w.cell_size = 10.0
+	w.ground.resize(144)
+	for i in 144:
+		w.ground[i] = 500.0 + (i % 12) * 10.0
+	relief.update(w)
+	var rise: float = (relief.cell_height(Vector2i(8, 6)) - relief.cell_height(Vector2i(4, 6))) * Relief.LENS_RISE
+	_check(relief.real and absf(rise - 4.0) < 0.05, "настоящие высоты: 40 м подъёма на четырёх клетках по 10 м — четыре клетки высоты (%.2f)" % rise)
+	_check(w.level_at(Vector2i(8, 6)) == 0 and w.check_house(Vector2i(8, 6)) == "", "настоящие высоты: правила по-прежнему смотрят только на уровни")
+	var again: RefCounted = World.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
+	_check(again != null and again.ground == w.ground and again.cell_size == 10.0, "настоящие высоты: переживают сохранение игры")
+	var from_files: RefCounted = MapFile.build(MapFile.terrain_image(w), MapFile.height_image(w), MapFile.objects(w))
+	MapFile.read_meters(from_files, MapFile.meters_image(w), float(MapFile.objects(w)["cell_meters"]))
+	var worst := 0.0
+	for i in 144:
+		worst = maxf(worst, absf(from_files.ground[i] - w.ground[i]))
+	_check(from_files.cell_size == 10.0 and worst < 0.06, "настоящие высоты: переживают запись карты в файлы с точностью до 0,1 м")
+	MapFile.read_meters(from_files, Image.create(5, 5, false, Image.FORMAT_RGB8), 10.0)
+	_check(from_files.ground.size() == 144, "настоящие высоты: картинка не того размера карту не портит")
+	for name in ["ierusalim", "hevron"]:
+		var map: RefCounted = MapFile.load_map("res://missions/" + name)
+		_check(map != null and map.ground.size() == map.width * map.height and map.cell_size > 11.0 and map.cell_size < 15.0, "настоящие высоты: есть на карте %s" % name)
+	var giva: RefCounted = MapFile.load_map("res://missions/giva_relief")
+	_check(giva != null and giva.ground.is_empty(), "настоящие высоты: Гива осталась на уровнях")
+	# Иерусалим: крепость выше Гихона на те же метры, что на местности (около 50 м).
+	var city: RefCounted = MapFile.load_map("res://missions/ierusalim")
+	if city != null:
+		var land: RefCounted = Relief.new()
+		land.update(city)
+		var zion := Vector2i(65, 70)
+		var gihon := Vector2i(72, 76)
+		var seen: float = (land.cell_height(zion) - land.cell_height(gihon)) * Relief.LENS_RISE * city.cell_size
+		var real: float = city.ground[city.index_of(zion)] - city.ground[city.index_of(gihon)]
+		_check(real > 40.0 and real < 60.0 and absf(seen - real) < 6.0, "настоящие высоты: крепость Сион над Гихоном — %d м на местности, %d м на экране" % [int(real), int(seen)])
+		_check(city.level_at(zion) > city.level_at(gihon), "настоящие высоты: где выше местность, там выше и уровень правил")
+
+
+## Памятные постройки карты: стоят с начала игры, игрок их не строит и не сносит.
+func _test_landmarks() -> void:
+	var Hud = load("res://ui/hud.gd")
+	var Build3D = load("res://view/build3d.gd")
+	var w := _flat_world(12)
+	_check(w.place_building("zion_fort", Vector2i(2, 2)) == "" and w.place_building("spring_tower", Vector2i(7, 7)) == "", "памятные постройки: карта ставит крепость и башню")
+	_check(w.check_demolish(Vector2i(3, 3)) == World.REFUSE_LANDMARK and w.demolish(Vector2i(8, 8)) == World.REFUSE_LANDMARK and w.building_at(Vector2i(8, 8)) != 0, "памятные постройки: снести нельзя")
+	_check(w.place_building("garden", Vector2i(0, 0)) == "" and w.demolish(Vector2i(0, 0)) == "", "памятные постройки: обычную постройку снести можно")
+	_check(w.check_house(Vector2i(3, 3)) != "" and w.check_road(Vector2i(3, 3)) != "", "памятные постройки: занимают свои клетки")
+	for type: String in Balance.LANDMARKS:
+		_check(Balance.BUILDINGS[type]["workers"] == 0 and not Balance.COSTS.has(type), "памятные постройки: %s не просит работников и не продаётся" % type)
+		_check(not (type in Hud.TOOLS_1B + Hud.TOOLS_2 + Hud.TOOLS_3 + Hud.TOOLS_4 + Hud.TOOLS_5), "памятные постройки: %s нет в меню стройки" % type)
+		_check(Build3D.knows(type) and Build3D.build(type, Balance.BUILDINGS[type]["size"]).get_surface_count() > 0, "памятные постройки: у %s есть объёмная заготовка" % type)
+	var before: Dictionary = w.buildings.duplicate(true)
+	for month in 14:
+		Month.advance(w)
+	_check(w.buildings.size() == before.size() and w.treasury >= Balance.START_TREASURY - 1, "памятные постройки: год стоят и казне ничего не стоят")
+	var city: RefCounted = MapFile.load_map("res://missions/ierusalim")
+	if city == null:
+		return
+	var fort := Vector2i(-1, -1)
+	var tower := Vector2i(-1, -1)
+	for id in city.buildings:
+		var b: Dictionary = city.buildings[id]
+		if b["type"] == "zion_fort":
+			fort = Vector2i(b["x"], b["y"])
+		elif b["type"] == "spring_tower":
+			tower = Vector2i(b["x"], b["y"])
+	var gihon := Vector2i(-1, -1)
+	for i in city.terrain.size():
+		if city.terrain[i] == Terrain.SPRING and gihon.x < 0:
+			gihon = city.cell_of(i)
+	_check(fort.x >= 0 and city.level_at(fort) == 2 and absi(fort.x - 65) + absi(fort.y - 70) <= 6, "Иерусалим: крепость Сион стоит на гребне Города Давида")
+	_check(tower.x >= 0 and absi(tower.x - gihon.x) + absi(tower.y - gihon.y) <= 4 and city.level_at(tower) < city.level_at(fort), "Иерусалим: башня стоит у Гихона, ниже крепости")
 
 
 ## Карта Гивы, снятая с 3D-модели холма (Blender), и её приведение к принятому виду.

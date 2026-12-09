@@ -542,6 +542,7 @@ func _cell_info(c: Vector2i) -> PackedStringArray:
 			parts.append(tr("INFO_WALKER") % Balance.SERVICE_REACH)
 		match type:
 			"garden": parts.append(tr("INFO_GARDEN"))
+			"zion_fort", "spring_tower": parts.append(tr("INFO_" + type.to_upper()))
 			"well":
 				if Water.is_on(world):
 					parts.append(tr("INFO_WELL_FLOW") % Water.well_jugs(world))

@@ -35,6 +35,10 @@ const SKIRT := 2.5
 const PERSON := 1.25
 const ALARM_HEIGHT := 1.05
 const NO_CELL := Vector2i(-1, -1)
+## Перепад земли под постройкой (в клетках высоты), с которого под неё подводится
+## каменная площадка — на картах с настоящими высотами.
+const PODIUM_MIN := 0.04
+var _podium_mat: StandardMaterial3D
 ## Влаголюбивые растения (пальма, олеандр) растут не дальше стольких клеток от воды.
 const WET_REACH := 2
 ## Растения собраны кусками карты по PLANT_CHUNK клеток: чего не видно — не рисуется.
@@ -1004,7 +1008,29 @@ func _sync_town() -> void:
 			node.add_child(tree)
 		node.material_override = _build_mat
 		var mid := Vector2(origin) + Vector2(size, size) * 0.5
-		node.position = Vector3(mid.x, relief.height_at(mid) * RISE, mid.y)
+		var high: float = relief.height_at(mid)
+		var low := high
+		if relief.real:
+			# Настоящий склон: постройка встаёт по верхнему краю участка, а под нижний
+			# край подведена каменная подпорная площадка — как строят на склоне.
+			for k in 9:
+				var h: float = relief.height_at(Vector2(origin) + Vector2(k % 3, k / 3) * size * 0.5)
+				high = maxf(high, h)
+				low = minf(low, h)
+		node.position = Vector3(mid.x, high * RISE, mid.y)
+		if (high - low) * RISE > PODIUM_MIN and not (type in Balance.LANDMARKS):
+			var deep: float = (high - low) * RISE + 0.12
+			var podium := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(size - 0.04, deep, size - 0.04)
+			podium.mesh = box
+			podium.position = Vector3(0, -deep * 0.5 - 0.005, 0)
+			if _podium_mat == null:
+				_podium_mat = StandardMaterial3D.new()
+				_podium_mat.albedo_color = Build3D.STONE.darkened(0.12)
+				_podium_mat.roughness = 1.0
+			podium.material_override = _podium_mat
+			node.add_child(podium)
 		if want.size() > 5 and want[5] > 0:
 			var sign_key := ["alarm", want[5]]
 			if not _meshes.has(sign_key):

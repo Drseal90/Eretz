@@ -31,6 +31,7 @@ const REFUSE_WELL_DEEP := "REFUSE_WELL_DEEP"
 const REFUSE_NOT_STORE := "REFUSE_NOT_STORE"
 const REFUSE_NO_NEED := "REFUSE_NO_NEED"
 const REFUSE_NO_LIME := "REFUSE_NO_LIME"
+const REFUSE_LANDMARK := "REFUSE_LANDMARK"
 ## Названия земли в Balance.NEAR -> тип клетки и отказ, если её рядом нет.
 const NEAR_LAND := {"rock": [Terrain.ROCK, REFUSE_NEED_ROCK], "forest": [Terrain.FOREST, REFUSE_NEED_FOREST], "wadi": [Terrain.WADI, REFUSE_NEED_WADI]}
 
@@ -96,6 +97,11 @@ var map_name := ""
 ## Климат карты (ТЗ C5): ключ из Balance.WATER_CLIMATES или "" — движок воды выключен,
 ## дождь каждый год одинаковый.
 var climate := ""
+## Настоящие высоты клеток, метры над морем (карты по спутниковой модели), и сторона
+## клетки в метрах. Нужны только картинке (view/relief.gd): правила знают уровни 0–4.
+## Пусто — высоты картинке дают уровни.
+var ground := PackedFloat32Array()
+var cell_size := 0.0
 ## Клетки, где переселенцы входят на карту и уходят с неё (ТЗ E3); NO_CELL — не заданы.
 var entry := NO_CELL
 var exit_point := NO_CELL
@@ -128,6 +134,8 @@ func setup(w: int, h: int) -> void:
 	carry = {"tax": 0.0, "wages": 0.0, "interest": 0.0}
 	map_name = ""
 	climate = ""
+	ground = PackedFloat32Array()
+	cell_size = 0.0
 	entry = NO_CELL
 	exit_point = NO_CELL
 
@@ -663,6 +671,10 @@ func check_demolish(c: Vector2i) -> String:
 		return REFUSE_OUT
 	if is_free(c):
 		return REFUSE_NOTHING
+	# Памятные постройки карты (древняя крепость, башня у родника) не сносятся.
+	var landmark := building_at(c)
+	if landmark != 0 and buildings[landmark]["type"] in Balance.LANDMARKS:
+		return REFUSE_LANDMARK
 	return ""
 
 
@@ -728,6 +740,8 @@ func to_dict() -> Dictionary:
 		"carry": carry.duplicate(),
 		"map": map_name,
 		"climate": climate,
+		"ground": "" if ground.is_empty() else Marshalls.raw_to_base64(ground.to_byte_array()),
+		"cell_size": cell_size,
 		"entry": [entry.x, entry.y],
 		"exit": [exit_point.x, exit_point.y],
 	}
@@ -889,6 +903,12 @@ static func from_dict(d: Dictionary) -> RefCounted:
 			if not (d["climate"] is String) or not (d["climate"] == "" or Balance.WATER_CLIMATES.has(d["climate"])):
 				return null
 			world.climate = d["climate"]
+		# Настоящие высоты (карты по спутниковой модели); в старых файлах их нет.
+		if d.get("ground") is String and (d.get("cell_size") is float or d.get("cell_size") is int):
+			var meters := Marshalls.base64_to_raw(d["ground"]).to_float32_array()
+			if meters.size() == world.width * world.height and float(d["cell_size"]) > 0.0:
+				world.ground = meters
+				world.cell_size = float(d["cell_size"])
 		for pair in [["entry", "set_entry"], ["exit", "set_exit"]]:
 			var c = _read_cell(d.get(pair[0]))
 			if c == null:

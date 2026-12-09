@@ -13,6 +13,9 @@ const ROOT := "res://missions"
 const TERRAIN_FILE := "terrain.png"
 const HEIGHT_FILE := "height.png"
 const OBJECTS_FILE := "objects.json"
+## Настоящие высоты клеток (необязательный файл): метры над морем с точностью до 0,1 м,
+## старший байт — красный, младший — зелёный. Сторона клетки в метрах — в objects.json.
+const METERS_FILE := "meters.png"
 
 ## Палитра маски: тип клетки -> цвет 0xRRGGBB. Этими же цветами рисуют план.
 const PALETTE := {
@@ -101,6 +104,7 @@ static func objects(world: RefCounted) -> Dictionary:
 		"format": FORMAT,
 		"name": world.map_name,
 		"climate": world.climate,
+		"cell_meters": world.cell_size,
 		"entry": [world.entry.x, world.entry.y],
 		"exit": [world.exit_point.x, world.exit_point.y],
 		"roads": road_list,
@@ -176,6 +180,11 @@ static func save(world: RefCounted, dir: String) -> bool:
 		return false
 	file.store_string(JSON.stringify(objects(world), "\t"))
 	file.close()
+	if world.ground.size() == world.width * world.height and world.cell_size > 0.0:
+		if meters_image(world).save_png(dir.path_join(METERS_FILE)) != OK:
+			return false
+	elif FileAccess.file_exists(dir.path_join(METERS_FILE)):
+		DirAccess.remove_absolute(dir.path_join(METERS_FILE))
 	return true
 
 
@@ -191,7 +200,11 @@ static func load_map(dir: String) -> RefCounted:
 	var height_img := Image.new()
 	if terrain_img.load(dir.path_join(TERRAIN_FILE)) != OK or height_img.load(dir.path_join(HEIGHT_FILE)) != OK:
 		return null
-	return build(terrain_img, height_img, json.data)
+	var world := build(terrain_img, height_img, json.data)
+	var meters_img := Image.new()
+	if world != null and FileAccess.file_exists(dir.path_join(METERS_FILE)) and meters_img.load(dir.path_join(METERS_FILE)) == OK:
+		read_meters(world, meters_img, float(json.data.get("cell_meters", 0.0)))
+	return world
 
 
 ## Названия карт: папки внутри root, где лежат все три файла.
@@ -202,3 +215,26 @@ static func list_maps(root: String = ROOT) -> PackedStringArray:
 			names.append(name)
 	names.sort()
 	return names
+
+
+## Картинка настоящих высот: метры × 10 в двух байтах точки (красный — старший).
+static func meters_image(world: RefCounted) -> Image:
+	var img := Image.create(world.width, world.height, false, Image.FORMAT_RGB8)
+	for y in world.height:
+		for x in world.width:
+			var v := clampi(roundi(world.ground[y * world.width + x] * 10.0), 0, 65535)
+			img.set_pixel(x, y, Color8(v >> 8, v & 255, 0))
+	return img
+
+
+## Читает настоящие высоты из картинки; не тот размер или нет стороны клетки — мир
+## остаётся без них (высоты картинке дадут уровни).
+static func read_meters(world: RefCounted, img: Image, cell_meters: float) -> void:
+	if img.get_width() != world.width or img.get_height() != world.height or cell_meters <= 0.0:
+		return
+	world.ground.resize(world.width * world.height)
+	for y in world.height:
+		for x in world.width:
+			var c := img.get_pixel(x, y)
+			world.ground[y * world.width + x] = (c.r8 * 256 + c.g8) / 10.0
+	world.cell_size = cell_meters

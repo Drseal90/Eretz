@@ -386,7 +386,15 @@ const BUILDINGS := {
 	"granary": {"size": 2, "workers": 2},
 	"quern": {"size": 1, "workers": 2},
 	"bakery": {"size": 1, "workers": 2},
+	# Памятные постройки карты: стоят с начала игры, игрок их не строит и не сносит.
+	# Крепость Сион — иевусейская крепость на гребне Города Давида; башня у родника —
+	# укрепление Гихона (missions/ierusalim/README.md).
+	"zion_fort": {"size": 3, "workers": 0},
+	"spring_tower": {"size": 2, "workers": 0},
 }
+
+## Памятные постройки: их ставит только карта, снести их нельзя.
+const LANDMARKS := ["zion_fort", "spring_tower"]
 
 # --- Карты (ТЗ C1, E4) ---
 

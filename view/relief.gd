@@ -86,6 +86,8 @@ var _rock_w := 0
 var _key := 0
 var _terrain_key := 0
 var _built := false
+## Земля построена по настоящим высотам карты (world.ground), а не по уровням.
+var real := false
 var _top := 0.0
 var _massif := FastNoiseLite.new()
 var _crags := FastNoiseLite.new()
@@ -117,7 +119,7 @@ func _init() -> void:
 ## Пересчитывает высоты, если изменились уровни клеток или камень на карте.
 ## Возвращает true, если пересчитал.
 func update(world: RefCounted) -> bool:
-	var key := hash([world.width, world.height, world.levels])
+	var key := hash([world.width, world.height, world.levels, world.ground, world.cell_size])
 	var terrain_key := hash(world.terrain)
 	if _built and key == _key and terrain_key == _terrain_key:
 		return false
@@ -167,6 +169,15 @@ func _build_base(world: RefCounted) -> void:
 	cells.resize(_w * _h)
 	for i in _w * _h:
 		cells[i] = world.levels[i] * RISE
+	# Карта с настоящими высотами: земля на экране повторяет местность в её настоящих
+	# пропорциях (метры делятся на сторону клетки); уровни остаются правилам.
+	real = world.ground.size() == _w * _h and world.cell_size > 0.0
+	if real:
+		var lowest: float = world.ground[0]
+		for m: float in world.ground:
+			lowest = minf(lowest, m)
+		for i in _w * _h:
+			cells[i] = (world.ground[i] - lowest) / world.cell_size / LENS_RISE
 	for pass_no in SMOOTH_PASSES:
 		cells = _blur(_blur(cells, 1, 0), 0, 1)
 	_base.resize((_w + 1) * (_h + 1))

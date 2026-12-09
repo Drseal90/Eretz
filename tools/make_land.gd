@@ -1,0 +1,280 @@
+extends SceneTree
+## Общая программа «карта по настоящим высотам»: одна на все города. У каждой карты в
+## её папке лежат высоты участка (missions/<имя>/source/dem.json, спутниковая модель
+## SRTM 30 м) и настройки (missions/<имя>/source/land.json): уровни, места из
+## источников широтой и долготой, дороги, родники, старые посадки. Запуск:
+##   Godot_Console.exe --headless --path . --script res://tools/make_land.gd -- --mission=<имя>
+## Необязательно: --seed=<зерно> --soil=<почва террас в %> --fill=1 (не углублять долины).
+## Пишет карту в missions/<имя> (вместе с настоящими высотами meters.png), вид сверху
+## preview.png и макет местности source/maket.png. Приёмы — tools/dem_map.gd, террасы
+## строит sim/terrace_gen.gd. Что значит каждая настройка — в конце этого файла.
+
+const DemMap = preload("res://tools/dem_map.gd")
+const TerraceGen = preload("res://sim/terrace_gen.gd")
+const MapEdit = preload("res://sim/map_edit.gd")
+const MapFile = preload("res://sim/map_file.gd")
+const MapCheck = preload("res://sim/map_check.gd")
+const MapTop = preload("res://view/map_top.gd")
+const Terrain = preload("res://sim/terrain.gd")
+const Balance = preload("res://data/balance.gd")
+
+## Высоты участка и общие приёмы сборки.
+var dem: RefCounted = DemMap.new()
+## Название места -> клетка карты.
+var cells := {}
+var size := 140
+
+
+func _init() -> void:
+	var mission := ""
+	var args := {}
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--mission="):
+			mission = arg.trim_prefix("--mission=")
+		elif arg.begins_with("--") and arg.contains("="):
+			args[arg.get_slice("=", 0).trim_prefix("--")] = arg.get_slice("=", 1)
+	var dir := MapFile.ROOT.path_join(mission)
+	var cfg = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("source/land.json"))) \
+			if MapFile.is_valid_name(mission) and FileAccess.file_exists(dir.path_join("source/land.json")) else null
+	if typeof(cfg) != TYPE_DICTIONARY:
+		print("ОШИБКА: нет настроек карты %s/source/land.json (ключ --mission=<имя>)" % dir)
+		quit(1)
+		return
+	size = int(cfg.get("size", 140))
+	dem.size = size
+	if not dem.read(dir.path_join("source/dem.json")):
+		print("ОШИБКА: нет файла высот %s/source/dem.json" % dir)
+		quit(1)
+		return
+	var seed_value := int(args.get("seed", cfg.get("seed", 7)))
+	var soil := clampi(int(args.get("soil", cfg.get("soil", 50))), 0, 100)
+	if args.get("fill", "0") != "1":
+		for valley: Dictionary in cfg.get("carve", []):
+			var line := []
+			for p: Array in valley["line"]:
+				line.append(Vector3(p[0], p[1], p[2]))
+			dem.carve(line, float(valley.get("width", 3.0)))
+	var world: RefCounted = MapEdit.blank(size, mission)
+	world.climate = cfg.get("climate", "hills")
+	dem.set_levels(world, cfg["bands"])
+	_ground(world, cfg.get("ground", {}), seed_value)
+	var places: Array = cfg.get("places", [])
+	for place: Dictionary in places:
+		var c: Vector2i = dem.cell(Vector2(place["at"][0], place["at"][1]))
+		cells[place["name"]] = dem.top_near(c, int(place["top"])) if place.has("top") else c
+	var road := _roads(world, cfg.get("roads", []))
+	for item: Dictionary in cfg.get("clear", []):
+		_clear(world, cells[item["place"]], int(item.get("radius2", 18)))
+	var result := TerraceGen.build(world, {"soil": soil / 100.0, "seed": seed_value})
+	for name: String in cfg.get("springs", []):
+		cells[name] = dem.put_spring(world, cells[name])
+	for name: String in cfg.get("pools", []):
+		cells[name] = dem.put_pool(world, cells[name])
+	for name: String in cfg.get("outcrops", []):
+		_outcrop(world, cells[name])
+	var landmarks := _objects(world, cfg.get("objects", []))
+	var old := _old(world, cfg.get("old", {}), seed_value)
+	# Настоящие высоты идут в карту: по ним объёмный вид рисует землю (view/relief.gd).
+	world.ground = dem.meters.duplicate()
+	world.cell_size = dem.cell_meters()
+	if not MapFile.save(world, dir):
+		print("ОШИБКА: не удалось записать карту в %s" % dir)
+		quit(1)
+		return
+	MapTop.image(world, 6, true).save_png(dir.path_join("preview.png"))
+	var marks := []
+	for place: Dictionary in places:
+		if place.has("mark"):
+			marks.append([cells[place["name"]], Color(str(place["mark"]))])
+	dem.maket(world, marks).save_png(dir.path_join("source/maket.png"))
+	var range_m: Vector2 = dem.low_high()
+	print("%s: карта %s готова, %d×%d клеток, клетка %.1f м; высоты от %d до %d м" % [cfg.get("title", mission), mission, size, size, dem.cell_meters(), int(range_m.x), int(range_m.y)])
+	for place: Dictionary in places:
+		var c: Vector2i = cells[place["name"]]
+		if c.x >= 0:
+			print("  %s — клетка %s (%d м, уровень %d)" % [place.get("label", place["name"]), c, int(dem.at(c)), world.level_at(c)])
+	print("Вход — %s, выход — %s; дороги — %d клеток; старых посадок — %d; памятных построек — %d" % [world.entry, world.exit_point, road, old, landmarks])
+	var counts := {}
+	for t in world.terrain:
+		counts[t] = int(counts.get(t, 0)) + 1
+	print("Земля: равнина %d, зелёная %d, скала %d, лес %d, вода %d, родник %d" % [counts.get(Terrain.PLAIN, 0), counts.get(Terrain.FERTILE, 0), counts.get(Terrain.ROCK, 0), counts.get(Terrain.FOREST, 0), counts.get(Terrain.WATER, 0), counts.get(Terrain.SPRING, 0)])
+	var by_level := [0, 0, 0, 0, 0]
+	for lv in world.levels:
+		by_level[lv] += 1
+	print("Клеток по уровням 0–4: %s" % str(by_level))
+	var final := TerraceGen.report(world)
+	for key in ["walls", "gaps", "soil"]:
+		final[key] = result[key]
+	print(TerraceGen.text(final))
+	var problems := MapCheck.check(world)
+	print("Проверка карты: " + ("замечаний нет" if problems.is_empty() else "%d замечаний" % problems.size()))
+	for problem in problems:
+		print("  - " + str(problem))
+	quit(0)
+
+
+## Покров: нижний уровень — возделанная земля; самые крутые склоны и гребни — голый
+## известняк; на верхних склонах пятнами — редколесье.
+func _ground(world: RefCounted, cfg: Dictionary, seed_value: int) -> void:
+	var steep_limit := float(cfg.get("steep", 5.5))
+	var crag_limit := float(cfg.get("crags", 0.25))
+	var woods_from := int(cfg.get("woods_from", 2))
+	var woods_base := float(cfg.get("woods_base", 0.3))
+	var woods_level := float(cfg.get("woods_per_level", 0.06))
+	var woods := FastNoiseLite.new()
+	woods.seed = seed_value + 11
+	woods.frequency = 0.045
+	var crags := FastNoiseLite.new()
+	crags.seed = seed_value + 23
+	crags.frequency = 0.08
+	for y in size:
+		for x in size:
+			var i := y * size + x
+			var lv: int = world.levels[i]
+			var steep: float = dem.slope(x, y)
+			if lv == 0:
+				world.terrain[i] = Terrain.FERTILE
+			elif steep > steep_limit or (lv == 4 and crags.get_noise_2d(x, y) > crag_limit):
+				world.terrain[i] = Terrain.ROCK
+			elif lv >= woods_from and woods.get_noise_2d(x, y) > woods_base - woods_level * lv:
+				world.terrain[i] = Terrain.FOREST
+
+
+## Дороги: каждая — цепочка мест. Первая — главная: её начало — вход переселенцев,
+## конец — выход. Особые имена: "@south" и "@north" — самая низкая проходимая клетка
+## южного и северного края; "@main" (только первым) — ближайшая к следующему месту
+## клетка главной дороги.
+func _roads(world: RefCounted, roads: Array) -> int:
+	var main: Array[Vector2i] = []
+	var total := 0
+	for chain: Array in roads:
+		var points: Array[Vector2i] = []
+		for k in chain.size():
+			var name: String = chain[k]
+			if name == "@south":
+				points.append(dem.lowest_on_row(world, size - 1))
+			elif name == "@north":
+				points.append(dem.lowest_on_row(world, 0))
+			elif name == "@main":
+				var goal: Vector2i = cells[chain[k + 1]]
+				var from := main[0]
+				var near := 99999
+				for c in main:
+					var d := absi(c.x - goal.x) + absi(c.y - goal.y)
+					if d < near:
+						near = d
+						from = c
+				points.append(from)
+			else:
+				points.append(cells[name])
+		var first := main.is_empty()
+		for k in points.size() - 1:
+			for c in dem.path(world, points[k], points[k + 1]):
+				if world.place_road(c) == "":
+					total += 1
+					if first:
+						main.append(c)
+		if first and not points.is_empty():
+			world.set_entry(points[0])
+			world.set_exit(points[points.size() - 1])
+	return total
+
+
+## Открытая площадка: в круге вокруг места на его уровне лес и скала уходят.
+func _clear(world: RefCounted, at: Vector2i, radius2: int) -> void:
+	var r := int(ceil(sqrt(float(radius2))))
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var c := at + Vector2i(dx, dy)
+			if world.in_bounds(c) and dx * dx + dy * dy <= radius2 and world.level_at(c) == world.level_at(at) \
+					and world.terrain_at(c) in [Terrain.FOREST, Terrain.ROCK]:
+				world.terrain[c.y * size + c.x] = Terrain.PLAIN
+
+
+## Скальный выход с деревьями вокруг (пещера в поле): скала — выше места по склону,
+## деревья — кольцом. Дорога к месту остаётся свободной.
+func _outcrop(world: RefCounted, at: Vector2i) -> void:
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			var c := at + Vector2i(dx, dy)
+			if not world.in_bounds(c) or world.has_road(c) or world.terrain_at(c) in [Terrain.WATER, Terrain.SPRING]:
+				continue
+			var d := dx * dx + dy * dy
+			if d <= 3 and dy < 0:
+				world.terrain[c.y * size + c.x] = Terrain.ROCK
+			elif d >= 5 and d <= 16 and (dx * 3 + dy * 5 + 40) % 3 != 0:
+				world.terrain[c.y * size + c.x] = Terrain.FOREST
+
+
+## Памятные постройки карты (Balance.LANDMARKS): каждая встаёт на ближайшее к своему
+## месту свободное ровное место. dx, dy — сдвиг от места в клетках; level — на каком
+## уровне высоты должна стоять (необязательно).
+func _objects(world: RefCounted, objects: Array) -> int:
+	var placed := 0
+	for item: Dictionary in objects:
+		var want: Vector2i = cells[item["place"]] + Vector2i(int(item.get("dx", 0)), int(item.get("dy", 0)))
+		var best := Vector2i(-1, -1)
+		var best_d := 99999
+		for dy in range(-8, 9):
+			for dx in range(-8, 9):
+				var c := want + Vector2i(dx, dy)
+				if dx * dx + dy * dy >= best_d or not world.in_bounds(c):
+					continue
+				if item.has("level") and world.level_at(c) != int(item["level"]):
+					continue
+				if world.check_building(item["type"], c) == "":
+					best = c
+					best_d = dx * dx + dy * dy
+		if best.x >= 0 and world.place_building(item["type"], best) == "":
+			placed += 1
+			cells[item["type"]] = best
+			print("  %s — клетка %s" % [item["type"], best])
+	return placed
+
+
+## Старые посадки (плодоносят сразу): по очереди, каждая — случайное свободное место
+## не дальше reach клеток от своего места; keep_off — не ближе стольких клеток к самому
+## месту, apart — не ближе к другой посадке, min_level — не ниже этого уровня.
+func _old(world: RefCounted, cfg: Dictionary, seed_value: int) -> int:
+	var items: Array = cfg.get("items", [])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var placed := 0
+	var spots: Array[Vector2i] = []
+	for attempt in int(cfg.get("attempts", 4000)):
+		if placed >= items.size():
+			break
+		var item: Dictionary = items[placed]
+		var around: Vector2i = cells[item["around"]]
+		var reach := int(item.get("reach", 30))
+		var c := around + Vector2i(rng.randi_range(-reach, reach), rng.randi_range(-reach, reach))
+		if not world.in_bounds(c) or world.level_at(c) < int(item.get("min_level", 0)):
+			continue
+		var keep_off := int(item.get("keep_off", 0))
+		if absi(c.x - around.x) < keep_off and absi(c.y - around.y) < keep_off:
+			continue
+		var far := true
+		for s in spots:
+			if absi(s.x - c.x) + absi(s.y - c.y) < int(item.get("apart", 10)):
+				far = false
+		if far and world.place_old(item["type"], c) == "":
+			spots.append(c)
+			placed += 1
+	return placed
+
+
+# Настройки land.json:
+#   title — название для отчёта; size — сторона карты в клетках; climate — климат карты;
+#   seed — зерно случайностей; soil — сколько почвы за стенами террас, %;
+#   bands — четыре границы уровней высоты, метры над морем;
+#   ground — покров: steep (склон круче стольких метров на клетку — скала), crags
+#     (сколько голых гребней на верхнем уровне), woods_from, woods_base,
+#     woods_per_level (с какого уровня и как густо растёт лес);
+#   carve — древнее дно долин: width (полуширина в клетках) и line — точки
+#     [широта, долгота, на сколько метров углубить];
+#   places — места из источников: name, label (для отчёта), at [широта, долгота],
+#     top (взять самую высокую клетку не дальше стольких клеток), mark (цвет метки
+#     на макете);
+#   roads — дороги цепочками мест (см. _roads); clear — открытые площадки;
+#   springs, pools — места родников и водоёмов; outcrops — скальные выходы с деревьями;
+#   objects — памятные постройки; old — старые посадки.
