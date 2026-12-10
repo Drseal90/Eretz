@@ -3406,17 +3406,66 @@ func _test_megiddo() -> void:
 		return
 	_check(map.width == 140 and map.height == 140 and map.climate == "shephelah", "Мегиддо: 140×140 клеток, климат предгорий")
 	_check(MapCheck.check(map).is_empty(), "Мегиддо: проверка карты без замечаний")
-	_check(map.ground.size() == 140 * 140 and map.cell_size > 14.0 and map.cell_size < 14.6, "Мегиддо: карта хранит настоящие высоты, клетка около 14,3 м")
-	var tel := Vector2i(64, 75)
-	var spring := Vector2i(52, 76)
-	var plain := Vector2i(114, 81)
+	_check(map.ground.size() == 140 * 140 and map.cell_size > 16.8 and map.cell_size < 17.4, "Мегиддо: карта хранит настоящие высоты, клетка около 17,1 м")
+	var tel := Vector2i(50, 47)
+	var spring := Vector2i(40, 46)
+	var plain := Vector2i(111, 55)
 	_check(map.level_at(tel) == 4 and map.has_road(tel), "Мегиддо: вершина холма — верхний уровень, на неё ведёт дорога")
 	_check(map.terrain_at(spring) == Terrain.SPRING and map.level_at(spring) < map.level_at(tel), "Мегиддо: родник — у подножия холма, ниже вершины")
 	_check(map.ground[map.index_of(tel)] - map.ground[map.index_of(plain)] > 50.0, "Мегиддо: холм стоит над долиной выше чем на 50 м")
 	_check(map.level_at(plain) == 0 and Terrain.is_green(map.terrain_at(plain)), "Мегиддо: Изреельская долина — нижний уровень, зелёная земля")
-	_check(map.entry.y == 139 or map.entry.y == 138, "Мегиддо: главная дорога входит с юга, из прохода Вади-Ара")
+	_check(map.entry.x == 0 and map.entry.y > 110, "Мегиддо: главная дорога входит с юго-запада, из прохода Аруна (Вади-Ара)")
 	_check(map.exit_point.y <= 1, "Мегиддо: главная дорога уходит на север")
-	_check(not map.has_road(Vector2i(64, 100)) and map.has_road(Vector2i(94, 72)), "Мегиддо: главная дорога идёт у восточного подножия холма, не через вершину")
+	_check(map.has_road(Vector2i(69, 46)) and map.level_at(Vector2i(69, 46)) < map.level_at(tel), "Мегиддо: главная дорога идёт у восточного подножия холма, не через вершину")
+	# Ручей Кина (Анналы Тутмоса III; план Шумахера у Фишера, 1929): живая вода южнее холма,
+	# через долину на северо-восток; боковые вади — сухие русла.
+	var bed := 0
+	var south_of_tel := 0
+	var in_plain := 0
+	for y in map.height:
+		for x in map.width:
+			if map.terrain_at(Vector2i(x, y)) in [Terrain.WADI, Terrain.WATER]:
+				bed += 1
+				if y > tel.y + 30:
+					south_of_tel += 1
+				if map.level_at(Vector2i(x, y)) == 0:
+					in_plain += 1
+	_check(bed > 300 and south_of_tel > 100 and in_plain > 60, "Мегиддо: ручей Кина течёт южнее холма и выходит в долину (%d клеток русел)" % bed)
+	var lajjun := Vector2i(27, 109)
+	_check(map.terrain_at(lajjun) == Terrain.SPRING and lajjun.y > tel.y + 50, "Мегиддо: родник Айн-эс-Ситт — у ручья Кина, южнее холма (Леджун)")
+	# Шумахер (1908): Айн-эль-Кубби — у северного подножия, холм над ним на десятки метров;
+	# с юга холм отделён от гряды: перепад к водоразделу около 15 м.
+	var kubbi := Vector2i(65, 25)
+	_check(map.terrain_at(kubbi) == Terrain.SPRING and kubbi.y < tel.y - 10, "Мегиддо: родник Айн-эль-Кубби — у северного подножия холма")
+	var over_kubbi: float = map.ground[map.index_of(tel)] - map.ground[map.index_of(kubbi)]
+	_check(over_kubbi > 36.0 and over_kubbi < 52.0, "Мегиддо: холм над Айн-эль-Кубби на %d м (по отметкам Шумахера — 49 м)" % int(over_kubbi))
+	# По плану Шумахера: от Айн-эль-Кубби до Айн-эс-Ситт 1600 м по прямой.
+	var apart: float = Vector2(kubbi - lajjun).length() * map.cell_size
+	_check(apart > 1450.0 and apart < 1750.0, "Мегиддо: между Айн-эль-Кубби и Айн-эс-Ситт %d м (по Шумахеру — 1600 м)" % int(apart))
+	var ruzz := Vector2i(62, 21)
+	_check(map.terrain_at(ruzz) == Terrain.SPRING and ruzz.x < kubbi.x and ruzz.y < kubbi.y, "Мегиддо: родник Айн-эр-Рузз — чуть северо-западнее Айн-эль-Кубби")
+	_check(map.has_road(Vector2i(102, 0)) and map.has_road(Vector2i(47, 0)), "Мегиддо: у Айн-эль-Кубби от главной дороги отходит дорога на Назарет")
+	var over_saddle: float = map.ground[map.index_of(tel)] - map.ground[map.index_of(Vector2i(51, 57))]
+	_check(over_saddle >= 14.0 and over_saddle <= 16.5, "Мегиддо: с юга холм отделён от гряды, перепад %d м (по Шумахеру — 15 м)" % int(over_saddle))
+	var water := 0
+	for y in range(108, 117):
+		for x in range(23, 32):
+			if map.terrain_at(Vector2i(x, y)) == Terrain.WATER:
+				water += 1
+	_check(water >= 8, "Мегиддо: в ручье Кина у Айн-эс-Ситт — живая вода (%d клеток)" % water)
+	var kubbi_flow := 0
+	for y in range(24, 40):
+		for x in range(64, 80):
+			if map.terrain_at(Vector2i(x, y)) == Terrain.WATER:
+				kubbi_flow += 1
+	_check(kubbi_flow >= 8, "Мегиддо: от Айн-эль-Кубби на восток течёт ручей (%d клеток)" % kubbi_flow)
+	var ford := false
+	for y in map.height:
+		for x in map.width:
+			if map.terrain_at(Vector2i(x, y)) == Terrain.WADI and map.has_road(Vector2i(x, y)):
+				ford = true
+	_check(ford, "Мегиддо: дорога переходит ручей вброд")
+	_check(map.has_road(Vector2i(139, 78)) and map.has_road(Vector2i(103, 138)), "Мегиддо: ветки дороги уходят на восток (Изреель) и на юго-восток (Фаанах)")
 
 
 func _test_landmarks() -> void:

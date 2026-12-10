@@ -49,15 +49,24 @@ func _init() -> void:
 	var seed_value := int(args.get("seed", cfg.get("seed", 7)))
 	var soil := clampi(int(args.get("soil", cfg.get("soil", 50))), 0, 100)
 	if args.get("fill", "0") != "1":
+		for hill: Dictionary in cfg.get("lift", []):
+			dem.lift(Vector2(hill["at"][0], hill["at"][1]), float(hill["east_west"]), float(hill["north_south"]), float(hill["height"]), float(hill.get("edge", 60.0)))
 		for valley: Dictionary in cfg.get("carve", []):
 			var line := []
 			for p: Array in valley["line"]:
 				line.append(Vector3(p[0], p[1], p[2]))
 			dem.carve(line, float(valley.get("width", 3.0)))
+	# Ложе ручья врезано в землю всегда: это не поправка к спутнику, а само русло.
+	for stream: Dictionary in cfg.get("streams", []):
+		var bed := []
+		for p: Array in stream["line"]:
+			bed.append(Vector3(p[0], p[1], float(stream.get("depth", 2.0))))
+		dem.carve(bed, float(stream.get("width", 1.5)))
 	var world: RefCounted = MapEdit.blank(size, mission)
 	world.climate = cfg.get("climate", "hills")
 	dem.set_levels(world, cfg["bands"])
 	_ground(world, cfg.get("ground", {}), seed_value)
+	var bed_cells := _streams(world, cfg.get("streams", []))
 	var places: Array = cfg.get("places", [])
 	for place: Dictionary in places:
 		var c: Vector2i = dem.cell(Vector2(place["at"][0], place["at"][1]))
@@ -68,8 +77,13 @@ func _init() -> void:
 	var result := TerraceGen.build(world, {"soil": soil / 100.0, "seed": seed_value})
 	for name: String in cfg.get("springs", []):
 		cells[name] = dem.put_spring(world, cells[name])
+	for name: String in cfg.get("exact_springs", []):
+		cells[name] = dem.put_spring(world, cells[name], 1)
 	for name: String in cfg.get("pools", []):
 		cells[name] = dem.put_pool(world, cells[name])
+	var pond_cells := _flow(world, cfg.get("streams", []))
+	for pond: Dictionary in cfg.get("ponds", []):
+		pond_cells += _pond(world, cells[pond["place"]], float(pond.get("radius", 2.0)))
 	for name: String in cfg.get("outcrops", []):
 		_outcrop(world, cells[name])
 	var landmarks := _objects(world, cfg.get("objects", []))
@@ -98,7 +112,7 @@ func _init() -> void:
 	var counts := {}
 	for t in world.terrain:
 		counts[t] = int(counts.get(t, 0)) + 1
-	print("Земля: равнина %d, зелёная %d, скала %d, лес %d, вода %d, родник %d" % [counts.get(Terrain.PLAIN, 0), counts.get(Terrain.FERTILE, 0), counts.get(Terrain.ROCK, 0), counts.get(Terrain.FOREST, 0), counts.get(Terrain.WATER, 0), counts.get(Terrain.SPRING, 0)])
+	print("Земля: равнина %d, зелёная %d, скала %d, лес %d, вода %d, родник %d, русло %d (проложено %d)" % [counts.get(Terrain.PLAIN, 0), counts.get(Terrain.FERTILE, 0), counts.get(Terrain.ROCK, 0), counts.get(Terrain.FOREST, 0), counts.get(Terrain.WATER, 0), counts.get(Terrain.SPRING, 0), counts.get(Terrain.WADI, 0), bed_cells])
 	var by_level := [0, 0, 0, 0, 0]
 	for lv in world.levels:
 		by_level[lv] += 1
@@ -139,6 +153,72 @@ func _ground(world: RefCounted, cfg: Dictionary, seed_value: int) -> void:
 				world.terrain[i] = Terrain.ROCK
 			elif lv >= woods_from and woods.get_noise_2d(x, y) > woods_base - woods_level * lv:
 				world.terrain[i] = Terrain.FOREST
+
+
+## Ручьи и сухие русла: ломаная широтой и долготой, клетка за клеткой без разрывов.
+## Клетки русла — земля «сухое русло» (строить нельзя, дорога переходит вброд).
+## Возвращает число клеток русла.
+func _streams(world: RefCounted, streams: Array) -> int:
+	var total := 0
+	for stream: Dictionary in streams:
+		for c: Vector2i in _stream_cells(stream["line"]):
+			var i := c.y * size + c.x
+			if world.terrain[i] != Terrain.WADI:
+				world.terrain[i] = Terrain.WADI
+				total += 1
+	return total
+
+
+## Клетки ломаной русла по порядку, сосед за соседом (без шагов наискосок).
+func _stream_cells(line: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for k in line.size() - 1:
+		var c: Vector2i = dem.cell(Vector2(line[k][0], line[k][1]))
+		var to: Vector2i = dem.cell(Vector2(line[k + 1][0], line[k + 1][1]))
+		var whole := to - c
+		while true:
+			out.append(c)
+			if c == to:
+				break
+			var left := to - c
+			if left.x != 0 and absi(left.x) * absi(whole.y) >= absi(left.y) * absi(whole.x):
+				c.x += signi(left.x)
+			else:
+				c.y += signi(left.y)
+	return out
+
+
+## Живая вода: русла с настройкой "water" после прокладки дорог заливаются открытой
+## водой. Клетка, где русло пересекает дорога, остаётся бродом (сухое русло с дорогой).
+## Возвращает число клеток воды.
+func _flow(world: RefCounted, streams: Array) -> int:
+	var total := 0
+	for stream: Dictionary in streams:
+		if not stream.get("water", false):
+			continue
+		for c: Vector2i in _stream_cells(stream["line"]):
+			var i := c.y * size + c.x
+			if world.terrain[i] == Terrain.WADI and not world.has_road(c):
+				world.terrain[i] = Terrain.WATER
+				total += 1
+	return total
+
+
+## Круглая вода (заглушка живой воды ручья): открытая вода в круге вокруг места.
+## Дороги, родники и постройки не трогает. Возвращает число клеток воды.
+func _pond(world: RefCounted, at: Vector2i, radius: float) -> int:
+	var r := int(ceil(radius))
+	var total := 0
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var c := at + Vector2i(dx, dy)
+			if not world.in_bounds(c) or dx * dx + dy * dy > radius * radius + 0.5:
+				continue
+			if world.has_road(c) or world.terrain_at(c) == Terrain.SPRING or not world.is_free(c):
+				continue
+			world.terrain[c.y * size + c.x] = Terrain.WATER
+			total += 1
+	return total
 
 
 ## Дороги: каждая — цепочка мест. Первая — главная: её начало — вход переселенцев,
@@ -308,10 +388,17 @@ func _old(world: RefCounted, cfg: Dictionary, seed_value: int) -> int:
 #     woods_per_level (с какого уровня и как густо растёт лес);
 #   carve — древнее дно долин: width (полуширина в клетках) и line — точки
 #     [широта, долгота, на сколько метров углубить];
+#   lift — площадка холма по обмерам раскопок: at [широта, долгота], east_west и
+#     north_south (поперечники овала, м), height (подъём, м), edge (ширина склона, м);
+#   streams — ручьи и сухие русла: line — точки [широта, долгота], depth (на сколько
+#     метров врезано ложе), width (его полуширина в клетках), water (true — живая
+#     вода: русло залито, где его пересекает дорога — брод);
 #   places — места из источников: name, label (для отчёта), at [широта, долгота],
 #     top (взять самую высокую клетку не дальше стольких клеток), mark (цвет метки
 #     на макете);
 #   roads — дороги цепочками мест (см. _roads); clear — открытые площадки;
-#   springs, pools — места родников и водоёмов; outcrops — скальные выходы с деревьями;
+#   ponds — круглая вода: place (место) и radius (радиус в клетках);
+#   springs, pools — места родников и водоёмов; exact_springs — родники точно по
+#     плану (не дальше клетки от места); outcrops — скальные выходы с деревьями;
 #   objects — памятные постройки; old — старые посадки;
 #   walls — древние городские стены: type, cells (ломаная по клеткам карты), closed.

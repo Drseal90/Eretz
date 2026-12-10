@@ -126,6 +126,22 @@ func carve(line: Array, width: float) -> void:
 			meters[y * size + x] -= cut
 
 
+## Поднимает площадку холма: спутник с шагом 30 м срезает небольшой крутой холм, а
+## обмеры раскопок дают его настоящие размеры. Овал с центром at (широта, долгота),
+## поперечники east_west и north_south в метрах, подъём height метров; за краем овала
+## подъём сходит на нет на edge метров (склон).
+func lift(at_place: Vector2, east_west: float, north_south: float, height: float, edge: float) -> void:
+	var centre := _spot(at_place)
+	var cell_m := cell_meters()
+	var rx := maxf(east_west * 0.5 / cell_m, 0.5)
+	var ry := maxf(north_south * 0.5 / cell_m, 0.5)
+	for y in size:
+		for x in size:
+			var d := Vector2((x + 0.5 - centre.x) / rx, (y + 0.5 - centre.y) / ry).length()
+			var out := maxf(d - 1.0, 0.0) * minf(rx, ry) * cell_m
+			meters[y * size + x] += height * (1.0 - smoothstep(0.0, edge, out))
+
+
 ## Уровни 0–4 по высоте над морем (bands — четыре границы в метрах); клочки меньше
 ## шести клеток сливаются с соседями.
 func set_levels(world: RefCounted, bands: Array) -> void:
@@ -250,15 +266,22 @@ func path(world: RefCounted, from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 
 
 ## Родник у подножия склона: ближайшая к месту из источников свободная клетка, у
-## которой сосед выше её (под склоном).
-func put_spring(world: RefCounted, want: Vector2i) -> Vector2i:
+## которой сосед выше её (под склоном). reach — на сколько клеток можно отойти от
+## места; если под склоном места нет, родник встаёт на ближайшую свободную клетку.
+func put_spring(world: RefCounted, want: Vector2i, reach: int = 8) -> Vector2i:
 	var best := want
 	var best_d := 99999
-	for dy in range(-8, 9):
-		for dx in range(-8, 9):
+	var spare := want
+	var spare_d := 99999
+	for dy in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
 			var c := want + Vector2i(dx, dy)
 			if not world.in_bounds(c) or world.has_road(c) or c == world.entry or c == world.exit_point:
 				continue
+			var d := dx * dx + dy * dy
+			if d < spare_d and world.terrain_at(c) in [Terrain.PLAIN, Terrain.FERTILE, Terrain.PASTURE, Terrain.FOREST, Terrain.SCRUB] and world.is_free(c):
+				spare_d = d
+				spare = c
 			if world.terrain_at(c) not in [Terrain.PLAIN, Terrain.FERTILE]:
 				continue
 			var under := false
@@ -271,10 +294,13 @@ func put_spring(world: RefCounted, want: Vector2i) -> Vector2i:
 					under = true
 				if Terrain.can_build(world.terrain_at(n)) and world.level_at(n) == world.level_at(c):
 					open = true
-			var d := dx * dx + dy * dy
 			if under and open and d < best_d:
 				best_d = d
 				best = c
+	if best_d == 99999 and spare_d == 99999 and reach < 8:
+		return put_spring(world, want, reach + 1)
+	if best_d == 99999:
+		best = spare
 	world.terrain[best.y * size + best.x] = Terrain.SPRING
 	return best
 

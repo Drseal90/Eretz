@@ -18,6 +18,10 @@ const QUALITY := 0.90
 const STONE_PAINT := [Color(0.80, 0.70, 0.52), Color(0.34, 0.25, 0.19), Color(0.66, 0.52, 0.36)]
 ## Формы камней, которые в файл модели не идут (мелочь, а весит много).
 const STONES_SKIP := ["flint"]
+## Лёгкий файл (ключ запуска --model-light): без пустынных камней, картинка земли
+## вдвое мельче и сжата сильнее — чтобы архив
+## карты с большим лесом проходил на телефон.
+static var light := false
 const SPECIES_NAMES := {
 	"olive": "Оливы", "oak": "Дубы", "pine": "Сосны", "cypress": "Кипарисы",
 	"fig": "Смоковницы", "pomegranate": "Гранаты", "acacia": "Акации",
@@ -278,7 +282,7 @@ static func save(land: Node3D, path: String) -> Error:
 	GLTFDocument.register_gltf_document_extension(extension)
 	var doc := GLTFDocument.new()
 	doc.image_format = "Mixed"
-	doc.lossy_quality = QUALITY
+	doc.lossy_quality = 0.80 if light else QUALITY
 	var state := GLTFState.new()
 	var err := doc.append_from_scene(root, state)
 	if err == OK:
@@ -303,7 +307,7 @@ static func _gather(node: Node, land: Node3D, group: String, chunks: Array, grou
 			_plant(flora, kind, base * multi.get_instance_transform(i), multi.get_instance_color(i))
 	elif node is MultiMeshInstance3D and node.has_meta("stones"):
 		# Осколки кремня — мелочь, видная только вблизи: в файл не идут.
-		if Stones.SHAPES[node.get_meta("stones")]["name"] in STONES_SKIP:
+		if light or Stones.SHAPES[node.get_meta("stones")]["name"] in STONES_SKIP:
 			return
 		# Камни: в игре их красит картинка, в файл идёт ровный цвет породы и облегчённая
 		# копия формы — камней на карте тысячи.
@@ -345,7 +349,8 @@ static func _bake(land: Node3D, chunks: Array, w: int, h: int) -> Image:
 	var view := SubViewport.new()
 	view.own_world_3d = true
 	var side := maxi(w, h)
-	view.size = Vector2i(TEXTURE * w / side, TEXTURE * h / side)
+	var texture := TEXTURE / 2 if light else TEXTURE
+	view.size = Vector2i(texture * w / side, texture * h / side)
 	view.msaa_3d = Viewport.MSAA_4X
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var source: ShaderMaterial = land._land_mat

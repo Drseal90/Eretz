@@ -962,6 +962,9 @@ func _run_debug_args() -> void:
 			shot = arg.trim_prefix("--shot=")
 		elif arg.begins_with("--model="):
 			model = arg.trim_prefix("--model=")
+		elif arg == "--model-light":
+			# Лёгкий файл модели: без пустынных камней
+			ModelExport.light = true
 	if model != "":
 		# Выгрузить объёмную карту в файл модели .glb (view/model_export.gd).
 		for i in 12:
