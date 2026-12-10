@@ -9,19 +9,22 @@ extends RefCounted
 const Flora = preload("res://view/flora.gd")
 const Water3D = preload("res://view/water3d.gd")
 const Stones = preload("res://view/stones.gd")
+const Look = preload("res://view/look.gd")
 
 ## Сторона картинки с раскраской земли, точек.
 const TEXTURE := 4096
 ## Качество сжатия картинки земли (0…1).
 const QUALITY := 0.90
 ## Цвет камней в файле модели по породе: известняк, кремень, корка (в игре — картинки).
-const STONE_PAINT := [Color(0.80, 0.70, 0.52), Color(0.34, 0.25, 0.19), Color(0.66, 0.52, 0.36)]
+const STONE_PAINT := [Color(0.70, 0.58, 0.44), Color(0.34, 0.25, 0.19), Color(0.60, 0.46, 0.33)]
 ## Формы камней, которые в файл модели не идут (мелочь, а весит много).
 const STONES_SKIP := ["flint"]
 ## Лёгкий файл (ключ запуска --model-light): без пустынных камней, картинка земли
 ## вдвое мельче и сжата сильнее — чтобы архив
 ## карты с большим лесом проходил на телефон.
 static var light := false
+## Породы, которых нет в лёгком файле: шалфей, колючий кустарник, ракитник.
+const LIGHT_SKIP := ["sage", "burnet", "broom"]
 const SPECIES_NAMES := {
 	"olive": "Оливы", "oak": "Дубы", "pine": "Сосны", "cypress": "Кипарисы",
 	"fig": "Смоковницы", "pomegranate": "Гранаты", "acacia": "Акации",
@@ -267,7 +270,12 @@ static func save(land: Node3D, path: String) -> Error:
 	# Растения: на каждую породу — своя сетка из двух частей, древесины и листвы.
 	var bark := _paint("Кора")
 	var leaves := _paint("Листва")
-	leaves.albedo_texture = ImageTexture.create_from_image(Flora.leaf_sheet())
+	var sheet: Image = Flora.leaf_sheet()
+	if light:
+		# В лёгком файле картинка листвы вдвое мельче.
+		sheet = sheet.duplicate()
+		sheet.resize(sheet.get_width() / 2, sheet.get_height() / 2, Image.INTERPOLATE_LANCZOS)
+	leaves.albedo_texture = ImageTexture.create_from_image(sheet)
 	leaves.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	leaves.alpha_scissor_threshold = 0.40
 	for species: String in Flora.names():
@@ -328,13 +336,16 @@ static func _gather(node: Node, land: Node3D, group: String, chunks: Array, grou
 			_append(groups["water"], _from_mesh(node.mesh, true), xform, Color.WHITE)
 		elif node.material_override == land._build_mat:
 			# Общая краска построек чуть приглушает их цвета — как в игре.
-			_append(groups[group], _from_mesh(node.mesh), xform, land._build_mat.albedo_color)
+			_append(groups[group], _from_mesh(node.mesh), xform, Look.BUILD_TONE)
 	for child in node.get_children():
 		_gather(child, land, group, chunks, groups, flora)
 
 
 static func _plant(flora: Dictionary, kind: Array, xform: Transform3D, tint: Color) -> void:
 	var species: String = kind[0]
+	# В лёгкий файл мелкие кустики не идут: их сотни, а видны только вблизи.
+	if light and species in LIGHT_SKIP:
+		return
 	if not flora.has(species):
 		flora[species] = {"wood": _new_parts(), "leaf": _new_parts(), "count": 0}
 	var parts := plant_parts(species, kind[1])
