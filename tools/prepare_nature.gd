@@ -1,12 +1,14 @@
 extends SceneTree
 ## Инструмент «картинки природы от ChatGPT → графика объёмной карты». Запуск:
 ##   Godot_Console.exe --headless --path . --script res://tools/prepare_nature.gd
-## затем `--import`. Ключ `-- --only=<land|stones|bark|leaves>` — только одна часть.
+## затем `--import`. Ключ `-- --only=<land|stones|skins|bark|leaves>` — только одна часть.
 ##
 ## Читает картинки руководителя из assets/from_chatgpt (в git не хранятся, имена — как
 ## их сохранил ChatGPT; какая картинка чем служит, записано в таблицах ниже) и пишет:
 ##   камень земли      → assets/terrain/<ledge|crag|karst|scree>.png (бесшовные);
 ##   поверхность камней → assets/terrain/stone_<lime|flint|crust>.png;
+##   земля (песок, трава, дорога, дно) → assets/terrain/land_<имя>.png;
+##   поверхности построек → assets/buildings/skins/<имя>.png;
 ##   кора               → assets/flora/bark/<порода>.png;
 ##   листва             → assets/flora/leaves.png — общий лист веточек всех пород:
 ##                        ряд на породу (в порядке Flora.SPECIES), в ряду 4 веточки,
@@ -18,15 +20,34 @@ const Flora = preload("res://view/flora.gd")
 
 const SRC := "res://assets/from_chatgpt/"
 const LAND := {
-	"ledge": "Холмы Eretz/Стилизованный известняковый уступ в пустыне.png",
-	"crag": "Холмы Eretz/Многослойная фактура известняковой скалы.png",
-	"karst": "Холмы Eretz/Тёплая карстовая известняковая поверхность.png",
-	"scree": "Холмы Eretz/Бесшовная текстура каменистой пустыни.png",
+	"ledge": "limestone_ledge.png",
+	"crag": "limestone_mountain_cliff.png",
+	"karst": "limestone_weathered_surface.png",
+	"scree": "limestone_scree.png",
+	"land_sand": "C03_dry_sand.png",
+	"land_sand_wet": "C04_wet_sand.png",
+	"land_sand_tufts": "C05_sand_dry_grass.png",
+	"land_grass": "C01_spring_grass.png",
+	"land_grass_patchy": "C02_patchy_grass.png",
+	"land_road": "road_compacted_earth.png",
+	"land_shallow": "C11_shallow_freshwater.png",
 }
 const STONES := {
-	"stone_lime": "Пустынные камни/Пористая известняковая поверхность.png",
-	"stone_flint": "Пустынные камни/Бесшовная мозаика тёмного кремня.png",
-	"stone_crust": "Пустынные камни/Бесшовная текстура выветренного известняка.png",
+	"stone_lime": "limestone_light_lichen.png",
+	"stone_flint": "flint_dark_brown.png",
+	"stone_crust": "limestone_desert_crust.png",
+}
+## Расписные поверхности построек и полей (Build3D.SKINS).
+const SKINS := {
+	"masonry": "01_limestone_wall.png",
+	"limewash": "02_limewashed_clay_wall.png",
+	"roof": "03_compacted_clay_roof.png",
+	"planks": "04_oak_planks.png",
+	"reed": "05_reed_mat.png",
+	"wool": "06_striped_wool.png",
+	"ploughed": "07_plowed_terra_rossa.png",
+	"barley": "08_young_barley.png",
+	"wheat": "09_ripe_wheat.png",
 }
 const BARK := {
 	"olive": "Деревья Eretz/Живописная кора древней оливы.png",
@@ -41,26 +62,31 @@ const BARK := {
 	"bush": "Деревья Eretz/Бесшовная текстура тонких древесных стеблей.png",
 }
 const LEAVES := {
-	"olive": "Растения Erez/Четыре живописные ветви оливы.png",
-	"oak": "Растения Erez/Четыре ветви палестинского дуба.png",
-	"pine": "Растения Erez/Четыре живописные веточки алеппской сосны.png",
-	"cypress": "Растения Erez/Четыре живописные ветви кипариса.png",
-	"fig": "Растения Erez/Четыре веточки инжира с листьями и плодом.png",
-	"pomegranate": "Растения Erez/Четыре живописные ветви граната.png",
-	"acacia": "Растения Erez/Листья акации с шипами — набор спрайтов.png",
-	"tamarisk": "Растения Erez/Четыре веточки тамариска на прозрачном фоне.png",
-	"palm": "Растения Erez/Две детализированные пальмовые ветви.png",
-	"sage": "Растения Erez/Четыре веточки греческого шалфея.png",
-	"burnet": "Растения Erez/Четыре колючих средиземноморских кустарника.png",
-	"broom": "Растения Erez/Четыре ветви белого ракитника.png",
-	"oleander": "Растения Erez/Ботанические ветви олеандра на прозрачном фоне.png",
+	"olive": "plant_olive.png",
+	"oak": "plant_kermes_oak.png",
+	"pine": "plant_aleppo_pine.png",
+	"cypress": "plant_cypress.png",
+	"fig": "plant_fig.png",
+	"pomegranate": "plant_pomegranate.png",
+	"acacia": "plant_umbrella_acacia.png",
+	"tamarisk": "plant_tamarisk.png",
+	"palm": "plant_date_palm.png",
+	"sage": "plant_sage.png",
+	"burnet": "plant_thorny_sarcopoterium.png",
+	"broom": "plant_retama.png",
+	"oleander": "plant_oleander.png",
 }
-## Поправка тона: яркость, контраст, насыщенность. Картинки камня вышли оранжевыми, а
-## по правилам стиля известняк светлый и кремовый — поэтому цвет приглушён.
+## Поправка тона: яркость, контраст, насыщенность. Камень у ChatGPT выходит рыжее
+## образцов руководителя (песок там золотистый, а не оранжевый) — цвет чуть приглушён.
 const TONE := {
-	"ledge": [1.0, 1.15, 0.42], "crag": [1.0, 1.10, 0.42], "karst": [1.0, 1.0, 0.40], "scree": [1.0, 1.0, 0.60],
-	"stone_lime": [1.0, 1.0, 0.55], "stone_crust": [1.0, 1.0, 0.45], "stone_flint": [1.0, 1.0, 0.80],
+	"ledge": [1.0, 1.0, 0.70], "crag": [1.0, 1.0, 0.62], "karst": [1.0, 1.0, 0.72], "scree": [1.0, 1.0, 0.70],
+	"stone_lime": [1.0, 1.0, 0.80], "stone_crust": [1.0, 1.0, 0.60], "stone_flint": [1.0, 1.0, 0.80],
 }
+## Песок с кочками и влажный песок должны лежать на сухом песке без шва: их средний
+## цвет приводится к среднему цвету этой картинки (с поправкой яркости).
+## Кромка воды: полоса «вода — пена — влажный песок», сшивается только по длине.
+const SHORE := "shoreline_wet_sand.png"
+const MATCH := {"land_sand_tufts": ["land_sand", 0.97], "land_sand_wet": ["land_sand", 0.74]}
 ## Кора у ChatGPT вышла рыжей и у каждой породы своей яркости (дуб почти чёрный).
 ## Цвет приглушаем, а яркость приводим к одной: стволы в тени кроны должны читаться.
 const BARK_TONE := [1.0, 1.0, 0.60]
@@ -73,6 +99,9 @@ const SPRIG := 256
 ## Тонкая листва (нити тамариска, прутья ракитника) издали пропадает — её веточки
 ## утолщаем на столько точек.
 const BOLD := {"tamarisk": 2, "broom": 2, "pine": 1}
+## У тонкой листвы вокруг веточки лежит полупрозрачная дымка: у этих пород листом
+## считается только плотная точка (обычный порог — 96 из 255).
+const HAZE := {"pine": 184, "tamarisk": 184, "broom": 184}
 
 
 func _init() -> void:
@@ -83,8 +112,20 @@ func _init() -> void:
 	var failed := 0
 	if only == "" or only == "land":
 		failed += _tiles(LAND, "res://assets/terrain/", LAND_SIZE)
+		var shore := _load(SHORE)
+		if shore == null:
+			failed += 1
+		else:
+			shore = Art._seamless(shore, true)
+			shore.resize(LAND_SIZE, LAND_SIZE / 2, Image.INTERPOLATE_LANCZOS)
+			shore.convert(Image.FORMAT_RGB8)
+			shore.save_png("res://assets/terrain/land_shore.png")
+			print("res://assets/terrain/land_shore.png готова")
 	if only == "" or only == "stones":
 		failed += _tiles(STONES, "res://assets/terrain/", STONE_SIZE)
+	if only == "" or only == "skins":
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/buildings/skins/"))
+		failed += _tiles(SKINS, "res://assets/buildings/skins/", STONE_SIZE)
 	if only == "" or only == "bark":
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/flora/bark/"))
 		failed += _tiles(BARK, "res://assets/flora/bark/", BARK_SIZE)
@@ -95,6 +136,7 @@ func _init() -> void:
 
 func _load(file: String) -> Image:
 	var img := Image.new()
+	file = _find(file)
 	if img.load(ProjectSettings.globalize_path(SRC + file)) != OK:
 		print("ОШИБКА: не читается %s%s" % [SRC, file])
 		return null
@@ -102,9 +144,36 @@ func _load(file: String) -> Image:
 	return img
 
 
+## Где лежит картинка: имя с папкой — как записано; одно имя — ищется в папках набора
+## «единый стиль» (assets/from_chatgpt/stil, руководитель раскладывает их как удобно).
+func _find(file: String) -> String:
+	if file.contains("/"):
+		return file
+	var found := _search("stil", file)
+	return found if found != "" else file
+
+
+func _search(dir: String, file: String) -> String:
+	var path := ProjectSettings.globalize_path(SRC + dir)
+	if FileAccess.file_exists(path + "/" + file):
+		return dir + "/" + file
+	for sub in DirAccess.get_directories_at(path):
+		var found := _search(dir + "/" + sub, file)
+		if found != "":
+			return found
+	return ""
+
+
+func _mean(img: Image) -> Color:
+	var one := img.duplicate() as Image
+	one.resize(1, 1, Image.INTERPOLATE_LANCZOS)
+	return one.get_pixel(0, 0)
+
+
 ## Бесшовные картинки: края сшиваются, размер приводится к нужному.
 func _tiles(table: Dictionary, out: String, size: int) -> int:
 	var failed := 0
+	var done := {}
 	for key: String in table:
 		var img := _load(table[key])
 		if img == null:
@@ -122,6 +191,17 @@ func _tiles(table: Dictionary, out: String, size: int) -> int:
 			var light := mean.get_pixel(0, 0).get_luminance()
 			if light > 0.01:
 				img.adjust_bcs(BARK_LIGHT / light, 1.0, 1.0)
+		done[key] = img
+	for key: String in done:
+		var img: Image = done[key]
+		if MATCH.has(key) and done.has(MATCH[key][0]):
+			var want := _mean(done[MATCH[key][0]]) * float(MATCH[key][1])
+			var have := _mean(img)
+			var data := img.get_data()
+			var gain := [want.r / maxf(have.r, 0.01), want.g / maxf(have.g, 0.01), want.b / maxf(have.b, 0.01)]
+			for i in data.size():
+				data[i] = clampi(int(data[i] * gain[i % 3]), 0, 255)
+			img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGB8, data)
 		img.save_png(out + key + ".png")
 		print("%s%s.png готова" % [out, key])
 	return failed
@@ -144,13 +224,17 @@ func _leaves() -> int:
 		if img == null:
 			failed += 1
 			continue
-		_clean(img)
+		_clean(img, int(HAZE.get(species, 96)))
 		var w := img.get_width()
 		var h := img.get_height()
 		if species == "palm":
 			# Ветвь пальмы занимает весь ряд: основание слева, конец справа.
-			for k in 2:
-				var frond := _crop(img.get_region(Rect2i(0, k * h / 2, w, h / 2)))
+			for k in 1:
+				# На картинке четыре листа стоймя (черенок внизу): берём первый и кладём набок.
+				var quarter := img.get_region(Rect2i(0, 0, w / 2, h / 2))
+				_drop_strays(quarter)
+				var frond := _crop(quarter)
+				frond.rotate_90(CLOCKWISE)
 				if k == 0:
 					frond.resize(SPRIG * 4 - 8, mini(SPRIG - 8, int(frond.get_height() * float(SPRIG * 4 - 8) / frond.get_width())), Image.INTERPOLATE_LANCZOS)
 					sheet.blit_rect(frond, Rect2i(Vector2i.ZERO, frond.get_size()), Vector2i(4, row * SPRIG + (SPRIG - frond.get_height()) / 2))
@@ -158,7 +242,7 @@ func _leaves() -> int:
 		for k in 4:
 			var quarter := img.get_region(Rect2i((k % 2) * w / 2, (k / 2) * h / 2, w / 2, h / 2))
 			_drop_strays(quarter)
-			var part := _crop(quarter)
+			var part := _upright(_crop(quarter))
 			var scale := minf(float(SPRIG - 8) / part.get_width(), float(SPRIG - 6) / part.get_height())
 			part.resize(maxi(1, int(part.get_width() * scale)), maxi(1, int(part.get_height() * scale)), Image.INTERPOLATE_LANCZOS)
 			for pass_no in int(BOLD.get(species, 0)):
@@ -176,10 +260,10 @@ func _leaves() -> int:
 
 
 ## Убирает полупрозрачную дымку: точка либо лист, либо пусто.
-func _clean(img: Image) -> void:
+func _clean(img: Image, solid := 96) -> void:
 	var data := img.get_data()
 	for i in data.size() / 4:
-		if data[i * 4 + 3] < 96:
+		if data[i * 4 + 3] < solid:
 			data[i * 4 + 3] = 0
 	img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
 
@@ -256,6 +340,49 @@ func _bold(img: Image) -> void:
 					out[at + 3] = 255
 					break
 	img.set_data(w, h, false, Image.FORMAT_RGBA8, out)
+
+
+## Ставит веточку стоймя. У ChatGPT веточки часто растут вбок из нижнего угла, а в
+## игре карточка листвы крепится серединой нижнего края: наклонную веточку
+## поворачиваем вокруг черенка так, чтобы её середина оказалась над ним.
+func _upright(img: Image) -> Image:
+	var fit := minf(1.0, 2.0 * SPRIG / maxf(img.get_width(), img.get_height()))
+	img.resize(maxi(1, int(img.get_width() * fit)), maxi(1, int(img.get_height() * fit)), Image.INTERPOLATE_LANCZOS)
+	var w := img.get_width()
+	var h := img.get_height()
+	var src := img.get_data()
+	var sum := Vector2.ZERO
+	var count := 0
+	for y in h:
+		for x in w:
+			if src[(y * w + x) * 4 + 3] >= 128:
+				sum += Vector2(x, y)
+				count += 1
+	if count == 0:
+		return img
+	var foot := Vector2(_foot(img), h - 1)
+	var lean := (sum / count - foot)
+	var angle := atan2(lean.x, -lean.y)
+	if absf(angle) < deg_to_rad(10.0):
+		return img
+	var side := int(Vector2(w, h).length()) * 2 + 2
+	var out := PackedByteArray()
+	out.resize(side * side * 4)
+	var mid := Vector2(side / 2, side / 2)
+	for y in side:
+		for x in side:
+			var from := (Vector2(x, y) - mid).rotated(angle) + foot
+			var fx := int(roundf(from.x))
+			var fy := int(roundf(from.y))
+			if fx < 0 or fy < 0 or fx >= w or fy >= h:
+				continue
+			var at := (y * side + x) * 4
+			var of := (fy * w + fx) * 4
+			out[at] = src[of]
+			out[at + 1] = src[of + 1]
+			out[at + 2] = src[of + 2]
+			out[at + 3] = src[of + 3]
+	return _crop(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, out))
 
 
 ## Обрезка по краям веточки. Одинокие точки мусора на фоне не в счёт: край — там, где

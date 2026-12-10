@@ -72,10 +72,18 @@ uniform sampler2D crag : source_color, filter_linear_mipmap_anisotropic, repeat_
 uniform sampler2D ledge : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D scree : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_patchy : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_wet : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_tufts : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D shallow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D shore : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
 uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
 uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
 uniform vec3 ledge_tone = vec3(0.9, 0.9, 0.9);
+uniform vec3 grass_tone = vec3(0.45, 0.76, 0.80);
+uniform vec3 soil_tone = vec3(0.70, 0.54, 0.40);
+uniform vec3 water_tone = vec3(0.19, 0.44, 0.46);
 uniform vec2 map_size = vec2(80.0, 80.0);
 uniform float level_h = 0.41;
 uniform float grid = 0.0;
@@ -102,20 +110,26 @@ void fragment() {
 	float steep = 1.0 - mix(nn.y, fn.y, 0.7);
 
 	// Песок, пучки сухой травы, тень под лесом, зелёная трава.
-	vec3 col = texture(sand, g / 8.0).rgb;
-	col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(1.08, 1.0, 0.86), 0.30) * sand_tone;
+	// Картинки — по образцам руководителя от 2026-12-10 (набор «единый стиль»).
+	vec3 col = texture(sand, g / 8.0).rgb * sand_tone;
+	// Кочки сухой травы и колючек: тот же песок, но с травой.
 	float tuft = smoothstep(0.50, 0.72, e.b * 1.6 + (n3 - 0.5) * 1.1);
-	col = mix(col, texture(grass, g / 5.0).rgb * vec3(0.86, 0.92, 0.50), tuft * 0.38);
+	col = mix(col, texture(sand_tufts, g / 7.0).rgb * sand_tone, tuft);
 	col = mix(col, col * vec3(0.74, 0.76, 0.58), smoothstep(0.3, 0.7, c.b));
-	float green = smoothstep(0.36, 0.60, c.r + (n2 - 0.5) * 0.3);
-	col = mix(col, texture(grass, g / 8.0).rgb * vec3(0.46, 0.60, 0.66), green);
+	// Зелёная трава — по образцу руководителя (Grass.png): живая тёплая зелень, местами
+	// светлее и темнее, с проплешинами бурой земли; край рваный, кочками.
+	float green = smoothstep(0.36, 0.60, c.r + (n2 - 0.5) * 0.3 + (n3 - 0.5) * 0.16);
+	// Густая трава, а пятнами и по краю луга — трава кочками с бурой землёй.
+	float bald = smoothstep(0.56, 0.68, n1 * 0.6 + n2 * 0.4) + (1.0 - smoothstep(0.60, 0.95, green)) * 0.8;
+	vec3 turf = mix(texture(grass, g / 7.0).rgb, texture(grass_patchy, g / 7.0).rgb * soil_tone, clamp(bald, 0.0, 1.0));
+	col = mix(col, turf * grass_tone * mix(0.92, 1.08, n1), green);
 	// Утоптанная земля во дворах и тёмная грунтовая дорога.
 	col = mix(col, col * vec3(0.95, 0.90, 0.82), smoothstep(0.4, 0.7, e.a) * 0.55);
 	float way = smoothstep(0.40, 0.54, e.r + (n3 - 0.5) * 0.16);
 	// Дорога — утоптанная светлая земля: картинка дороги, почти без её бурого цвета,
 	// с тёмной кромкой по краю, чтобы читалась на песке.
 	vec3 trod = texture(road, g / 6.0).rgb;
-	trod = mix(vec3(dot(trod, vec3(0.3, 0.5, 0.2))), trod, 0.25) * road_tone;
+	trod *= road_tone;
 	float rim = smoothstep(0.30, 0.44, e.r + (n3 - 0.5) * 0.16) * (1.0 - smoothstep(0.48, 0.62, e.r + (n3 - 0.5) * 0.16));
 	col = mix(col, col * vec3(0.80, 0.74, 0.66), rim * 0.55);
 	col = mix(col, trod, way);
@@ -156,6 +170,9 @@ void fragment() {
 
 	// Вода.
 	float wet = smoothstep(0.40, 0.60, c.a);
+	// У воды песок влажный: темнее и глаже.
+	float damp = smoothstep(0.06, 0.30, c.a) * (1.0 - stone) * (1.0 - way);
+	col = mix(col, texture(sand_wet, g / 6.0).rgb * sand_tone, damp * 0.9);
 	// Позёмка: ветер несёт по открытому песку светлые струйки, порывами.
 	float bare = (1.0 - green) * (1.0 - stone) * (1.0 - way) * (1.0 - wet) * (1.0 - smoothstep(0.3, 0.7, c.b));
 	float run_along = dot(g, wind_dir) - wind_run;
@@ -165,7 +182,22 @@ void fragment() {
 	col = mix(col, col * 1.10 + vec3(0.05, 0.04, 0.02), smoothstep(0.54, 0.70, streak) * blow * bare * 0.85);
 	if (wet > 0.01) {
 		// Открытая вода карты — живая: рябь по ветру, блики, круги от дождя.
-		col = mix(col, water_look(g, wind_flow * 0.25, vec3(0.19, 0.44, 0.56), smoothstep(0.55, 0.95, c.a), PROJECTION_MATRIX[3][3] > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : normalize(CAMERA_POSITION_WORLD - wp)), wet);
+		// На мелководье сквозь воду видно песчаное дно с сеткой бликов.
+		float deep = smoothstep(0.55, 0.95, c.a);
+		vec3 pool = water_look(g, wind_flow * 0.25, water_tone, deep, PROJECTION_MATRIX[3][3] > 0.5 ? normalize(INV_VIEW_MATRIX[2].xyz) : normalize(CAMERA_POSITION_WORLD - wp));
+		vec3 bed = texture(shallow, g / 5.0 + wind_flow * 0.02).rgb;
+		col = mix(col, mix(bed, pool, 0.42 + 0.40 * deep), wet);
+	}
+	// Кромка воды: вдоль любого берега лежит кружево пены с картинки руководителя
+	// (с неё берётся только белое — песок и вода под пеной свои); пена тихо набегает
+	// и отходит.
+	float edge = smoothstep(0.24, 0.36, c.a) * (1.0 - smoothstep(0.64, 0.80, c.a)) * (1.0 - stone) * (1.0 - way);
+	if (edge > 0.01) {
+		float lap = sin(TIME * 0.8 + n1 * 12.0) * 0.06;
+		float across = clamp((c.a - 0.26) / 0.52 + lap + (n3 - 0.5) * 0.12, 0.0, 1.0);
+		vec3 strip = texture(shore, vec2((g.x + g.y) * 0.19 + n2 * 0.35, mix(0.70, 0.50, across))).rgb;
+		float foam = smoothstep(0.40, 0.66, min(strip.r, min(strip.g, strip.b)));
+		col = mix(col, vec3(0.96, 0.94, 0.88), foam * edge * 0.9);
 	}
 	// Сетка клеток.
 	vec2 cell = abs(fract(g) - 0.5);
@@ -236,7 +268,7 @@ var _flora_mats := {}
 var _water_mat: ShaderMaterial
 var _works: Node3D
 var _works_key := 0
-var _build_mat: StandardMaterial3D
+var _build_mat: ShaderMaterial
 var _cover: ImageTexture
 var _extra: ImageTexture
 var _dirty := true
@@ -304,8 +336,13 @@ func _ready() -> void:
 	shader.code = LAND_SHADER
 	_land_mat = ShaderMaterial.new()
 	_land_mat.shader = shader
-	for file in ["sand", "grass", "karst", "crag", "ledge", "scree", "road"]:
-		_land_mat.set_shader_parameter(file, _art(ART_GROUND + file + ".png"))
+	for file in ["sand", "grass", "karst", "crag", "ledge", "scree", "road", "grass_patchy", "sand_wet", "sand_tufts", "shallow", "shore"]:
+		# Картинки набора «единый стиль» (land_*); нет такой — прежняя или соседняя.
+		var art: Texture2D = null
+		for path: String in [ART_GROUND + "land_" + file + ".png", ART_GROUND + file + ".png", ART_GROUND + file.get_slice("_", 0) + ".png", ART_GROUND + "water.png"]:
+			if art == null:
+				art = _art(path)
+		_land_mat.set_shader_parameter(file, art)
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.seed = 1020
@@ -315,18 +352,13 @@ func _ready() -> void:
 	noise_img.generate_mipmaps()
 	_land_mat.set_shader_parameter("noise", ImageTexture.create_from_image(noise_img))
 	_land_mat.set_shader_parameter("level_h", RISE)
-	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE], ["ledge_tone", Look.LEDGE_TONE]]:
+	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE], ["ledge_tone", Look.LEDGE_TONE], ["grass_tone", Look.GRASS_TONE], ["soil_tone", Look.SOIL_TONE], ["water_tone", Look.WATER_CLEAR]]:
 		_land_mat.set_shader_parameter(tone[0], Vector3(tone[1].r, tone[1].g, tone[1].b))
 	_land_mat.set_shader_parameter("grid", 1.0 if show_grid else 0.0)
 	Water3D.prepare(_land_mat, wind)
 	_water_mat = Water3D.material(wind)
 	Build3D.living_trees = true
-	_build_mat = StandardMaterial3D.new()
-	_build_mat.vertex_color_use_as_albedo = true
-	_build_mat.albedo_color = Look.BUILD_TONE
-	_build_mat.roughness = 1.0
-	_build_mat.metallic_specular = 0.0
-	_build_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_build_mat = Build3D.material(Look.BUILD_TONE)
 
 
 func _art(path: String) -> Texture2D:

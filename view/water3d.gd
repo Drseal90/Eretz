@@ -25,9 +25,9 @@ const FLOW := 1.0
 const SPRING := 2.0
 const RUNOFF := 3.0
 
-const CLEAR := Color(0.20, 0.47, 0.58)
-const STORED := Color(0.17, 0.39, 0.45)
-const FRESH := Color(0.30, 0.60, 0.68)
+const CLEAR := Look.WATER_CLEAR
+const STORED := Look.WATER_STORED
+const FRESH := Look.WATER_FRESH
 const MUDDY := Color(0.52, 0.44, 0.32)
 const SUN := Look.SUN_FROM
 

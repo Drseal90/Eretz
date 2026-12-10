@@ -37,12 +37,127 @@ const HOUSE_LEVELS := 6
 static var living_trees := false
 
 
+## Расписные поверхности построек (набор «единый стиль», картинки руководителя от
+## 2026-12-10): какая краска какой картинкой покрыта. Номер картинки — место в SKINS + 1,
+## 0 — без картинки. Второе число — сколько раз картинка ложится на клетку.
+const SKINS := ["masonry", "limewash", "roof", "planks", "reed", "wool", "ploughed", "barley", "wheat"]
+const SKIN_REPEAT := [0.9, 0.6, 0.5, 1.6, 1.5, 1.3, 0.5, 0.6, 0.6]
+const SKIN_ART := "res://assets/buildings/skins/%s.png"
+const SKIN_SIZE := 512
+static var _skin_art: Texture2DArray
+
+
+## Картинки поверхностей одной стопкой. Каждая приведена к среднему серому: цвет
+## постройке даёт её краска, картинка — только рисунок (камни, швы, волокна).
+static func skins() -> Texture2DArray:
+	if _skin_art != null:
+		return _skin_art
+	var layers: Array[Image] = []
+	for name: String in SKINS:
+		var img: Image = null
+		var path := SKIN_ART % name
+		if ResourceLoader.exists(path):
+			img = (load(path) as Texture2D).get_image()
+			if img.is_compressed():
+				img.decompress()
+			img.convert(Image.FORMAT_RGB8)
+			img.resize(SKIN_SIZE, SKIN_SIZE, Image.INTERPOLATE_LANCZOS)
+			var one := img.duplicate() as Image
+			one.resize(1, 1, Image.INTERPOLATE_LANCZOS)
+			var mean := one.get_pixel(0, 0)
+			var data := img.get_data()
+			var gain := [0.5 / maxf(mean.r, 0.02), 0.5 / maxf(mean.g, 0.02), 0.5 / maxf(mean.b, 0.02)]
+			for i in data.size():
+				data[i] = clampi(int(data[i] * gain[i % 3]), 0, 255)
+			img.set_data(SKIN_SIZE, SKIN_SIZE, false, Image.FORMAT_RGB8, data)
+		else:
+			img = Image.create(SKIN_SIZE, SKIN_SIZE, false, Image.FORMAT_RGB8)
+			img.fill(Color(0.5, 0.5, 0.5))
+		img.generate_mipmaps()
+		layers.append(img)
+	_skin_art = Texture2DArray.new()
+	_skin_art.create_from_images(layers)
+	return _skin_art
+
+
+const SKIN_SHADER := "
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled, cull_disabled;
+uniform sampler2DArray art : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 tone = vec3(0.68, 0.67, 0.64);
+uniform float strength = 1.0;
+varying vec3 wp;
+varying vec3 wn;
+
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+void fragment() {
+	vec3 col = COLOR.rgb * tone;
+	if (UV.x > 0.5) {
+		// Картинка ложится по трём сторонам света — развёртка телам не нужна.
+		vec3 w = pow(abs(normalize(wn)), vec3(4.0));
+		w /= w.x + w.y + w.z;
+		float layer = UV.x - 1.0;
+		vec3 paint = texture(art, vec3(wp.z * UV.y, -wp.y * UV.y, layer)).rgb * w.x
+			+ texture(art, vec3(wp.xz * UV.y, layer)).rgb * w.y
+			+ texture(art, vec3(wp.x * UV.y, -wp.y * UV.y, layer)).rgb * w.z;
+		col *= mix(vec3(1.0), paint * 2.0, strength);
+	}
+	ALBEDO = col;
+	ROUGHNESS = 1.0;
+}
+"
+
+
+## Общий материал построек: краска вершин, тон из view/look.gd и расписные картинки.
+static func material(tone: Color) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = SKIN_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("art", skins())
+	mat.set_shader_parameter("tone", Vector3(tone.r, tone.g, tone.b))
+	return mat
+
+
 ## Набор тел одной постройки: копит вершины, потом отдаёт готовую сетку.
 class Kit:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var skin_uv := PackedVector2Array()
 	var order := PackedInt32Array()
+	## Покрывать ли грани расписными картинками (у фигурок людей и знаков — нет).
+	var painted := true
+
+	static var _skin_of := {}
+
+	## Какой картинкой покрыта грань этого цвета: ближайшая из известных красок (краска
+	## бывает притемнена). Крыша на стене — обмазка, стена сверху — кровля.
+	static func skin(col: Color, n: Vector3) -> int:
+		var found: int = _skin_of.get(col, -1)
+		if found < 0:
+			var table := [[STONE, 1], [DARK_STONE, 1], [PLASTER, 2], [CREAM, 2], [MUD, 2], [ROOF, 3], [WOOD, 4], [DOOR, 4], [REED, 5], [SOIL, 7], [CROP, 8], [WHEAT, 9]]
+			for cloth: Color in CLOTHS:
+				table.append([cloth, 6])
+			found = 0
+			var best := 0.05
+			for row: Array in table:
+				for dim: float in [1.0, 0.9, 0.8, 0.75]:
+					var paint: Color = row[0] * dim
+					var far := Vector3(col.r - paint.r, col.g - paint.g, col.b - paint.b).length() + (1.0 - dim) * 0.1
+					if far < best:
+						best = far
+						found = row[1]
+			_skin_of[col] = found
+		if found == 3 and n.y < 0.5:
+			return 2
+		if (found == 1 or found == 2) and n.y > 0.7:
+			return 3
+		return found
 
 	## Четырёхугольник с нормалью n наружу.
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color, low := 0.0) -> void:
@@ -51,9 +166,12 @@ class Kit:
 			b = d
 			d = keep
 		var at := verts.size()
+		var kind := skin(col, n) if painted else 0
+		var mark := Vector2(kind, SKIN_REPEAT[kind - 1] if kind > 0 else 1.0)
 		for p: Vector3 in [a, b, c, d]:
 			verts.append(p)
 			normals.append(n)
+			skin_uv.append(mark)
 			colors.append(col * (FOOT_SHADE if p.y <= low + 0.001 else 1.0) if low > -90.0 else col)
 		order.append_array([at, at + 1, at + 2, at, at + 2, at + 3])
 
@@ -149,6 +267,7 @@ class Kit:
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = skin_uv
 		arrays[Mesh.ARRAY_INDEX] = order
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -631,6 +750,7 @@ const DONKEY := Color(0.50, 0.46, 0.42)
 ## в одежде цвета cloth, "donkey" — погонщик с ослом и бурдюками.
 static func figure(kind: String, cloth: Color = TUNIC) -> Kit:
 	var k := Kit.new()
+	k.painted = false
 	var body := DRESS if kind.begins_with("water") else (cloth if kind == "service" else TUNIC)
 	var side := 0.0
 	if kind == "donkey":
@@ -666,6 +786,7 @@ static func roadblock() -> Kit:
 ## Знак беды над домом: синий шар — жажда, рыжий — голод.
 static func alarm(thirst: bool, hunger: bool) -> Kit:
 	var k := Kit.new()
+	k.painted = false
 	if thirst:
 		k.ball(Vector3(-0.10 if hunger else 0.0, 0.0, 0.0), 0.09, Color(0.20, 0.45, 0.95), false, 1.0, 8)
 	if hunger:

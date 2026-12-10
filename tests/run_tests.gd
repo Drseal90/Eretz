@@ -4895,6 +4895,38 @@ func _test_look() -> void:
 	_check(Look.LEAF_SHADE.r >= Look.LEAF_SHADE.b, "единый вид: тень на листве тоже тёплая")
 	for tone: Color in [Look.SAND_TONE, Look.ROAD_TONE, Look.ROCK_TONE, Look.BUILD_TONE, Look.LEDGE_TONE, Look.STONE_TONE, Look.BARK_TONE]:
 		_check(tone.r > 0.3 and tone.g > 0.3 and tone.b > 0.3, "единый вид: тон земли и построек задан")
+	# Образцы руководителя от 2026-12-10: трава живая зелёная, вода зеленовато-бирюзовая.
+	_check(Look.SUN_COLOR.r > Look.SUN_COLOR.g and Look.SUN_COLOR.g > Look.SUN_COLOR.b, "единый вид: солнце тёплое")
+	_check(Look.GRASS_TONE.g > Look.GRASS_TONE.r and Look.SOIL_TONE.get_luminance() > 0.3, "единый вид: тон травы зелень не гасит, тон земли в проплешинах задан")
+	for water: Color in [Look.WATER_CLEAR, Look.WATER_STORED, Look.WATER_FRESH]:
+		_check(water.g > water.r * 1.5 and water.b <= water.g * 1.05, "единый вид: вода зеленовато-бирюзовая, не синяя")
+	_check(Water3D.CLEAR == Look.WATER_CLEAR and Water3D.STORED == Look.WATER_STORED and Water3D.FRESH == Look.WATER_FRESH, "единый вид: цвет воды задан в одном месте")
+	# Набор «единый стиль»: картинки земли и расписные поверхности построек.
+	for file: String in ["sand", "sand_wet", "sand_tufts", "grass", "grass_patchy", "road", "shallow", "shore"]:
+		_check(ResourceLoader.exists("res://assets/terrain/land_%s.png" % file), "единый стиль: есть картинка земли land_%s" % file)
+	var Build3D = load("res://view/build3d.gd")
+	for name: String in Build3D.SKINS:
+		_check(ResourceLoader.exists(Build3D.SKIN_ART % name), "единый стиль: есть картинка поверхности «%s»" % name)
+	_check(Build3D.SKINS.size() == Build3D.SKIN_REPEAT.size() and Build3D.skins().get_layers() == Build3D.SKINS.size(), "единый стиль: картинки поверхностей собраны одной стопкой")
+	var Kit = Build3D.Kit
+	_check(Kit.skin(Build3D.STONE, Vector3.RIGHT) == 1 and Kit.skin(Build3D.STONE * 0.9, Vector3.BACK) == 1, "единый стиль: каменная стена покрыта кладкой, и притемнённая тоже")
+	_check(Kit.skin(Build3D.PLASTER, Vector3.RIGHT) == 2 and Kit.skin(Build3D.ROOF, Vector3.RIGHT) == 2, "единый стиль: обмазанная стена — обмазка, даже цвета крыши")
+	_check(Kit.skin(Build3D.ROOF, Vector3.UP) == 3 and Kit.skin(Build3D.STONE, Vector3.UP) == 3, "единый стиль: верх стены и крыша — глиняная кровля")
+	_check(Kit.skin(Build3D.WOOD, Vector3.RIGHT) == 4 and Kit.skin(Build3D.REED, Vector3.UP) == 5 and Kit.skin(Build3D.CLOTHS[0], Vector3.UP) == 6, "единый стиль: дерево, тростник и ткань — своими картинками")
+	_check(Kit.skin(Build3D.SOIL, Vector3.UP) == 7 and Kit.skin(Build3D.CROP, Vector3.UP) == 8 and Kit.skin(Build3D.WHEAT, Vector3.UP) == 9, "единый стиль: пашня, всходы и спелый хлеб — своими картинками")
+	_check(Kit.skin(Build3D.WATER, Vector3.UP) == 0 and Kit.skin(Build3D.SKIN, Vector3.UP) == 0, "единый стиль: вода и кожа — без картинки")
+	var house: ArrayMesh = Build3D.build("house", 2)
+	var marks: PackedVector2Array = house.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	var painted := 0
+	for mark in marks:
+		if mark.x > 0.5:
+			painted += 1
+	_check(marks.size() == house.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() and painted * 2 > marks.size(), "единый стиль: у дома больше половины граней покрыто картинками")
+	var person: ArrayMesh = Build3D.figure("carrier").mesh()
+	var bare := true
+	for mark in person.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
+		bare = bare and mark.x < 0.5
+	_check(bare, "единый стиль: фигурки людей картинками не покрыты")
 
 
 ## Пустынные камни (view/stones.gd) и природные уступы холма (view/relief.gd).
