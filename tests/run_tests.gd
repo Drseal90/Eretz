@@ -104,6 +104,7 @@ func _init() -> void:
 	_test_water3d()
 	_test_look()
 	_test_stones()
+	_test_grass()
 	_test_fauna()
 	_test_herds()
 	_test_hill_options()
@@ -4470,6 +4471,53 @@ func _test_hybrid() -> void:
 	o.stops = false
 	o.home()
 	_check(o.goal_tilt == Orbit.TILT_HOME, "гибрид: без остановок исходный вид прежний")
+	# Одна клавиша: объёмный вид ↔ классическая 2D-изометрия, переход плавный.
+	var cl = Orbit.new()
+	cl.goal_target = Vector3(40, 0, 40)
+	cl.goal_yaw = 1.0
+	cl.goal_tilt = 0.9
+	cl.goal_dist = 50.0
+	cl.snap()
+	var unit: float = cl.screen_of(cl.target + cl.basis().x, view).distance_to(view * 0.5)
+	cl.classic(true)
+	_check(cl.is_classic() and not cl.iso and absf(cl.goal_yaw - PI * 0.5) < 0.0001 and cl.goal_tilt == Orbit.TILT_CLASSIC,
+		"вид: классика — ближайшая четверть оборота и наклон 30°, перспектива уходит не сразу")
+	var held := true
+	var beam := true
+	var frames := 0
+	while cl.step(1.0 / 60.0) and frames < 600:
+		frames += 1
+		if cl.screen_of(cl.target, view).distance_to(view * 0.5) > 0.01:
+			held = false
+		if absf(cl.screen_of(cl.target + cl.basis().x, view).distance_to(view * 0.5) - unit) > 0.01:
+			held = false
+		var spot: Vector3 = cl.target + cl.basis().x * 4.0 + cl.basis().y * 2.0
+		var r: Array = cl.ray(cl.screen_of(spot, view), view)
+		if (spot - r[0]).cross(r[1]).length() > 0.01:
+			beam = false
+	_check(held and frames > 20 and frames < 200, "вид: при переходе место под взглядом стоит в середине экрана и не меняет размер (кадров: %d)" % frames)
+	_check(beam, "вид: во время перехода указатель по-прежнему ведёт к своей точке мира")
+	_check(cl.iso and cl.narrow == 0.0 and absf(cl.yaw - PI * 0.5) < 0.01, "вид: переход кончается настоящей изометрией на четверти оборота")
+	cl.notch(1)
+	_check(absf(cl.goal_yaw - PI) < 0.0001, "вид: в классике поворот — ровно на четверть оборота")
+	cl.settle()
+	cl.goal_yaw += 0.6
+	cl.settle()
+	_check(absf(cl.goal_yaw - PI) < 0.0001, "вид: в классике отпущенная камера встаёт только «ромбом» — на одну из четырёх сторон")
+	cl.classic(false)
+	_check(not cl.is_classic() and cl.goal_tilt == 0.9 and cl.stop_count == Orbit.STOPS, "вид: назад — свободная камера с прежним наклоном")
+	frames = 0
+	held = true
+	while cl.step(1.0 / 60.0) and frames < 600:
+		frames += 1
+		if cl.screen_of(cl.target, view).distance_to(view * 0.5) > 0.01:
+			held = false
+	_check(held and not cl.iso and cl.narrow == 0.0 and absf(cl.fov() - Orbit.FOV) < 0.0001 and absf(cl.eye_dist() - cl.dist) < 0.0001,
+		"вид: обратный переход кончается прежней перспективой, взгляд на том же месте")
+	_check(cl.target.is_equal_approx(Vector3(40, 0, 40)), "вид: переключение туда и обратно не сдвигает взгляд с клетки")
+	cl.classic(true)
+	cl.snap()
+	_check(cl.iso and cl.is_classic(), "вид: для запуска и снимков классика включается сразу")
 	# Свет: к карте или к экрану.
 	var land = load("res://view/land3d.gd").new()
 	var Look = load("res://view/look.gd")
@@ -4493,6 +4541,7 @@ func _test_hybrid() -> void:
 	# Дальние и ближние копии: без перспективы — одна на весь кадр, по приближению.
 	land._plants = Node3D.new()
 	land._stones = Node3D.new()
+	land._grass = Node3D.new()
 	land._fauna = Node3D.new()
 	var full := MeshInstance3D.new()
 	full.visibility_range_end = 46.0
@@ -4927,6 +4976,51 @@ func _test_look() -> void:
 	for mark in person.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
 		bare = bare and mark.x < 0.5
 	_check(bare, "единый стиль: фигурки людей картинками не покрыты")
+
+
+## Живая трава (view/grass.gd): где растёт, какая, чем отличается дальняя.
+func _test_grass() -> void:
+	var Grass = load("res://view/grass.gd")
+	var Look = load("res://view/look.gd")
+	var w := _flat_world(32)
+	for y in 32:
+		for x in range(16, 32):
+			w.terrain[w.index_of(Vector2i(x, y))] = Terrain.FERTILE if y < 16 else Terrain.PASTURE
+	for x in range(10, 30):
+		w.place_road(Vector2i(x, 8))
+	_check(Grass.grows(w, Vector2i(20, 4)) == 2 and Grass.grows(w, Vector2i(20, 24)) == 2, "трава: растёт на плодородной земле и на пастбище")
+	_check(Grass.grows(w, Vector2i(20, 8)) == 0, "трава: на дороге её нет")
+	_check(Grass.grows(w, Vector2i(15, 4)) == 1 and Grass.grows(w, Vector2i(5, 4)) == 0, "трава: у края луга редкие пучки заходят на открытую землю, дальше — песок")
+	var list: Array = Grass.spots(w)
+	var wrong := 0
+	var meadow := 0
+	var edge := 0
+	for item: Array in list:
+		var c := Vector2i(floori(item[0].x), floori(item[0].y))
+		var kind: int = Grass.grows(w, c)
+		if kind == 0 or item[1] < 0.0 or item[1] > 1.0 or item[3] < 0 or item[3] >= Grass.VARIANTS:
+			wrong += 1
+		if c == Vector2i(20, 4):
+			meadow += 1
+		if c == Vector2i(15, 4):
+			edge += 1
+	_check(wrong == 0 and meadow == Grass.TUFTS and edge == Grass.EDGE_TUFTS and Grass.TUFTS >= 20, "трава: густая — %d пучков на клетке луга, на краю реже (%d); не там — %d" % [meadow, edge, wrong])
+	_check(Grass.spots(w) == list, "трава: одна карта — одна и та же трава на тех же местах")
+	var full: ArrayMesh = Grass.mesh(0)
+	var light: ArrayMesh = Grass.mesh(0, true)
+	var full_v: PackedVector3Array = full.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = full.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	var rooted := true
+	var top := 0.0
+	for i in full_v.size():
+		top = maxf(top, full_v[i].y)
+		if uv[i].y < 0.01 and absf(full_v[i].y) > 0.001:
+			rooted = false
+	_check(rooted and top > 0.9 and top <= 1.0, "трава: травинка стоит корнем на земле, качается только верх")
+	_check(light.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() * 4 < full.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size(), "трава: дальний пучок вчетверо легче ближнего")
+	_check(Grass.height(1.0) < 0.25 and Grass.NEAR < Grass.FAR, "трава: ниже четверти клетки — не выше куста; дальняя сменяет ближнюю")
+	_check(Look.GRASS_TIP.g > Look.GRASS_TIP.r and Look.GRASS_TIP.get_luminance() > Look.GRASS_LOW.get_luminance() * 1.5, "трава: зелёная, конец травинки светлее корня")
+	_check(Grass.SHADER.contains("wind_gust") and Grass.SHADER.contains("wind_dir"), "трава: её клонит общий ветер карты и порывы")
 
 
 ## Пустынные камни (view/stones.gd) и природные уступы холма (view/relief.gd).

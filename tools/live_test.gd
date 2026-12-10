@@ -97,6 +97,9 @@ func _run() -> void:
 	print("LIVE карта %s: %d×%d клеток, жителей %d, дорог %d, построек %d, окно %d×%d" % [
 		game.world.map_name, game.world.width, game.world.height, game.world.population(), game.world.road_count(),
 		game.world.buildings.size(), int(view.x), int(view.y)])
+	# Проверка идёт от объёмного вида, каким бы ни был выбор игрока в прошлый раз.
+	var was_classic: bool = orbit.is_classic()
+	game._set_classic(false, true)
 	_check(game._mode3d, "игра открылась в объёмном виде")
 	await _move(mid)
 	await _shot("1_start")
@@ -204,6 +207,34 @@ func _run() -> void:
 	await _tap(KEY_F6)
 	await _wait(1.5)
 	_check(game._mode3d, "F6 ещё раз — снова объёмная карта")
+
+	# Одна клавиша: классическая 2D-изометрия и обратно. Взгляд остаётся на месте.
+	await _move(mid)
+	var seen: Vector2i = game.world3d.pick(mid)
+	await _tap(KEY_F10)
+	await _wait(0.3)
+	_check(orbit.narrow > 0.0 and not orbit.iso, "F10: перспектива уходит плавно, не щелчком")
+	await _shot("7a_perehod")
+	await _wait(1.5)
+	_check(orbit.iso and orbit.is_classic() and game.world3d.sun_on_screen, "F10 включает классическую 2D-изометрию: без перспективы, свет слева сверху")
+	var part: float = orbit.yaw / (PI * 0.5)
+	_check(absf(part - roundf(part)) < 0.01 and absf(orbit.tilt - PI / 6.0) < 0.01, "классика: вид «ромбом», наклон 30°")
+	var kept: Vector2i = game.world3d.pick(mid)
+	_check(absi(kept.x - seen.x) + absi(kept.y - seen.y) <= 2, "классика: в середине экрана то же место (%s → %s)" % [seen, kept])
+	await _shot("7b_klassika")
+	var quarter0: float = orbit.goal_yaw
+	await _tap(KEY_E)
+	await _wait(1.0)
+	_check(absf(orbit.yaw - quarter0 - PI * 0.5) < 0.01, "классика: E поворачивает ровно на четверть оборота")
+	await _shot("7c_klassika_povorot")
+	await _tap(KEY_F10)
+	await _wait(1.8)
+	_check(not orbit.iso and orbit.narrow == 0.0 and not orbit.is_classic() and not game.world3d.sun_on_screen, "F10 ещё раз — снова объёмный вид с перспективой")
+	kept = game.world3d.pick(mid)
+	_check(absi(kept.x - seen.x) + absi(kept.y - seen.y) <= 2, "объёмный вид: взгляд на том же месте (%s → %s)" % [seen, kept])
+	if was_classic:
+		await _tap(KEY_F10)
+		await _wait(1.0)
 
 	# Время идёт: за несколько секунд календарь сдвигается, люди ходят.
 	game.clock.set_speed(3)

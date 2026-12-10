@@ -36,6 +36,7 @@ const EDIT := "ed:"
 const MAP_SIZE := 80
 const FIRST_SEED := 1020
 const SAVE_PATH := "user://saves/slot1.json"
+const SETTINGS_PATH := "user://settings.cfg"
 const PAN_SPEED := 900.0
 const ZOOM_MIN := 0.15
 const ZOOM_MAX := 2.5
@@ -115,6 +116,7 @@ func _ready() -> void:
 	hud.set_speed(clock.speed)
 	hud.set_brush(_brush)
 	_set_3d(true)
+	_restore_view()
 	_run_debug_args()
 
 
@@ -165,9 +167,10 @@ func _process(delta: float) -> void:
 		if move != Vector2.ZERO:
 			move = move.normalized() * orbit.goal_dist * 0.75 * delta
 			orbit.pan(move.x, -move.y)
-		if Input.is_key_pressed(KEY_Q):
+		# В классическом виде Q и E поворачивают сразу на четверть оборота (по нажатию).
+		if Input.is_key_pressed(KEY_Q) and not orbit.is_classic():
 			orbit.turn(-TURN_SPEED * delta)
-		if Input.is_key_pressed(KEY_E):
+		if Input.is_key_pressed(KEY_E) and not orbit.is_classic():
 			orbit.turn(TURN_SPEED * delta)
 		if Input.is_key_pressed(KEY_R):
 			orbit.tip(TIP_SPEED * delta)
@@ -185,7 +188,7 @@ func _process(delta: float) -> void:
 	if _mode3d:
 		map_view.relief.lens_view = get_viewport().get_visible_rect().size
 		var o: RefCounted = world3d.orbit
-		var look := [o.target, o.yaw, o.tilt, o.dist, o.iso]
+		var look := [o.target, o.yaw, o.tilt, o.dist, o.iso, o.narrow]
 		if look != _last_look:
 			_last_look = look
 			overlay.queue_redraw()
@@ -242,6 +245,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F10:
+			_set_classic(not world3d.orbit.is_classic())
+			return
+		if _mode3d and world3d.orbit.is_classic() and (event.keycode == KEY_Q or event.keycode == KEY_E):
+			world3d.orbit.notch(1 if event.keycode == KEY_E else -1)
+			return
 		if _viewing:
 			# При осмотре карты работают только камера, пауза и подсказка.
 			match event.keycode:
@@ -290,7 +299,7 @@ func _view_switch(what: String) -> void:
 	var orbit: RefCounted = world3d.orbit
 	match what:
 		"iso":
-			orbit.iso = not orbit.iso
+			orbit.flatten(not orbit.flat_goal())
 		"stops":
 			orbit.stops = not orbit.stops
 			orbit.settle()
@@ -300,6 +309,42 @@ func _view_switch(what: String) -> void:
 		_view_refresh()
 	else:
 		hud.show_message(_view_now())
+
+
+## Одна клавиша (F10) — два вида одной и той же объёмной карты, как переключение
+## графики в Diablo II: Resurrected: мир и правила одни, меняется только картинка.
+## Классический вид — 2D-изометрия старых игр: без перспективы, наклон 30°, поворот
+## четвертями, свет всегда слева сверху. Объёмный — перспектива и свободная камера.
+## Переход плавный (Orbit.flatten); взгляд остаётся на том же месте карты.
+## quiet — без сообщения и без записи выбора (для запуска и снимков).
+func _set_classic(on: bool, quiet: bool = false) -> void:
+	if not _mode3d:
+		_set_3d(true)
+	world3d.orbit.classic(on)
+	world3d.sun_on_screen = on
+	if quiet:
+		world3d.orbit.snap()
+		_view_refresh()
+		return
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS_PATH)
+	settings.set_value("view", "classic", on)
+	settings.save(SETTINGS_PATH)
+	if _viewing:
+		_view_refresh()
+	else:
+		hud.show_message(tr("MSG_CLASSIC_ON") if on else tr("MSG_CLASSIC_OFF"), 10.0)
+
+
+## Вид, выбранный игроком в прошлый раз. Для снимков и выгрузки модели не читается:
+## там вид задают ключи запуска.
+func _restore_view() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shot=") or arg.begins_with("--model=") or arg == "--classic":
+			return
+	var settings := ConfigFile.new()
+	if settings.load(SETTINGS_PATH) == OK and settings.get_value("view", "classic", false):
+		_set_classic(true, true)
 
 
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
@@ -312,7 +357,7 @@ func _view_refresh() -> void:
 func _view_now() -> String:
 	var orbit: RefCounted = world3d.orbit
 	return tr("VIEW_NOW") % [
-		tr("VIEW_ISO_ON") if orbit.iso else tr("VIEW_ISO_OFF"),
+		tr("VIEW_ISO_ON") if orbit.flat_goal() else tr("VIEW_ISO_OFF"),
 		tr("VIEW_STOPS_ON") if orbit.stops else tr("VIEW_STOPS_OFF"),
 		tr("VIEW_SUN_SCREEN") if world3d.sun_on_screen else tr("VIEW_SUN_MAP")]
 
@@ -729,6 +774,8 @@ func _on_action(action: String) -> void:
 				world3d.orbit.turn(PI * 0.5)
 			else:
 				_turn_map(1)
+		"classic":
+			_set_classic(not world3d.orbit.is_classic())
 		"view3d":
 			_set_3d(not _mode3d)
 			hud.show_message(tr("MSG_VIEW3D_ON") if _mode3d else tr("MSG_VIEW3D_OFF"), 12.0)
@@ -937,6 +984,9 @@ func _run_debug_args() -> void:
 		elif arg.begins_with("--dist="):
 			world3d.orbit.goal_dist = clampf(float(arg.trim_prefix("--dist=")), Orbit.DIST_MIN, Orbit.DIST_MAX)
 			world3d.orbit.snap()
+		elif arg == "--classic":
+			# Классическая 2D-изометрия (как F10)
+			_set_classic(true, true)
 		elif arg == "--iso":
 			# Вид без перспективы (изометрия)
 			world3d.orbit.iso = true

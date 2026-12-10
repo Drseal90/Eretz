@@ -19,6 +19,7 @@ const Water3D = preload("res://view/water3d.gd")
 const Water = preload("res://sim/water.gd")
 const Look = preload("res://view/look.gd")
 const Stones = preload("res://view/stones.gd")
+const Grass = preload("res://view/grass.gd")
 const Fauna = preload("res://view/fauna.gd")
 const Herds = preload("res://view/herds.gd")
 
@@ -236,6 +237,8 @@ var _reach_key := []
 var _land: Node3D
 var _plants: Node3D
 var _stones: Node3D
+var _grass: Node3D
+var _grass_mat: ShaderMaterial
 var _stone_mat: ShaderMaterial
 var _fauna: Node3D
 var _fauna_mats := {}
@@ -313,6 +316,8 @@ func _ready() -> void:
 	add_child(_plants)
 	_stones = Node3D.new()
 	add_child(_stones)
+	_grass = Node3D.new()
+	add_child(_grass)
 	_fauna = Node3D.new()
 	add_child(_fauna)
 	_town = Node3D.new()
@@ -438,6 +443,8 @@ func _process(delta: float) -> void:
 	Water3D.update(_water_mat, wind, rain)
 	for species in _flora_mats:
 		wind.apply(_flora_mats[species])
+	if _grass_mat != null:
+		wind.apply(_grass_mat)
 	# Живность: сколько её видно, зависит от месяца и погоды; осенью клин летит обратно.
 	var dust: float = weather.dust() if weather != null else 0.0
 	for kind: int in _fauna_mats:
@@ -460,11 +467,18 @@ func _sync_camera() -> void:
 	if orbit.iso:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.size = orbit.span()
+		camera.near = 0.5
 		camera.far = orbit.depth() + 40.0
 	else:
 		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-		camera.fov = Orbit.FOV
-		camera.far = 900.0
+		camera.fov = orbit.fov()
+		if orbit.narrow > 0.0:
+			# Переход к изометрии: камера далеко, обзор узкий — границы обзора по земле.
+			camera.near = maxf(orbit.eye_dist() - orbit.reach() - 40.0, 0.5)
+			camera.far = orbit.depth() + 40.0
+		else:
+			camera.near = 0.5
+			camera.far = 900.0
 	camera.transform = Transform3D(orbit.basis(), orbit.eye())
 	_sun.directional_shadow_max_distance = orbit.depth()
 
@@ -493,11 +507,12 @@ func _sync_sun() -> void:
 ## камеры. Без перспективы всё на экране одного размера, как на расстоянии orbit.dist,
 ## поэтому копия выбирается одна на весь кадр — по приближению.
 func _sync_reach() -> void:
-	var key := [orbit.iso, snappedf(orbit.dist, 0.25) if orbit.iso else 0.0]
+	var level: bool = orbit.level()
+	var key := [level, snappedf(orbit.dist, 0.25) if level else 0.0]
 	if key == _reach_key:
 		return
 	_reach_key = key
-	for group: Node3D in [_plants, _stones, _fauna]:
+	for group: Node3D in [_plants, _stones, _grass, _fauna]:
 		for node in group.get_children():
 			if not node is GeometryInstance3D or node.is_queued_for_deletion():
 				continue
@@ -506,7 +521,7 @@ func _sync_reach() -> void:
 			var reach: Vector2 = node.get_meta("reach")
 			if reach == Vector2.ZERO:
 				continue
-			if orbit.iso:
+			if level:
 				node.visibility_range_begin = 0.0
 				node.visibility_range_end = 0.0
 				node.visible = orbit.dist >= reach.x and (reach.y <= 0.0 or orbit.dist < reach.y)
@@ -532,6 +547,7 @@ func _sync() -> void:
 		_build_cover()
 		_build_plants()
 		_build_stones()
+		_build_grass()
 		_build_fauna()
 	_sync_town()
 	_sync_works()
@@ -844,6 +860,53 @@ func _build_stones() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if spec["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.extra_cull_margin = 1.0
 		_stones.add_child(node)
+
+
+# --- Трава ---
+
+## Живая трава (view/grass.gd): пучки травинок на зелёной земле, кусками карты. Где
+## растёт — Grass.spots; качает её ветер карты.
+func _build_grass() -> void:
+	for child in _grass.get_children():
+		child.queue_free()
+	if _grass_mat == null:
+		_grass_mat = Grass.material(wind)
+	var lists := {}
+	for spot: Array in Grass.spots(world):
+		var at: Vector2 = spot[0]
+		var key := [spot[3], int(at.x) / Grass.CHUNK, int(at.y) / Grass.CHUNK]
+		if not lists.has(key):
+			lists[key] = []
+		lists[key].append(spot)
+	for key: Array in lists:
+		var items: Array = lists[key]
+		# Два вида куска: вблизи — полные пучки, издали — облегчённые и через один.
+		for far: bool in [false, true]:
+			var step := 2 if far else 1
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.use_colors = true
+			multi.use_custom_data = true
+			multi.mesh = Grass.mesh(key[0], far)
+			multi.instance_count = (items.size() + step - 1) / step
+			for i in multi.instance_count:
+				var spot: Array = items[i * step]
+				var at: Vector2 = spot[0]
+				var tall := Grass.height(spot[1])
+				var roll := hash(at)
+				var v := 0.88 + (roll % 25) / 100.0
+				multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[2]).scaled(Vector3(1.0, tall, 1.0)), Vector3(at.x, relief.height_at(at) * RISE - 0.005, at.y)))
+				# Пучки чуть разного тона: одни желтее, другие темнее — луг не ровный ковёр.
+				multi.set_instance_color(i, Color(v * (0.94 + ((roll >> 5) % 16) / 100.0), v, v * (0.90 + ((roll >> 9) % 14) / 100.0)))
+				multi.set_instance_custom_data(i, Color(spot[4], ((roll >> 13) % 100) / 99.0, tall, 0.0))
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = multi
+			node.material_override = _grass_mat
+			node.visibility_range_begin = Grass.NEAR if far else 0.0
+			node.visibility_range_end = Grass.FAR if far else Grass.NEAR
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.extra_cull_margin = 1.0
+			_grass.add_child(node)
 
 
 # --- Живность ---

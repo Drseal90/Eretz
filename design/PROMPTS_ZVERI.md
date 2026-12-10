@@ -4,6 +4,16 @@
 животных» и «Пришли промпты для создания этих зверей и птиц» (горные козлы, лисы,
 шакалы, цапли, куропатки). Кто как себя ведёт и кто годится в пищу — `design/ZVERI.md`.
 
+**Обновлено 2026-12-10** под единый стиль природы: образцы стиля теперь —
+`design/ref-grass.png` (трава) и `design/ref-sand-water.png` (песок и вода); добавлен
+набор 6 (мелкая живность у земли). Кто к какой группе относится:
+
+| Группа | Строки |
+|---|---|
+| Животные | 6–11, 15–17, 20–29 |
+| Птицы | 1–3, 12–14, 18–19 |
+| Насекомые и мелочь | 4–5, 30–31 |
+
 ## Как это устроено — коротко
 
 Как и с деревьями: ChatGPT рисует **картинки**, а не объёмные модели.
@@ -23,7 +33,8 @@
 ## Как пользоваться
 
 1. Каждый набор — **отдельный новый чат** в ChatGPT (создание картинок). К первому
-   сообщению **приложите образец стиля** `design/stil_obrazec.jpg`.
+   сообщению **приложите два образца стиля**: `design/ref-grass.png` и
+   `design/ref-sand-water.png`.
 2. Вставьте блок **«Правила»** — один раз. ChatGPT ответит «Ready». Потом вставляйте
    **по одной строке** — на каждую он рисует одну картинку.
 3. Если ChatGPT начал забывать правила (появился фон, тень, подписи) — вставьте блок
@@ -39,8 +50,9 @@
 | 3 | Дичь и вредители: лань, кабан, заяц, перепел, голубь | 5 | Предложение ИИ — по итогам изучения |
 | 4 | Хищники: лев, медведь, волк, леопард, гиена | 5 | Предложение ИИ — по итогам изучения |
 | 5 | Стадо: овца, коза, вол, осёл, собака | 5 | Предложение ИИ — главная животная пища |
+| 6 | Мелкая живность у земли: жуки, муравьи, цикада, скорпион, кузнечик | 2 | Предложение ИИ — оживить траву и камни |
 
-Всего 29 картинок. Порядок по важности: набор 1 → набор 2 → остальные, когда решим,
+Всего 31 картинка. Порядок по важности: набор 1 → набор 2 → остальные, когда решим,
 что эти звери в игре нужны. Наборы 3–5 можно не рисовать, пока нет решения.
 
 Правила одни на все наборы: в каждом новом чате вставляйте один и тот же блок.
@@ -50,9 +62,10 @@
 ## Правила (вставить один раз в начале каждого чата)
 
 ```
-We are making a series of reference-and-texture sheets of animals for a 3D game. The
-attached picture is the STYLE REFERENCE of the whole game: take its painting manner and
-palette, not its content. I send the rules once (this message), then one animal per
+We are making a series of reference-and-texture sheets of animals for a 3D game. The two
+attached pictures (grass; sand with water) are the STYLE REFERENCE of the whole game:
+take their painting manner and palette, not their content. Every animal must look as if
+it was painted by the same artist and could stand on that grass and that sand. I send the rules once (this message), then one animal per
 message. For each animal generate ONE image that follows ALL the rules below. Do not
 ask questions. Never put any text into the images.
 
@@ -102,11 +115,12 @@ HOW EACH VIEW IS DRAWN (every rule comes from how the game uses the picture):
 6. True to nature. Correct anatomy and natural proportions of the real species, as in
    a good field guide: adult, healthy, lean wild animal of a dry country. Not a
    cartoon: no big eyes, no smile, no cute or human expression, no exaggerated head.
-7. Natural colour. The real colours of the species, slightly sun-faded and dusty, in
-   harmony with the warm palette of the style picture. No pure white and no pure
+7. Natural colour. The real colours of the species, slightly sun-faded and dusty, in harmony with the palette of the style pictures: warm sand and ochre, creamy
+   limestone, fresh green with a warm yellow-olive tint. Moderate saturation, soft
+   contrast, no cold grey. No pure white and no pure
    black: the lightest parts are cream, the darkest are deep warm brown.
-8. Style. Hand-painted game art in the manner of the attached style picture: confident
-   painterly brushwork, clear simplified shapes. Not a photo, no photographic noise,
+8. Style. Semi-realistic hand-painted game art in the manner of the attached style
+   pictures: real texture (fur, feathers, scales) but clean and readable, clear shapes. Not a photo, no photographic noise,
    no gloss, no plastic 3D-render look, no cartoon outlines, no cel shading. All sheets
    of the series must look like one set: the same layout, the same light, the same
    level of detail.
@@ -264,6 +278,20 @@ Animal 28: DONKEY of the ancient Near East. 1.1 m at the shoulder. Sturdy body, 
 
 ```
 Animal 29: SHEPHERD DOG of the ancient Levant (Canaan dog type). 55 cm at the shoulder. Medium, lean, square-built, wedge-shaped head, upright ears, bushy tail curled over the back. Short dense sandy-cream coat, a little darker along the back, paler on the muzzle, chest and legs. Second form: the same dog lying down with its head raised, side view.
+```
+
+---
+
+## Набор 6. Мелкая живность у земли — 2 картинки (предложение ИИ)
+
+Что получится: жизнь в траве и на камнях вблизи — сейчас у земли только ящерицы.
+
+```
+Animal 30: FOUR SMALL GROUND CREATURES on one sheet. Exception to the layout: each quarter holds ONE creature seen straight from above, perfectly symmetric, head pointing UP, legs spread clearly, body in the centre of the quarter. Top-left: SACRED SCARAB beetle (Scarabaeus sacer) - broad matt black-brown body, toothed front edge of the head, strong toothed forelegs. Top-right: HARVESTER ANT (Messor) - large head, dark red-brown body with a darker abdomen, six long legs, bent antennae. Bottom-left: DARKLING BEETLE of the desert (Adesmia) - round matt dark brown body with rows of small bumps, long thin legs. Bottom-right: YELLOW SCORPION (Leiurus) - pale straw-yellow, slender pincers held forward, segmented tail laid straight back with a darker last segment. Shapes bold and simple.
+```
+
+```
+Animal 31: THREE INSECTS OF THE GRASS on one sheet. Exception to the layout: top-left quarter - CICADA (Cicada orni) seen straight from above, head pointing UP, wings folded roof-like along the body: grey-brown mottled body, clear wings with dark veins and a few dark spots. Top-right quarter - the same cicada in side view, head to the right. Bottom-left quarter - GREEN BUSH-CRICKET (Tettigonia viridissima) in side view, head to the right: leaf-green body, very long thin antennae, long hind legs, wings folded along the back. Bottom-right quarter - PRAYING MANTIS (Mantis religiosa) in side view, head to the right: slender pale green body, triangular head, forelegs folded in front.
 ```
 
 ---

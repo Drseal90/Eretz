@@ -19,7 +19,7 @@ const TOOLS_4 := ["quarry", "woodcutter", "brickyard", "smithy", "caravan_yard"]
 const TOOLS_5 := ["cistern", "source", "flood_store", "lime_kiln", "plaster", "clean"]
 const LAYERS := ["water", "bread", "services", "troubles"]
 ## Кнопки вида карты — в строке материалов, справа.
-const VIEW_ACTIONS := [["grid", "BTN_GRID"], ["turn", "BTN_TURN"], ["view3d", "BTN_VIEW3D"]]
+const VIEW_ACTIONS := [["grid", "BTN_GRID"], ["turn", "BTN_TURN"], ["view3d", "BTN_VIEW3D"], ["classic", "BTN_CLASSIC"]]
 const ACTIONS := [["save", "BTN_SAVE"], ["load", "BTN_LOAD"], ["new", "BTN_NEW"], ["trade", "BTN_TRADE"], ["maps", "BTN_MAPS"], ["editor", "BTN_EDITOR"]]
 const SPEEDS := ["BTN_PAUSE", "BTN_SPEED_1", "BTN_SPEED_2", "BTN_SPEED_3"]
 const MESSAGE_SECONDS := 4.0
