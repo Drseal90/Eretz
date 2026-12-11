@@ -42,6 +42,9 @@ const PODIUM_MIN := 0.04
 var _podium_mat: StandardMaterial3D
 ## Влаголюбивые растения (пальма, олеандр) растут не дальше стольких клеток от воды.
 const WET_REACH := 2
+## У морского берега пустыни грунтовая вода близко: роща не дальше стольких клеток от
+## моря — пальмовая (берег залива у Эцион-Гевера и Акабы).
+const COAST_REACH := 6
 ## Растения собраны кусками карты по PLANT_CHUNK клеток: чего не видно — не рисуется.
 ## Дальше PLANT_FAR клеток от камеры дерево показано облегчённой копией.
 const PLANT_CHUNK := 16
@@ -704,7 +707,8 @@ func _build_cover() -> void:
 				1.0 if t == Terrain.FERTILE or t == Terrain.PASTURE else 0.0,
 				1.0 if t == Terrain.ROCK else 0.0,
 				1.0 if t == Terrain.FOREST else 0.0,
-				1.0 if t == Terrain.WATER or t == Terrain.SEA else 0.0))
+				# Сухое русло — полоса влажного тёмного песка (вода тут бывает после дождей).
+				1.0 if t == Terrain.WATER or t == Terrain.SEA else (0.27 if t == Terrain.WADI and not world.has_road(c) else 0.0)))
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var yard: bool = world.building_at(c) != 0 or world.has_house(c)
 			# Уступ — только там, где рядом и правда перепад уровней; гора в низине у холма
@@ -739,8 +743,15 @@ func _build_plants() -> void:
 	# Где рядом вода: родник, открытая вода или водная постройка в двух клетках.
 	var wet := PackedByteArray()
 	wet.resize(w * h)
+	var dry_land: bool = world.climate == "negev" or world.climate == "aravah"
 	for i in w * h:
 		var t: int = world.terrain[i]
+		if t == Terrain.SEA and dry_land:
+			for dy in range(-COAST_REACH, COAST_REACH + 1):
+				for dx in range(-COAST_REACH, COAST_REACH + 1):
+					var n := Vector2i(i % w + dx, i / w + dy)
+					if world.in_bounds(n) and world.terrain[n.y * w + n.x] == Terrain.FOREST:
+						wet[n.y * w + n.x] = 1
 		if t != Terrain.SPRING and t != Terrain.WATER:
 			continue
 		for dy in range(-WET_REACH, WET_REACH + 1):

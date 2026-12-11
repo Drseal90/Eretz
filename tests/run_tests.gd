@@ -90,6 +90,7 @@ func _init() -> void:
 	_test_real_heights()
 	_test_landmarks()
 	_test_megiddo()
+	_test_etzion_gever()
 	_test_terrace_walls()
 	_test_map_turn()
 	_test_orbit()
@@ -3397,6 +3398,109 @@ func _test_real_heights() -> void:
 		var real: float = city.ground[city.index_of(zion)] - city.ground[city.index_of(gihon)]
 		_check(real > 40.0 and real < 60.0 and absf(seen - real) < 6.0, "настоящие высоты: крепость Сион над Гихоном — %d м на местности, %d м на экране" % [int(real), int(seen)])
 		_check(city.level_at(zion) > city.level_at(gihon), "настоящие высоты: где выше местность, там выше и уровень правил")
+
+
+## Эцион-Гевер (3 Цар. 9:26): весь север залива — место города у воды (Глюк 1940), Елаф на
+## месте будущей Айлы (Финкельштейн 2014), остров Джезират-Фараун (Флиндер 1977), сток
+## через солончак к роще эд-Дейр (Музиль), гранитные горы по обе стороны.
+func _test_etzion_gever() -> void:
+	var map: RefCounted = MapFile.load_map("res://missions/etzion_gever")
+	_check(map != null, "Эцион-Гевер: карта читается")
+	if map == null:
+		return
+	_check(map.width == 280 and map.height == 280 and map.climate == "aravah", "Эцион-Гевер: 280×280 клеток — вдвое больше стороны Мегиддо, климат Аравы")
+	_check(map.ground.size() == 280 * 280 and map.cell_size > 57.5 and map.cell_size < 58.2, "Эцион-Гевер: карта хранит настоящие высоты, клетка около 58 м")
+	var problems := MapCheck.check(map)
+	_check(problems.size() == 1 and problems[0][0] == MapCheck.SIZE, "Эцион-Гевер: единственное замечание проверки — карта больше размера из ТЗ (решение руководителя: вдвое больше Мегиддо)")
+	var tel := Vector2i(226, 62)
+	var elath := Vector2i(256, 86)
+	var island := Vector2i(25, 224)
+	var sea := 0
+	var bad_sea := 0
+	var rock_west := 0
+	var rock_east := 0
+	var palms := 0
+	var green := 0
+	var bed := 0
+	var nearest := 9999.0
+	var high_west := 0.0
+	var high_east := 0.0
+	for y in map.height:
+		for x in map.width:
+			var c := Vector2i(x, y)
+			var t: int = map.terrain_at(c)
+			var m: float = map.ground[map.index_of(c)]
+			if x < 140:
+				high_west = maxf(high_west, m)
+			else:
+				high_east = maxf(high_east, m)
+			if t == Terrain.SEA:
+				sea += 1
+				nearest = minf(nearest, Vector2(c - tel).length() * map.cell_size)
+				if map.level_at(c) != 0 or m != 0.0:
+					bad_sea += 1
+			elif t == Terrain.ROCK:
+				if x < 140:
+					rock_west += 1
+				else:
+					rock_east += 1
+			elif t == Terrain.FOREST and x > tel.x and y > tel.y and y < 118:
+				palms += 1
+			elif Terrain.is_green(t) and x > tel.x:
+				green += 1
+			elif t == Terrain.WADI and x > 175 and x < 219 and y < 60:
+				bed += 1
+	_check(sea > 25000 and bad_sea == 0, "Эцион-Гевер: залив — %d клеток моря на нулевой высоте" % sea)
+	_check(nearest < map.cell_size * 2.1 and (Terrain.can_build(map.terrain_at(tel)) or map.has_road(tel)), "Эцион-Гевер: место города — пустая земля у самой воды, до моря %d м (берег по Глюку)" % int(nearest))
+	_check(high_west > 600.0 and high_east > 300.0 and rock_west > 5000 and rock_east > 1500, "Эцион-Гевер: горы по обе стороны залива — до %d м на западе и до %d м на востоке, камень есть" % [int(high_west), int(high_east)])
+	# Елаф (Финкельштейн 2014, с. 113–115): на месте будущей Айлы, в 2,3 км к юго-востоку от телля.
+	var apart: float = Vector2(elath - tel).length() * map.cell_size
+	_check(apart > 2000.0 and apart < 2600.0 and elath.x > tel.x and elath.y > tel.y and map.has_road(elath), "Эцион-Гевер: Елаф — в %d м к юго-востоку от места города, на главной дороге" % int(apart))
+	_check(palms > 40 and green >= 250, "Эцион-Гевер: от места города к Елафу — пальмы (%d клеток) и сады у колодцев (%d клеток)" % [palms, green])
+	var spring := false
+	for y in range(105, 118):
+		for x in range(255, 268):
+			if map.terrain_at(Vector2i(x, y)) == Terrain.SPRING:
+				spring = true
+	_check(spring, "Эцион-Гевер: у Елафа — родник у кромки воды (Музиль)")
+	# Остров Джезират-Фараун (Флиндер 1977): около 320 × 150 м по плану, в 190–250 м от берега, в 15 км от телля.
+	var isle := 0
+	var isle_rock := 0
+	var isle_top := 0.0
+	for y in range(island.y - 4, island.y + 5):
+		for x in range(island.x - 3, island.x + 4):
+			var c := Vector2i(x, y)
+			if map.terrain_at(c) != Terrain.SEA:
+				isle += 1
+				isle_top = maxf(isle_top, map.ground[map.index_of(c)])
+				if map.terrain_at(c) == Terrain.ROCK:
+					isle_rock += 1
+	var strait := 0
+	for x in range(island.x - 7, island.x):
+		if map.terrain_at(Vector2i(x, island.y)) == Terrain.SEA:
+			strait += 1
+	_check(isle >= 10 and isle <= 22 and isle_rock > 0 and isle_top > 10.0 and isle_top < 20.0, "Эцион-Гевер: остров Джезират-Фараун — %d клеток, гранит, высота %d м (по Вулли и Лоуренсу — около 15 м)" % [isle, int(isle_top)])
+	_check(strait >= 2 and strait <= 4, "Эцион-Гевер: остров отделён от берега проливом %d м (по Флиндеру — около 250 м)" % int(strait * map.cell_size))
+	# Гавань и стена острова (Флиндер 1977, с. 130–135): бассейн около 60 × 30 м, вход из
+	# пролива. Стена острова — 1188 г. н. э., для X века до н. э. снята (слово руководителя).
+	_check(map.terrain_at(Vector2i(24, 225)) == Terrain.SEA and map.terrain_at(Vector2i(25, 225)) != Terrain.SEA and map.terrain_at(Vector2i(24, 224)) != Terrain.SEA, "Эцион-Гевер: гавань острова — бухта в одну клетку на западном берегу, со стороны пролива")
+	var wall := 0
+	var wall_off := 0
+	for id in map.buildings:
+		var piece: Dictionary = map.buildings[id]
+		if piece["type"] == "city_wall":
+			var at := Vector2i(int(piece["x"]), int(piece["y"]))
+			if absi(at.x - island.x) <= 3 and absi(at.y - island.y) <= 4:
+				wall += 1
+			else:
+				wall_off += 1
+	_check(wall == 0 and wall_off == 0, "Эцион-Гевер: стены на острове нет — она 1188 г. н. э., снята по слову руководителя")
+	var far: float = Vector2(island - tel).length() * map.cell_size
+	_check(far > 14000.0 and far < 16000.0, "Эцион-Гевер: от места города до острова %d м (по расчёту — 15 км)" % int(far))
+	_check(bed > 60, "Эцион-Гевер: через солончак к северо-западному углу залива идут русла стока (%d клеток, Музиль)" % bed)
+	_check(map.entry.y <= 2 and map.exit_point.y >= 276 and map.exit_point.x > 140, "Эцион-Гевер: главная дорога входит с севера (путь равнины, Втор. 2:8) и уходит на юг восточным берегом")
+	_check(map.has_road(Vector2i(1, 259)) and map.has_road(Vector2i(1, 96)) and map.has_road(Vector2i(279, 46)), "Эцион-Гевер: ветки дороги — берегом в Синай, на плато к Египту, к Вади-Ютум")
+	_check(Water.can_dig_well(map, tel) and Water.can_dig_well(map, elath), "Эцион-Гевер: колодец можно выкопать и у места города, и в Елафе")
 
 
 ## Памятные постройки карты: стоят с начала игры, игрок их не строит и не сносит.

@@ -48,9 +48,14 @@ func _init() -> void:
 		return
 	var seed_value := int(args.get("seed", cfg.get("seed", 7)))
 	var soil := clampi(int(args.get("soil", cfg.get("soil", 50))), 0, 100)
+	dem.smooth(int(cfg.get("smooth", 0)))
 	if args.get("fill", "0") != "1":
+		for flat: Dictionary in cfg.get("level", []):
+			dem.flatten(Vector2(flat["at"][0], flat["at"][1]), float(flat["east_west"]), float(flat["north_south"]), float(flat.get("to", 0.0)), float(flat.get("edge", 60.0)))
 		for hill: Dictionary in cfg.get("lift", []):
 			dem.lift(Vector2(hill["at"][0], hill["at"][1]), float(hill["east_west"]), float(hill["north_south"]), float(hill["height"]), float(hill.get("edge", 60.0)))
+		for basin: Dictionary in cfg.get("dig", []):
+			dem.dig(Vector2(basin["at"][0], basin["at"][1]), float(basin["east_west"]), float(basin["north_south"]), float(basin.get("to", -2.0)))
 		for valley: Dictionary in cfg.get("carve", []):
 			var line := []
 			for p: Array in valley["line"]:
@@ -64,8 +69,10 @@ func _init() -> void:
 		dem.carve(bed, float(stream.get("width", 1.5)))
 	var world: RefCounted = MapEdit.blank(size, mission)
 	world.climate = cfg.get("climate", "hills")
+	var sea_cells: int = dem.put_sea(world, cfg["sea"]) if cfg.has("sea") else 0
 	dem.set_levels(world, cfg["bands"])
 	_ground(world, cfg.get("ground", {}), seed_value)
+	_patches(world, cfg.get("patches", []), seed_value)
 	var bed_cells := _streams(world, cfg.get("streams", []))
 	var places: Array = cfg.get("places", [])
 	for place: Dictionary in places:
@@ -74,7 +81,10 @@ func _init() -> void:
 	var road := _roads(world, cfg.get("roads", []))
 	for item: Dictionary in cfg.get("clear", []):
 		_clear(world, cells[item["place"]], int(item.get("radius2", 18)))
-	var result := TerraceGen.build(world, {"soil": soil / 100.0, "seed": seed_value})
+	# На плоском берегу уступов нет: с настройкой "terraces": false стены террас не ставятся.
+	var result := {"walls": 0, "gaps": 0, "soil": 0}
+	if cfg.get("terraces", true):
+		result = TerraceGen.build(world, {"soil": soil / 100.0, "seed": seed_value})
 	for name: String in cfg.get("springs", []):
 		cells[name] = dem.put_spring(world, cells[name])
 	for name: String in cfg.get("exact_springs", []):
@@ -113,6 +123,8 @@ func _init() -> void:
 	for t in world.terrain:
 		counts[t] = int(counts.get(t, 0)) + 1
 	print("Земля: равнина %d, зелёная %d, скала %d, лес %d, вода %d, родник %d, русло %d (проложено %d)" % [counts.get(Terrain.PLAIN, 0), counts.get(Terrain.FERTILE, 0), counts.get(Terrain.ROCK, 0), counts.get(Terrain.FOREST, 0), counts.get(Terrain.WATER, 0), counts.get(Terrain.SPRING, 0), counts.get(Terrain.WADI, 0), bed_cells])
+	if cfg.has("sea"):
+		print("Море %d клеток, песок %d" % [sea_cells, counts.get(Terrain.SAND, 0)])
 	var by_level := [0, 0, 0, 0, 0]
 	for lv in world.levels:
 		by_level[lv] += 1
@@ -147,12 +159,63 @@ func _ground(world: RefCounted, cfg: Dictionary, seed_value: int) -> void:
 			var i := y * size + x
 			var lv: int = world.levels[i]
 			var steep: float = dem.slope(x, y)
+			if world.terrain[i] == Terrain.SEA:
+				continue
 			if lv == 0:
-				world.terrain[i] = Terrain.FERTILE
+				# В пустыне низина — не пашня: "low": "plain" оставляет её голой землёй.
+				if str(cfg.get("low", "fertile")) == "fertile":
+					world.terrain[i] = Terrain.FERTILE
 			elif steep > steep_limit or (lv == 4 and crags.get_noise_2d(x, y) > crag_limit):
 				world.terrain[i] = Terrain.ROCK
 			elif lv >= woods_from and woods.get_noise_2d(x, y) > woods_base - woods_level * lv:
 				world.terrain[i] = Terrain.FOREST
+
+
+## Полосы и пятна земли по источникам (оазис у колодцев, пальмовая роща, солончак,
+## скальный выход): ломаная широтой и долготой, полуширина width клеток; share — какая
+## доля клеток полосы меняется (пятнами), по умолчанию вся. shore — вместо ломаной:
+## полоса вдоль берега моря, от from до to клеток от воды. Море, воду и родники не трогает.
+func _patches(world: RefCounted, patches: Array, seed_value: int) -> void:
+	var kinds := {"fertile": Terrain.FERTILE, "forest": Terrain.FOREST, "sand": Terrain.SAND, "rock": Terrain.ROCK, "plain": Terrain.PLAIN}
+	var from_sea: PackedFloat32Array = dem.sea_distance(world)
+	for n in patches.size():
+		var patch: Dictionary = patches[n]
+		var kind: int = kinds[str(patch["type"])]
+		var share := float(patch.get("share", 1.0))
+		var width := float(patch.get("width", 2.0))
+		var spots := FastNoiseLite.new()
+		spots.seed = seed_value + 101 + n * 7
+		spots.frequency = float(patch.get("grain", 0.12))
+		var line: Array[Vector2] = []
+		for p: Array in patch.get("line", []):
+			line.append(dem.spot(Vector2(p[0], p[1])))
+		for y in size:
+			for x in size:
+				var i := y * size + x
+				if world.terrain[i] in [Terrain.SEA, Terrain.WATER, Terrain.SPRING]:
+					continue
+				var inside := false
+				if patch.has("shore"):
+					inside = from_sea[i] >= float(patch["shore"][0]) and from_sea[i] <= float(patch["shore"][1])
+					if inside and patch.has("line"):
+						inside = _near_line(Vector2(x + 0.5, y + 0.5), line) <= width
+				elif not line.is_empty():
+					inside = _near_line(Vector2(x + 0.5, y + 0.5), line) <= width
+				if inside and (share >= 1.0 or spots.get_noise_2d(x, y) * 0.5 + 0.5 < share):
+					world.terrain[i] = kind
+
+
+## Расстояние от точки до ломаной, в клетках.
+func _near_line(p: Vector2, line: Array[Vector2]) -> float:
+	if line.size() == 1:
+		return p.distance_to(line[0])
+	var best := 99999.0
+	for k in line.size() - 1:
+		var a := line[k]
+		var b := line[k + 1]
+		var t := clampf((p - a).dot(b - a) / maxf((b - a).length_squared(), 0.001), 0.0, 1.0)
+		best = minf(best, p.distance_to(a.lerp(b, t)))
+	return best
 
 
 ## Ручьи и сухие русла: ломаная широтой и долготой, клетка за клеткой без разрывов.
@@ -163,6 +226,8 @@ func _streams(world: RefCounted, streams: Array) -> int:
 	for stream: Dictionary in streams:
 		for c: Vector2i in _stream_cells(stream["line"]):
 			var i := c.y * size + c.x
+			if world.terrain[i] == Terrain.SEA:
+				continue
 			if world.terrain[i] != Terrain.WADI:
 				world.terrain[i] = Terrain.WADI
 				total += 1
@@ -320,6 +385,9 @@ func _walls(world: RefCounted, walls: Array) -> Vector2i:
 	var placed := 0
 	var gates := 0
 	for wall: Dictionary in walls:
+		if wall.has("shore_of"):
+			placed += _shore_wall(world, cells[wall["shore_of"]], int(wall.get("reach", 20)), str(wall.get("type", "city_wall")))
+			continue
 		var points: Array = wall["cells"].duplicate()
 		if wall.get("closed", false):
 			points.append(points[0])
@@ -347,6 +415,36 @@ func _walls(world: RefCounted, walls: Array) -> Vector2i:
 					c.y += signi(left.y)
 	return Vector2i(placed, gates)
 
+
+## Стена по урезу воды вокруг островка: звено на каждой клетке суши, что касается моря,
+## не дальше reach клеток от места. Вход в гавань (море) остаётся открытым.
+func _shore_wall(world: RefCounted, around: Vector2i, reach: int, type: String) -> int:
+	var edge: Array[Vector2i] = []
+	# Только сам островок: суша, до которой можно дойти от места, не замочив ног.
+	var seen := {around: true}
+	var queue: Array[Vector2i] = [around]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		var wet := false
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n := c + d
+			if not world.in_bounds(n) or absi(n.x - around.x) > reach or absi(n.y - around.y) > reach:
+				continue
+			if world.terrain_at(n) == Terrain.SEA:
+				wet = true
+			elif not seen.has(n):
+				seen[n] = true
+				queue.append(n)
+		if wet:
+			edge.append(c)
+	var placed := 0
+	for c in edge:
+		var t: int = world.terrain_at(c)
+		if t != Terrain.PLAIN:
+			world.terrain[world.index_of(c)] = Terrain.PLAIN
+		if world.place_building(type, c) == "":
+			placed += 1
+	return placed
 
 ## Старые посадки (плодоносят сразу): по очереди, каждая — случайное свободное место
 ## не дальше reach клеток от своего места; keep_off — не ближе стольких клеток к самому
@@ -383,11 +481,23 @@ func _old(world: RefCounted, cfg: Dictionary, seed_value: int) -> int:
 #   title — название для отчёта; size — сторона карты в клетках; climate — климат карты;
 #   seed — зерно случайностей; soil — сколько почвы за стенами террас, %;
 #   bands — четыре границы уровней высоты, метры над морем;
-#   ground — покров: steep (склон круче стольких метров на клетку — скала), crags
+#   smooth — сколько раз дополнительно сгладить высоты (нынешняя застройка на спутнике);
+#   sea — море: below (всё, что не выше стольких метров и соединено с краем карты, —
+#     море), shore (самая малая высота суши у воды, м), advance (древний берег: на
+#     сколько метров море заходит дальше нынешнего), rise (настоящий уклон берега,
+#     метров на километр: выше него суша у воды не поднимается), at и reach (поправки
+#     advance и rise действуют только у этого места, не дальше reach метров);
+#   terraces — false: стен террас не ставить (плоский берег, пустыня);
+#   patches — полосы и пятна земли: type (fertile, forest, sand, rock, plain), line —
+#     точки [широта, долгота], width (полуширина в клетках), share (доля клеток,
+#     пятнами), grain (мелкость пятен), shore [от, до] — полоса вдоль берега моря;
+#   ground — покров: low ("plain" — низина остаётся голой землёй, а не пашней), steep (склон круче стольких метров на клетку — скала), crags
 #     (сколько голых гребней на верхнем уровне), woods_from, woods_base,
 #     woods_per_level (с какого уровня и как густо растёт лес);
 #   carve — древнее дно долин: width (полуширина в клетках) и line — точки
 #     [широта, долгота, на сколько метров углубить];
+#   level — выровнять овал до высоты to (размеры как у lift): убрать расплывшийся на
+#     спутнике островок перед тем, как насыпать его по обмерам;
 #   lift — площадка холма по обмерам раскопок: at [широта, долгота], east_west и
 #     north_south (поперечники овала, м), height (подъём, м), edge (ширина склона, м);
 #   streams — ручьи и сухие русла: line — точки [широта, долгота], depth (на сколько
@@ -401,4 +511,7 @@ func _old(world: RefCounted, cfg: Dictionary, seed_value: int) -> int:
 #   springs, pools — места родников и водоёмов; exact_springs — родники точно по
 #     плану (не дальше клетки от места); outcrops — скальные выходы с деревьями;
 #   objects — памятные постройки; old — старые посадки;
+#   dig — выкопать прямоугольник до высоты to (бассейн гавани, вход в неё): at, east_west,
+#     north_south в метрах; делается после lift, до моря — море само зайдёт в бассейн;
 #   walls — древние городские стены: type, cells (ломаная по клеткам карты), closed.
+#     либо shore_of (имя места) и reach — стена по урезу воды вокруг островка;

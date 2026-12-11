@@ -47,7 +47,13 @@ func read(path: String) -> bool:
 			var top := lerpf(grid[y0 * n + x0], grid[y0 * n + x0 + 1], tx)
 			var bottom := lerpf(grid[(y0 + 1) * n + x0], grid[(y0 + 1) * n + x0 + 1], tx)
 			meters[y * size + x] = lerpf(top, bottom, ty)
-	for pass_number in 3:
+	smooth(3)
+	return true
+
+
+## Сглаживает высоты: каждый проход — среднее по девяти соседним клеткам.
+func smooth(passes: int) -> void:
+	for pass_number in passes:
 		var smooth := meters.duplicate()
 		for y in size:
 			for x in size:
@@ -62,7 +68,6 @@ func read(path: String) -> bool:
 							count += 1
 				smooth[y * size + x] = sum / count
 		meters = smooth
-	return true
 
 
 ## Сторона клетки в метрах (по широте).
@@ -77,6 +82,107 @@ func cell(place: Vector2) -> Vector2i:
 
 
 ## Точка карты (в клетках, дробная) по широте и долготе.
+func spot(place: Vector2) -> Vector2:
+	return _spot(place)
+
+
+## Море: всё, что не выше below метров и соединено с краем карты, становится морем
+## (уровень 0, высота 0 м). Низкие места внутри суши (нынешние пруды и каналы на
+## спутниковой модели) морем не становятся; суша не ниже shore метров. Возвращает
+## число клеток моря.
+func put_sea(world: RefCounted, cfg: Dictionary) -> int:
+	var below := float(cfg.get("below", 0.5))
+	var shore := float(cfg.get("shore", 0.6))
+	var sea := PackedByteArray()
+	sea.resize(size * size)
+	var queue: Array[int] = []
+	for k in size:
+		for i: int in [k, (size - 1) * size + k, k * size, k * size + size - 1]:
+			if meters[i] <= below and sea[i] == 0:
+				sea[i] = 1
+				queue.append(i)
+	var index := 0
+	while index < queue.size():
+		var i := queue[index]
+		index += 1
+		for side: Vector2i in SIDES:
+			var n := Vector2i(i % size, i / size) + side
+			if n.x < 0 or n.y < 0 or n.x >= size or n.y >= size:
+				continue
+			var j := n.y * size + n.x
+			if sea[j] == 0 and meters[j] <= below:
+				sea[j] = 1
+				queue.append(j)
+	for i in size * size:
+		if sea[i] == 1:
+			world.terrain[i] = Terrain.SEA
+	# Древний берег: море заходит на сушу на advance метров дальше нынешнего.
+	# Поправка действует только у места at (широта, долгота): в полную силу ближе
+	# 0,6 reach метров, дальше сходит на нет к reach (скалистые берега и острова не трогает).
+	var near := PackedFloat32Array()
+	near.resize(size * size)
+	near.fill(1.0)
+	if cfg.has("at"):
+		var centre := _spot(Vector2(cfg["at"][0], cfg["at"][1]))
+		var reach := float(cfg.get("reach", 2000.0)) / cell_meters()
+		for i in size * size:
+			var d := Vector2(i % size + 0.5, i / size + 0.5).distance_to(centre)
+			near[i] = 1.0 - smoothstep(reach * 0.6, reach, d)
+	var advance := float(cfg.get("advance", 0.0)) / cell_meters()
+	if advance > 0.0:
+		var far := sea_distance(world)
+		for i in size * size:
+			if near[i] > 0.0 and far[i] <= advance * near[i]:
+				world.terrain[i] = Terrain.SEA
+	# Суша у воды: не ниже shore и не выше, чем даёт настоящий уклон берега rise (метров
+	# на километр) — спутник у берега завышает высоты (дома, деревья, насыпи).
+	var rise := float(cfg.get("rise", 0.0)) * cell_meters() / 1000.0
+	var from_sea := sea_distance(world)
+	var total := 0
+	for i in size * size:
+		if world.terrain[i] == Terrain.SEA:
+			world.levels[i] = 0
+			meters[i] = 0.0
+			total += 1
+		else:
+			if rise > 0.0 and near[i] > 0.0:
+				meters[i] = lerpf(meters[i], minf(meters[i], shore + from_sea[i] * rise), near[i])
+			meters[i] = maxf(meters[i], shore)
+	return total
+
+
+## Сколько клеток от каждой клетки до моря по прямой (0 — само море; моря нет — везде
+## очень много).
+func sea_distance(world: RefCounted) -> PackedFloat32Array:
+	var far := PackedFloat32Array()
+	far.resize(size * size)
+	for i in size * size:
+		far[i] = 0.0 if world.terrain[i] == Terrain.SEA else 1.0e6
+	for y in size:
+		for x in size:
+			var i := y * size + x
+			if x > 0:
+				far[i] = minf(far[i], far[i - 1] + 1.0)
+			if y > 0:
+				far[i] = minf(far[i], far[i - size] + 1.0)
+				if x > 0:
+					far[i] = minf(far[i], far[i - size - 1] + 1.414)
+				if x < size - 1:
+					far[i] = minf(far[i], far[i - size + 1] + 1.414)
+	for y in range(size - 1, -1, -1):
+		for x in range(size - 1, -1, -1):
+			var i := y * size + x
+			if x < size - 1:
+				far[i] = minf(far[i], far[i + 1] + 1.0)
+			if y < size - 1:
+				far[i] = minf(far[i], far[i + size] + 1.0)
+				if x < size - 1:
+					far[i] = minf(far[i], far[i + size + 1] + 1.414)
+				if x > 0:
+					far[i] = minf(far[i], far[i + size - 1] + 1.414)
+	return far
+
+
 func _spot(place: Vector2) -> Vector2:
 	return Vector2((place.y - west) / (east - west) * size, (north - place.x) / (north - south) * size)
 
@@ -140,6 +246,31 @@ func lift(at_place: Vector2, east_west: float, north_south: float, height: float
 			var d := Vector2((x + 0.5 - centre.x) / rx, (y + 0.5 - centre.y) / ry).length()
 			var out := maxf(d - 1.0, 0.0) * minf(rx, ry) * cell_m
 			meters[y * size + x] += height * (1.0 - smoothstep(0.0, edge, out))
+
+
+## Выкапывает прямоугольник до высоты to метров (бассейн гавани). Размеры в метрах.
+func dig(at_place: Vector2, east_west: float, north_south: float, to: float) -> void:
+	var centre := _spot(at_place)
+	var cell_m := cell_meters()
+	var rx := maxf(east_west * 0.5 / cell_m, 0.5)
+	var ry := maxf(north_south * 0.5 / cell_m, 0.5)
+	for y in size:
+		for x in size:
+			if absf(x + 0.5 - centre.x) <= rx and absf(y + 0.5 - centre.y) <= ry:
+				meters[y * size + x] = minf(meters[y * size + x], to)
+
+## Выравнивает овал до высоты to метров (например, убирает расплывшийся на спутнике
+## островок до уровня моря, чтобы насыпать его заново по обмерам). Размеры — как у lift.
+func flatten(at_place: Vector2, east_west: float, north_south: float, to: float, edge: float) -> void:
+	var centre := _spot(at_place)
+	var cell_m := cell_meters()
+	var rx := maxf(east_west * 0.5 / cell_m, 0.5)
+	var ry := maxf(north_south * 0.5 / cell_m, 0.5)
+	for y in size:
+		for x in size:
+			var d := Vector2((x + 0.5 - centre.x) / rx, (y + 0.5 - centre.y) / ry).length()
+			var out := maxf(d - 1.0, 0.0) * minf(rx, ry) * cell_m
+			meters[y * size + x] = lerpf(meters[y * size + x], to, 1.0 - smoothstep(0.0, edge, out))
 
 
 ## Уровни 0–4 по высоте над морем (bands — четыре границы в метрах); клочки меньше
@@ -239,7 +370,7 @@ func path(world: RefCounted, from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 					continue
 				var j := n.y * size + n.x
 				var rise := absi(int(world.levels[j]) - int(world.levels[i]))
-				if rise > 1 or world.terrain[j] in [Terrain.WATER, Terrain.SPRING]:
+				if rise > 1 or world.terrain[j] in [Terrain.WATER, Terrain.SPRING, Terrain.SEA]:
 					continue
 				var step := 2 + rise * 10 + int(absf(meters[j] - meters[i]) * 2.0)
 				if not Terrain.can_road(world.terrain[j]):
@@ -355,6 +486,14 @@ func maket(world: RefCounted, marks: Array) -> Image:
 			img.fill_rect(Rect2i((i % size) * k + 1, (i / size) * k + 1, k - 2, k - 2), Color("5a3a22"))
 		elif world.terrain[i] == Terrain.WATER:
 			img.fill_rect(Rect2i((i % size) * k, (i / size) * k, k, k), Color("58b8e8"))
+		elif world.terrain[i] == Terrain.SEA:
+			img.fill_rect(Rect2i((i % size) * k, (i / size) * k, k, k), Color("3f7fb0"))
+		elif world.terrain[i] == Terrain.FOREST:
+			img.fill_rect(Rect2i((i % size) * k + 1, (i / size) * k + 1, 3, 3), Color("2f6a2a"))
+		elif world.terrain[i] == Terrain.FERTILE and world.climate == "aravah":
+			img.fill_rect(Rect2i((i % size) * k, (i / size) * k, k, k), Color("86b85a"))
+		elif world.terrain[i] == Terrain.SAND:
+			img.fill_rect(Rect2i((i % size) * k + 2, (i / size) * k + 2, 1, 1), Color("f4ecd0"))
 	for mark: Array in marks:
 		var c: Vector2i = mark[0]
 		if c.x < 0:
