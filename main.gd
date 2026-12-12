@@ -252,6 +252,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_F10:
 			_set_classic(not world3d.orbit.is_classic())
 			return
+		if event.keycode == KEY_F12 and event.ctrl_pressed and event.shift_pressed:
+			# Горы из фотографий или прежний рисованный камень (ERETZ Mountain Engine).
+			_mountain_switch()
+			return
 		if event.keycode == KEY_F12:
 			# Служебные переключатели моря: F12 — профиль, Shift+F12 — качество,
 			# Ctrl+F12 — служебный вид, Alt+F12 — море нового вида или прежняя вода.
@@ -269,6 +273,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_F7: _view_switch("iso")
 				KEY_F8: _view_switch("stops")
 				KEY_F11: _view_switch("sun")
+				KEY_P: _view_weather()
 			return
 		var number: int = event.keycode - KEY_1
 		if number >= 0 and number < Hud.TOOLS.size():
@@ -317,6 +322,31 @@ func _sea_switch(what: String) -> void:
 	if not world3d.sea_problems.is_empty():
 		text += "\n" + tr("MSG_SEA_PROBLEMS") % ", ".join(world3d.sea_problems)
 	print("SEA: %s" % sea.snapshot())
+	if _viewing:
+		_view_label.text = text
+	else:
+		hud.show_message(text, 8.0)
+
+
+## Погода при осмотре карты (клавиша P): по кругу — как идёт, ясно, дождь, гроза, пыльная
+## буря. Так видно, как камень темнеет под дождём и как ветер поднимает пыль.
+const VIEW_WEATHERS := ["", "calm", "rain", "storm", "dust"]
+
+func _view_weather() -> void:
+	weather.force = VIEW_WEATHERS[(VIEW_WEATHERS.find(weather.force) + 1) % VIEW_WEATHERS.size()]
+	_view_label.text = tr("VIEW_WEATHER") % tr("VIEW_WEATHER_" + ("AUTO" if weather.force == "" else weather.force.to_upper()))
+
+
+## Выключатель гор из фотографий (Ctrl+Shift+F12): для сравнения с прежним камнем.
+func _mountain_switch() -> void:
+	world3d.mountains.enabled = not world3d.mountains.enabled
+	map_view.photo_rock = world3d.mountains.enabled
+	var text := tr("MSG_MOUNTAINS") % tr("MOUNTAINS_ON" if world3d.mountains.enabled else "MOUNTAINS_OFF")
+	if not world3d.mountains_ready:
+		text += "\n" + tr("MSG_MOUNTAINS_NO_ART")
+	elif not world3d.mountains_shown() and world3d.mountains.enabled:
+		text += "\n" + tr("MSG_MOUNTAINS_NO_CLIMATE")
+	print("MOUNTAINS: %s, показаны: %s" % [world3d.mountains.snapshot(), world3d.mountains_shown()])
 	if _viewing:
 		_view_label.text = text
 	else:
@@ -383,7 +413,7 @@ func _restore_view() -> void:
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
 func _view_refresh() -> void:
 	if _view_label != null:
-		_view_label.text = tr("VIEW_HINT") + "\n" + _view_now()
+		_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
 
 
 ## Строка «что сейчас включено» для переключателей вида.
@@ -412,7 +442,7 @@ func _view_only() -> void:
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_bottom = -14.0
 	_view_label = Label.new()
-	_view_label.text = tr("VIEW_HINT") + "\n" + _view_now()
+	_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
 	_view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_view_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_view_label)
@@ -785,7 +815,7 @@ func _on_tool_selected(tool: String) -> void:
 func _on_action(action: String) -> void:
 	match action:
 		"save":
-			hud.show_message(tr("MSG_SAVED") if SaveGame.save(world, SAVE_PATH, {"sea": world3d.sea.to_dict()}) else tr("MSG_SAVE_FAILED"))
+			hud.show_message(tr("MSG_SAVED") if SaveGame.save(world, SAVE_PATH, {"sea": world3d.sea.to_dict(), "mountains": world3d.mountains.to_dict(), "env": world3d.env.to_dict()}) else tr("MSG_SAVE_FAILED"))
 		"load":
 			if not FileAccess.file_exists(SAVE_PATH):
 				hud.show_message(tr("MSG_NO_SAVE"))
@@ -797,6 +827,10 @@ func _on_action(action: String) -> void:
 			_use_world(loaded)
 			# Море продолжает с того же места; в старых сохранениях его времени нет.
 			world3d.sea.from_dict(SaveGame.load_extra(SAVE_PATH, "sea"))
+			# Горы и влага камня — тоже; в старых сохранениях их нет, остаётся как есть.
+			world3d.mountains.from_dict(SaveGame.load_extra(SAVE_PATH, "mountains"))
+			map_view.photo_rock = world3d.mountains.enabled
+			world3d.env.from_dict(SaveGame.load_extra(SAVE_PATH, "env"))
 			hud.show_message(tr("MSG_LOADED"))
 		"new":
 			_use_world(_new_world(randi() % 100000))
@@ -924,6 +958,10 @@ func _run_debug_args() -> void:
 		if arg == "--sea-stand":
 			# Пробный стенд моря (tools/sea_stand.gd): выдуманный берег, не карта.
 			_use_world(SeaStand.make())
+		elif arg == "--mountains-off":
+			# Прежний рисованный камень вместо гор из фотографий (для сравнения).
+			world3d.mountains.enabled = false
+			map_view.photo_rock = false
 		elif arg == "--sea-off":
 			# Прежняя вода вместо моря нового вида (для сравнения и замера скорости).
 			world3d.sea.enabled = false

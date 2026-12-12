@@ -392,3 +392,44 @@ SEA_PRESET_WINDY_BAY,ветреный залив
 SEA_QUALITY_LOW,простое
 SEA_QUALITY_MEDIUM,среднее
 SEA_QUALITY_HIGH,высокое
+MLAB_HELP,"Лаборатория гор. 1–6 — профиль: рассвет, день, закат, ветер, дождь, научный вид. C — тени облаков, P — пыль, H — марево, G — дымка дали, V — влага, B — мелкий рельеф камня, K — осыпные камни, L — растения, N — струи дождя. T — ход суток, пробел — пауза, F9 — качество, M — служебный вид, F10 — классика или объём.
+Камера: WASD — двигать, Q и E — поворот, R и F — наклон, колесо — ближе и дальше, правая кнопка с движением — поворот, средняя — тащить, Home — исходный вид."
+MLAB_STATE,"Профиль: %s. Час: %s. Ветер: %d%%. Дождь: %d%%. Облака: %d%%. Влага камня: %d%%. Пыль: %d%%. Жар: %d%%. Выключено: %s. Служебный вид: %s. Вид: %s.%s"
+MLAB_PRESET_DAWN,рассвет
+MLAB_PRESET_DAY,день
+MLAB_PRESET_SUNSET,закат
+MLAB_PRESET_WIND,ветер
+MLAB_PRESET_RAIN,дождь
+MLAB_PRESET_SCIENCE,научный нейтральный
+MLAB_FX_CLOUDS,тени облаков
+MLAB_FX_DUST,пыль
+MLAB_FX_HAZE,марево
+MLAB_FX_AIR,дымка дали
+MLAB_FX_WET,влага
+MLAB_FX_RELIEF,мелкий рельеф
+MLAB_FX_SCREE,осыпные камни
+MLAB_FX_PLANTS,растения
+MLAB_FX_RAIN,струи дождя
+MLAB_QUALITY," Качество: %s."
+MLAB_QUALITY_LOW,низкое
+MLAB_QUALITY_MEDIUM,среднее
+MLAB_QUALITY_HIGH,высокое
+MLAB_NONE,ничего
+MLAB_PAUSED," Пауза."
+MLAB_DAY_RUNS," Сутки идут."
+MLAB_VIEW_CLASSIC,классика
+MLAB_VIEW_VOLUME,объём
+MLAB_SOURCE_DEM," Настоящие высоты карты «%s»: форма — из карты, материалы — по уклону."
+MLAB_FALLBACK," Библиотека материалов не готова, горы — ровным цветом: %s."
+MSG_MOUNTAINS,"Горы из фотографий: %s. (Ctrl+Shift+F12 — горы из фотографий или прежний камень.)"
+MOUNTAINS_ON,включены
+MOUNTAINS_OFF,"выключены, рисуется прежний камень"
+MSG_MOUNTAINS_NO_ART,"Картинок гор нет (assets/generated/mountain) — рисуется прежний камень."
+MSG_MOUNTAINS_NO_CLIMATE,"На этой карте горы известняковые — здесь камень остаётся прежним. Горы из фотографий работают на картах Аравы и Негева."
+VIEW_HINT_MORE,"P — погода: ясно, дождь, гроза, пыльная буря. Ctrl+Shift+F12 — горы из фотографий или прежний камень. F6 — плоская карта."
+VIEW_WEATHER,"Погода: %s. (P — сменить.)"
+VIEW_WEATHER_AUTO,по времени года
+VIEW_WEATHER_CALM,ясно
+VIEW_WEATHER_RAIN,дождь
+VIEW_WEATHER_STORM,гроза
+VIEW_WEATHER_DUST,пыльная буря

@@ -374,6 +374,11 @@ static func _bake(land: Node3D, chunks: Array, w: int, h: int) -> Image:
 	flat.set_shader_parameter("wind_power", 0.0)
 	flat.set_shader_parameter("water_rain", 0.0)
 	flat.set_shader_parameter("grid", 0.0)
+	# Камень гор из фотографий запекается в картинку земли как есть: сухой, без теней
+	# облаков — погода в файл модели не попадает.
+	flat.set_shader_parameter("env_cloud_on", 0.0)
+	flat.set_shader_parameter("env_wet", 0.0)
+	flat.set_shader_parameter("mt_rock_wet", 0.0)
 	for chunk: MeshInstance3D in chunks:
 		var copy := MeshInstance3D.new()
 		copy.mesh = chunk.mesh

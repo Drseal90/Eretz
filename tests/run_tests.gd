@@ -105,6 +105,7 @@ func _init() -> void:
 	_test_water3d()
 	_test_sea()
 	_test_sea_wind()
+	_test_mountain_engine()
 	_test_look()
 	_test_stones()
 	_test_grass()
@@ -6346,3 +6347,332 @@ func _test_sea_wind() -> void:
 	_check(sea.turn_share() == 0.0 and absf(Sea.heading_for(7.0)) <= PI, "море: на паузе и без ветра рябь не разворачивается")
 	_check(Sea3D.code(false).contains("sea_turn_mix") and Sea3D.code(false).contains("hint_depth_texture") and Sea.DEBUGS.has("front"),
 		"море: преломление сверяется с глубиной кадра — то, что стоит перед водой, в воду не затекает")
+
+
+## Горы из фотографий (ERETZ Mountain Engine): единая среда, опись снимков, материалы,
+## пробная карта гор, столбы, стены ущелья, осыпь, поле из настоящих высот.
+func _test_mountain_engine() -> void:
+	var Env = load("res://view/env.gd")
+	var Mountain = load("res://view/mountain.gd")
+	var Mountain3D = load("res://view/mountain3d.gd")
+	var Assets = load("res://view/mountain_assets.gd")
+	var FloraKit = load("res://view/flora.gd")
+	var Photo = load("res://tools/mountain_photo.gd")
+	var Sea3D = load("res://view/sea3d.gd")
+	# --- Единая среда ---
+	var env: RefCounted = Env.new()
+	env.set_preset("wind")
+	env.step(3.0)
+	var before: Dictionary = env.snapshot()
+	env.step(0.0)
+	env.step(-1.0)
+	env.step(NAN)
+	_check(str(env.snapshot()) == str(before), "горы: на паузе (шаг 0, отрицательный, не число) среда не меняется — тени облаков, пыль и влага стоят")
+	var twin: RefCounted = Env.new()
+	twin.set_preset("wind")
+	twin.step(3.0)
+	_check(str(twin.snapshot()) == str(before), "горы: среда воспроизводима — тот же профиль и те же шаги дают то же состояние")
+	_check(not Env.new().set_preset("no_such") and Env.PRESET_ORDER.size() == 6, "горы: шесть профилей среды, неизвестный профиль не принимается")
+	env.step(1.0)
+	_check(env.cloud_drift != before["cloud_drift"] and env.time > before["time"], "горы: со временем тени облаков едут по ветру")
+	var rainy: RefCounted = Env.new()
+	rainy.set_preset("day")
+	rainy.step(1.0, null, 1.0)
+	var damp: float = rainy.wetness
+	rainy.step(30.0, null, 1.0)
+	_check(damp > 0.0 and rainy.wetness > damp and rainy.lifted < 0.05, "горы: под дождём камень намокает, пыль с мокрой земли не поднимается")
+	var soaked: float = rainy.wetness
+	rainy.step(20.0, null, 0.0)
+	_check(rainy.wetness < soaked and rainy.wetness > 0.0 and rainy.pooled >= rainy.wetness, "горы: после дождя камень сохнет постепенно, в ложбинах влага держится дольше")
+	var windy: RefCounted = Env.new()
+	windy.set_preset("wind")
+	var calm: RefCounted = Env.new()
+	calm.set_preset("day")
+	_check(windy.lifted > 0.3 and calm.lifted < 0.05, "горы: пыль поднимает сильный ветер, в тихий день её нет")
+	var science: RefCounted = Env.new()
+	science.set_preset("science")
+	_check(science.neutral and science.rain == 0.0, "горы: научный профиль — нейтральный свет без погоды")
+	var saved: Dictionary = rainy.to_dict()
+	var loaded: RefCounted = Env.new()
+	_check(loaded.from_dict(saved) and is_equal_approx(loaded.wetness, rainy.wetness) and loaded.cloud_drift.is_equal_approx(rainy.cloud_drift),
+		"горы: среда сохраняется и восстанавливается (время, влага, место облаков)")
+	_check(not loaded.from_dict({"version": 99}) and not loaded.from_dict("x") and not loaded.from_dict({"version": 1, "time": NAN, "hour": 1.0, "wetness": 0.0, "cloud_x": 0.0, "cloud_y": 0.0}),
+		"горы: испорченное сохранение среды не принимается")
+	var lightest := 1.0
+	var darkest := 1.0
+	var cloudy: RefCounted = Env.new()
+	cloudy.set_preset("day")
+	cloudy.cloud = 0.6
+	for i in 200:
+		var l: float = cloudy.cloud_light(Vector2(i * 7.3, i * 3.1))
+		lightest = maxf(lightest, l)
+		darkest = minf(darkest, l)
+	_check(lightest <= 1.0 and darkest >= 0.29 and darkest < 0.9 and cloudy.cloud_light(Vector2(11, 5), false) == 1.0,
+		"горы: тень облака гасит прямой свет не больше чем на 70 %, выключенные облака света не трогают")
+	_check(Env.GLSL.contains("env_cloud_light") and Mountain3D.SHADER.contains("env_cloud_light(wp.xz)") and Mountain3D.SHADER.contains("ATTENUATION"),
+		"горы: тень облаков считается в мире и умножается на прямой свет в одном месте — двойного затемнения нет")
+	_check(not Mountain3D.SHADER.contains("TIME") and not Mountain3D.DUST_SHADER.contains("TIME") and not Mountain3D.HAZE_SHADER.contains("TIME"),
+		"горы: шейдеры гор, пыли и марева не читают время шейдера — только время среды (пауза и воспроизводимость)")
+	_check(Mountain3D.code(true).contains("#define MT_SPLAT") and not Mountain3D.code(false).contains("#define MT_SPLAT") and not Mountain3D.code(true).contains("MT_AIR_NEAR"),
+		"горы: шейдер собирается в двух видах (по карте весов и с постоянной парой материалов)")
+	# --- Разбор фотографий ---
+	_check(Photo.unfit(Color(0.45, 0.60, 0.85), 0.1) and Photo.unfit(Color(0.30, 0.45, 0.20), 0.1) and Photo.unfit(Color(0.04, 0.03, 0.03), 0.1) and not Photo.unfit(Color(0.70, 0.50, 0.38), 0.1),
+		"горы: небо, зелень и глухая тень в материал не берутся, камень — берётся")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var raw := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	for y in 128:
+		for x in 128:
+			var v := 0.25 + 0.5 * x / 127.0 + rng.randf() * 0.12
+			raw.set_pixel(x, y, Color(v, v * 0.8, v * 0.65))
+	var tiled: Image = Photo.seamless(raw)
+	_check(Photo.seam_error(tiled) < Photo.seam_error(raw) * 0.5 and tiled.get_width() == 128,
+		"горы: сшивка краёв убирает шов плитки (перепад на стыке меньше вдвое и более)")
+	var flat: Dictionary = Photo.delight(raw, 1.0)
+	_check(flat.has("image") or flat.size() > 0, "горы: выравнивание света снимка выполняется")
+	var mean: Color = Photo.mean_color(raw)
+	_check(mean.r > mean.g and mean.g > mean.b, "горы: средний цвет материала считается по снимку")
+	# --- Опись снимков: оригиналы не менялись ---
+	var catalog: Dictionary = Assets.catalog()
+	var records: Array = catalog.get("records", [])
+	_check(records.size() == 29 and int(catalog.get("unique_sha256_count", 0)) == 27, "горы: в описи 29 снимков, из них 27 разных")
+	var intact := 0
+	var described := 0
+	for r: Dictionary in records:
+		var path: String = Assets.PHOTOS.path_join(r["file"])
+		if FileAccess.file_exists(path) and FileAccess.get_sha256(path) == r["sha256"]:
+			intact += 1
+		if r.has("source") and r.has("license") and r.has("location") and r.has("confidence") and r.has("transform_history") and r["location_verified"] == false:
+			described += 1
+	_check(intact == records.size(), "горы: оригиналы фотографий не изменены — контрольные суммы совпадают с описью (%d из %d)" % [intact, records.size()])
+	_check(described == records.size(), "горы: у каждого снимка записаны источник, права, место, уверенность и история изменений; место не выдаётся за проверенное")
+	# --- Библиотека материалов ---
+	var checked: Dictionary = Assets.check()
+	_check(checked["ok"] and checked["materials"] == 8 and Assets.MATERIALS.size() == 8, "горы: восемь материалов из фотографий на месте (%s)" % ", ".join(checked["problems"]))
+	var lib: Dictionary = Assets.library().get("materials", {})
+	var honest := 0
+	for name: String in Assets.names():
+		var m: Dictionary = lib.get(name, {})
+		if m.get("visual_class_only", false) == true and m.has("source_sha256") and m.has("source_ref"):
+			honest += 1
+	_check(honest == 8, "горы: каждый материал записан как класс вида (не определение породы) и ссылается на свой снимок")
+	var missing: Dictionary = Assets.check("res://assets/generated/no_such_mountain/")
+	var fallback: Dictionary = Assets.load_set("res://assets/generated/no_such_mountain/")
+	_check(not missing["ok"] and fallback["fallback"] and not fallback["ok"] and fallback["a"] != null,
+		"горы: нет библиотеки — список замечаний и ровный цвет вместо картинок, игра не падает")
+	Assets.forget()
+	# --- Пробная карта гор ---
+	var field: Dictionary = Mountain.lab(1227, 257)
+	var again: Dictionary = Mountain.lab(1227, 257)
+	var other: Dictionary = Mountain.lab(99, 257)
+	_check(field["height"] == again["height"] and field["family"] == again["family"] and field["height"] != other["height"],
+		"горы: пробная карта воспроизводима — то же зерно даёт ту же гору, другое — другую")
+	var sum: Dictionary = Mountain.summary(field)
+	var shares: Dictionary = sum["families"]
+	var present := 0
+	for k: int in [Mountain.VALLEY, Mountain.RIDGE, Mountain.MASSIF, Mountain.SCARP, Mountain.CANYON, Mountain.SCREE, Mountain.SEA]:
+		present += 1 if shares[Mountain.FAMILY_NAMES[k]] > 0.003 else 0
+	_check(present == 7 and sum["pillars"] >= 3 and sum["max_m"] > 90.0 and sum["min_m"] < 0.0,
+		"горы: на пробной карте есть долина, хребет, тёмный массив, уступ, ущелье, осыпь с руслом, залив и столбы")
+	var n: int = field["n"]
+	var whole := true
+	var loose_rock := 0
+	var steep := 0
+	for j in range(2, n - 2, 3):
+		for i in range(2, n - 2, 3):
+			var total := 0.0
+			for k in 8:
+				total += Mountain.weight(field, i, j, k)
+			if absf(total - 1.0) > 0.03:
+				whole = false
+			if field["slope"][j * n + i] > Mountain.REPOSE + 0.5:
+				steep += 1
+				if Mountain.weight(field, i, j, Assets.TALUS) > 0.1:
+					loose_rock += 1
+	_check(whole, "горы: веса материалов в каждой точке складываются в единицу")
+	_check(steep > 50 and loose_rock == 0, "горы: круче естественного откоса щебень не лежит — на обрывах голая порода (%d точек)" % steep)
+	var sea_dust := 0.0
+	for at in n * n:
+		if field["family"][at] == Mountain.SEA:
+			sea_dust = maxf(sea_dust, field["loose"][at])
+	_check(sea_dust == 0.0, "горы: над водой пыль не поднимается")
+	# Столбы, стены ущелья, обломки.
+	var column: Array = Mountain.pillar(7, 6.0, 40.0)
+	var widest_cap := 0.0
+	var narrowest_neck := INF
+	var top := 0.0
+	for v: Vector3 in column[0]:
+		top = maxf(top, v.y)
+	for v: Vector3 in column[0]:
+		var r := Vector2(v.x, v.z).length()
+		if v.y > top * 0.86 and v.y < top * 0.97:
+			widest_cap = maxf(widest_cap, r)
+		if v.y > top * 0.55 and v.y < top * 0.80:
+			narrowest_neck = minf(narrowest_neck, r)
+	_check(column[0].size() == column[1].size() and column[2].size() % 3 == 0 and widest_cap > narrowest_neck * 1.05 and top > 38.0,
+		"горы: у столба шапка шире шеи — это навес, которого карта высот дать не может")
+	_check(Mountain.pillar(7, 6.0, 40.0)[0] == column[0] and Mountain.pillar(8, 6.0, 40.0)[0] != column[0], "горы: столбы разные, но воспроизводимые")
+	var walls: Array = Mountain.canyon_walls(field)
+	_check(walls.size() == 2 and walls[0][0].size() > 100 and walls[0][2].size() % 3 == 0, "горы: у ущелья две стены отдельными сетками")
+	var chunk: Array = Mountain.boulder(3)
+	var spots: Array = Mountain.scree_spots(field, 400, 11)
+	var on_scree := 0
+	for s: Array in spots:
+		var p: Vector3 = s[0]
+		var i := clampi(roundi(p.x / field["step_m"]), 0, n - 1)
+		var j := clampi(roundi(p.z / field["step_m"]), 0, n - 1)
+		if Mountain.weight(field, i, j, Assets.TALUS) + Mountain.weight(field, i, j, Assets.GRAVEL) > 0.15:
+			on_scree += 1
+	_check(chunk[0].size() >= 12 and chunk[0].size() == chunk[1].size() and spots.size() > 200 and on_scree > spots.size() * 0.8,
+		"горы: обломки угловатые и лежат там, где осыпь и галька (%d из %d)" % [on_scree, spots.size()])
+	# Состояние гор: эффекты, служебный вид, сохранение.
+	var state: RefCounted = Mountain.new()
+	_check(state.on("dust") and state.toggle("dust") and not state.on("dust") and not state.toggle("no_such"),
+		"горы: каждое явление выключается отдельно")
+	_check(not state.on("clouds", true) and state.on("relief", true), "горы: в научном режиме погода и атмосфера выключены, рельеф камня остаётся")
+	_check(state.set_debug("slope") and not state.set_debug("no_such") and Mountain.DEBUGS.size() == 10, "горы: служебные виды включаются по имени")
+	var kept: Dictionary = state.to_dict()
+	var fresh: RefCounted = Mountain.new()
+	_check(fresh.from_dict(kept) and not fresh.on("dust") and not fresh.from_dict({"version": 0}), "горы: настройки гор сохраняются; испорченные не принимаются")
+	# Сетки и материал.
+	var node: Node3D = Mountain3D.new()
+	node.setup(field)
+	_check(node.triangles > 50000 and node.get_child_count() > 3, "горы: по полю строятся сетки земли, столбов, стен ущелья, осыпи и дальних гряд (%d тыс. треугольников)" % (node.triangles / 1000))
+	_check(node.dust_power(science) == 0.0 and node.haze_power(science) == 0.0 and node.dust_power(windy) > 0.0 and node.dust_power(rainy) < node.dust_power(windy),
+		"горы: пыль и марево выключены в научном режиме; пыль есть на ветру и гаснет после дождя")
+	node.free()
+	_check(Sea3D != null and Mountain3D.SHADER.contains("mt_sea_y"), "горы: у кромки воды камень мокрый — уровень моря шейдер гор получает от общего поля")
+	# --- Научный режим: поле из настоящих высот ---
+	var world: RefCounted = MapFile.load_map(MapFile.ROOT.path_join("etzion_gever"))
+	if world != null:
+		var dem: Dictionary = Mountain.from_world(world, Vector2i(20, 60), 64, 2)
+		var exact := true
+		for c in 12:
+			var cx := 22 + c * 5
+			var cy := 62 + c * 4
+			var got: float = dem["height"][((cy - 60) * 2 + 1) * dem["n"] + (cx - 20) * 2 + 1]
+			if absf(got - world.ground[cy * world.width + cx]) > 0.01:
+				exact = false
+		_check(dem["source"] == "dem" and dem["pillars"].is_empty() and exact,
+			"горы: научный режим — высоты взяты с карты Эцион-Гевера без изменений, выдуманных столбов и ущелий нет")
+		var ground_before: PackedFloat32Array = world.ground.duplicate()
+		Mountain.from_world(world, Vector2i(0, 0), 32, 2)
+		_check(world.ground == ground_before, "горы: горы не меняют высоты карты")
+	else:
+		_check(false, "горы: карта Эцион-Гевер читается")
+	var plain: RefCounted = MapFile.load_map(MapFile.ROOT.path_join("giva_relief"))
+	_check(plain != null and Mountain.from_world(plain, Vector2i(0, 0), 32).is_empty(), "горы: у карты без высот в метрах научного поля нет (пустой ответ, не падение)")
+	# --- Вторая часть: растения, дождь, качество, сглаживание, встройка в игру ---
+	var greens: Array = Mountain.plant_spots(field, 300, 1227)
+	var greens_again: Array = Mountain.plant_spots(field, 300, 1227)
+	var fn: int = field["n"]
+	var fstep: float = field["step_m"]
+	var placed_well := greens.size() > 150
+	var kinds := {}
+	for spot: Array in greens:
+		var gx := clampi(int(round(spot[0].x / fstep)), 0, fn - 1)
+		var gz := clampi(int(round(spot[0].z / fstep)), 0, fn - 1)
+		if field["slope"][gz * fn + gx] > 0.30 or not FloraKit.SPECIES.has(spot[1]):
+			placed_well = false
+		kinds[spot[1]] = true
+	_check(placed_well and kinds.size() >= 3, "горы: кусты и деревья пустыни стоят на пологой земле, не на скале (%d мест, пород %d)" % [greens.size(), kinds.size()])
+	var same_plants := greens.size() == greens_again.size()
+	for k in mini(greens.size(), greens_again.size()):
+		if greens[k][0] != greens_again[k][0] or greens[k][1] != greens_again[k][1]:
+			same_plants = false
+	_check(same_plants, "горы: растения с тем же зерном встают на те же места")
+	_check(Mountain.EFFECTS.has("plants") and Mountain.EFFECTS.has("rain") and state.on("plants", true) and not state.on("rain", true),
+		"горы: растения и струи дождя выключаются отдельно; в научном режиме дождя нет, растения остаются")
+	var pouring: RefCounted = Env.new()
+	pouring.set_preset("rain")
+	var clear_day: RefCounted = Env.new()
+	clear_day.set_preset("day")
+	var wet_node: Node3D = Mountain3D.new()
+	_check(wet_node.rain_power(pouring) > 0.3 and wet_node.rain_power(science) == 0.0 and Mountain3D.RAIN_SHADER.contains("rain_phase") and not Mountain3D.RAIN_SHADER.contains("TIME"),
+		"горы: струи дождя идут по времени среды (на паузе стоят) и только когда идёт дождь")
+	wet_node.free()
+	var bright: Array = Mountain3D.leaf_light(clear_day)
+	var dull: Array = Mountain3D.leaf_light(pouring)
+	_check(dull[0].length() < bright[0].length() * 0.9, "горы: под дождевыми тучами листва темнее, чем в ясный день")
+	_check(Mountain3D.SHADER.contains("mt_quality") and state.set_quality("low") and state.quality == 0 and not state.set_quality("ultra"),
+		"горы: качество переключается по имени и доходит до шейдера")
+	state.set_quality("high")
+	var spike := PackedFloat32Array()
+	spike.resize(81)
+	spike[40] = 9.0
+	var smooth: PackedFloat32Array = Mountain.soften(spike, 9, 2)
+	var total := 0.0
+	for v in smooth:
+		total += v
+	_check(smooth[40] < 3.0 and smooth[39] > 0.0 and absf(total - 9.0) < 0.05, "горы: сглаживание границ размывает резкий скачок и ничего не теряет")
+	_check(Mountain.fits("aravah") and Mountain.fits("negev") and not Mountain.fits("hills") and not Mountain.fits(""),
+		"горы в игре: камень из фотографий — только на картах Аравы и Негева, известняковые холмы остаются прежними")
+	var Land3D = load("res://view/land3d.gd")
+	_check(Land3D.LAND_SHADER.contains("mt_rock(") and Land3D.LAND_SHADER.contains("mt_on > 0.5"), "горы в игре: шейдер земли умеет рисовать камень гор и выключать его")
+	var rock: Dictionary = Assets.rock_set()
+	_check(rock.get("ok", false) and rock["means"].size() == 3, "горы в игре: картинки камня для карты собраны (рыжая порода, тёмная, осыпь)")
+	_check(not Assets.rock_set("res://no_such_dir").get("ok", true), "горы в игре: нет картинок — игра рисует прежний камень, не падает")
+	Assets.rock_set()
+	var off: RefCounted = Mountain.new()
+	off.enabled = false
+	var back: RefCounted = Mountain.new()
+	_check(back.from_dict(off.to_dict()) and not back.enabled, "горы в игре: выключатель гор сохраняется вместе с игрой")
+	# --- Третья часть: явления гор в игре, плоская карта, выгрузка модели, пляж ---
+	_check(Land3D.LAND_SHADER.contains("env_cloud_light(g)") and Land3D.LAND_SHADER.count("env_cloud_light(g)") == 1,
+		"горы в игре: тень облаков ложится на землю в одном месте шейдера (без двойного затенения)")
+	_check(Land3D.LAND_SHADER.contains("step_k") and Mountain3D.LAND_GLSL.contains("CURRENT_RENDERER"),
+		"горы в игре: уступы переходят в горы постепенно; цвет камня переводится для Vulkan")
+	var no_dust: MeshInstance3D = Mountain3D.dust_cloud(PackedVector3Array(), 1, AABB())
+	var some_dust: MeshInstance3D = Mountain3D.dust_cloud(PackedVector3Array([Vector3(1, 0, 1), Vector3(4, 0, 2)]), 1, AABB(Vector3.ZERO, Vector3(8, 8, 8)))
+	var sheet: MeshInstance3D = Mountain3D.haze_sheet()
+	_check(no_dust.material_override == null and some_dust.material_override != null and some_dust.mesh.get_faces().size() == 12 and sheet.material_override != null,
+		"горы в игре: пыль и марево собираются общими частями; без рыхлой земли пыли нет")
+	Mountain3D.sync_dust(some_dust, clear_day, load("res://view/wind.gd").new(), 0.0)
+	Mountain3D.sync_haze(sheet, clear_day, 0.0, 0.0, 60.0)
+	_check(not some_dust.visible and not sheet.visible, "горы в игре: без ветра и жара пыль и марево не рисуются")
+	no_dust.free()
+	some_dust.free()
+	sheet.free()
+	_check(Assets.flat_rock() != null and Assets.flat_rock("res://no_such_dir") == null,
+		"горы на плоской карте: картинка породы со снимков есть; нет библиотеки — прежняя скала")
+	var FlatMap = load("res://view/map_view.gd")
+	var flat_view: Node2D = FlatMap.new()
+	_check(flat_view.photo_rock and FlatMap.PHOTO_ROCK_TINT.r > 1.0, "горы на плоской карте: камень со снимков включён и выключается вместе с горами")
+	flat_view.free()
+	_check(FileAccess.get_file_as_string("res://view/model_export.gd").contains("env_cloud_on"),
+		"горы в выгрузке модели: камень запекается в картинку земли сухим и без теней облаков")
+	var shore: Node3D = Mountain3D.new()
+	var shore_field: Dictionary = field.duplicate()
+	shore_field["has_sea"] = true
+	shore.setup(shore_field)
+	var has_far_sea := false
+	for far_node in shore._far.get_children():
+		if far_node.material_override is StandardMaterial3D and far_node.material_override.vertex_color_use_as_albedo:
+			has_far_sea = true
+	_check(has_far_sea, "горы: море за краем карты светлеет к берегу — пляж, а не прямая черта")
+	shore.free()
+	# --- Четвёртая часть: горы на «Знакомстве», тени облаков на всём, ровный берег ---
+	var Stand = load("res://tools/sea_stand.gd")
+	var Ground = load("res://sim/terrain.gd")
+	var first: RefCounted = Stand.make()
+	var second: RefCounted = Stand.make()
+	var ridge_cells := 0
+	var wet_feet := 0
+	for cy in 16:
+		for cx in first.width:
+			if first.terrain[cy * first.width + cx] != Ground.ROCK:
+				continue
+			ridge_cells += 1
+			for near: Vector2i in [Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 0), Vector2i(-1, 0)]:
+				var nc := Vector2i(cx, cy) + near
+				if first.in_bounds(nc) and first.terrain[nc.y * first.width + nc.x] == Ground.SEA:
+					wet_feet += 1
+	_check(ridge_cells > 120 and ridge_cells < 420 and wet_feet == 0 and first.terrain == second.terrain,
+		"«Знакомство»: в глубине суши гряда и отдельные скалы (%d клеток), к воде и бассейну они не подходят, карта каждый раз одна и та же" % ridge_cells)
+	var Rocks = load("res://view/stones.gd")
+	var Turf = load("res://view/grass.gd")
+	var Houses = load("res://view/build3d.gd")
+	_check(FloraKit.SHADER.contains("eretz_cloud_shade") and Rocks.SHADER.contains("eretz_cloud_shade") and Turf.SHADER.contains("eretz_cloud_shade") and Houses.SKIN_SHADER.contains("eretz_cloud_shade"),
+		"горы в игре: под облаком темнеют и деревья, и камни, и трава, и постройки")
+	_check(Env.CLOUD_GLSL.contains("eretz_cloud_on <= 0.0") and Env.CLOUD_DEPTH == 0.62 and Land3D.LAND_SHADER.contains("0.62 * mt_on"),
+		"горы в игре: пока тени облаков не включены, ничего не темнеет; земля и то, что на ней, темнеют одинаково")

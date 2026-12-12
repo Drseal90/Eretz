@@ -1,0 +1,1011 @@
+{
+  "schema_version": 1,
+  "dataset": "ERETZ Mountain Reference Pack A — опись на месте",
+  "photos_dir": "res://assets/mountains/",
+  "file_count": 29,
+  "unique_sha256_count": 27,
+  "manifest_records": 20,
+  "note": "Опись фактических файлов. Места съёмки и состав пород не установлены; снимки — образцы видимых форм и цвета, а не измерения рельефа.",
+  "records": [
+    {
+      "file": "photo_2026-12-12_11-48-47 (2).jpg",
+      "sha256": "a1b76d8711a1ddf8631773db84bb19d746bb2119c7cb0edb310b13bd2c3b0848",
+      "bytes": 620149,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-01",
+      "role": "scree_wadi",
+      "observations_ru": "Каменистое сухое русло, угловатая осыпь, кустарники",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F06"
+      ],
+      "preview": "previews/REF-01.jpg",
+      "material_regions": [
+        {
+          "material": "talus_angular",
+          "search_rect": [
+            388,
+            808,
+            872,
+            468
+          ],
+          "crop_px": 420
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-47 (3).jpg",
+      "sha256": "52c747282d3d01830b46019d357bbda389f12aae60e2c9dcc1385fe2e7e5294d",
+      "bytes": 314463,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-02",
+      "role": "wadi_landscape",
+      "observations_ru": "Сухое русло, затенённый склон, открытая долина",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F06"
+      ],
+      "preview": "previews/REF-02.jpg",
+      "material_regions": [
+        {
+          "material": "wadi_gravel",
+          "search_rect": [
+            16,
+            808,
+            630,
+            468
+          ],
+          "crop_px": 400
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-47.jpg",
+      "sha256": "5380b72ce6fd4d36dbf687877ed9cc20de8088d368d0a7ebc247f9656ea7f298",
+      "bytes": 431555,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-03",
+      "role": "jagged_ridge",
+      "observations_ru": "Зубчатый хребет, расходящиеся отроги и осыпь",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F01"
+      ],
+      "preview": "previews/REF-03.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-48 (2).jpg",
+      "sha256": "10729bad158515a898c5a10ed9e79c65db812f1a683e605e19ea386f57730702",
+      "bytes": 221759,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-04",
+      "role": "slope_transition",
+      "observations_ru": "Длинный склон, переход осыпи в песчаную долину",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F01",
+        "F06"
+      ],
+      "preview": "previews/REF-04.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-48 (3).jpg",
+      "sha256": "b4207bd95d0283e33d4787a36fc7f14e467c505654805be393fc9636303129bc",
+      "bytes": 330684,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-05",
+      "role": "desert_plain",
+      "observations_ru": "Светлая равнина, зонтичная крона дерева, уступы на фоне",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F07"
+      ],
+      "preview": "previews/REF-05.jpg",
+      "material_regions": [
+        {
+          "material": "desert_sand",
+          "search_rect": [
+            0,
+            970,
+            1276,
+            306
+          ],
+          "crop_px": 300
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-48 (4).jpg",
+      "sha256": "7910dd8f608130be55f3464bcbe642cfe083a9ab221fe2e040fdef382de8fcfe",
+      "bytes": 312924,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-06",
+      "role": "isolated_massif",
+      "observations_ru": "Отдельный красно-бурый массив на фоне светлых уступов",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "modern_infrastructure": "асфальт на переднем плане",
+      "exclude_from_historical": true,
+      "families": [
+        "F03",
+        "F07"
+      ],
+      "preview": "previews/REF-06.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-48 (5).jpg",
+      "sha256": "131a5cf8447e3464f9f64da88cebb49e49a20c7ba080bffbd83f19ef434ffbaa",
+      "bytes": 486770,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-07",
+      "role": "fractured_cliff",
+      "observations_ru": "Трещиноватая красно-бурая стена с тёмными участками",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F02"
+      ],
+      "preview": "previews/REF-07.jpg",
+      "material_regions": [
+        {
+          "material": "rock_rust_fractured",
+          "search_rect": [
+            32,
+            65,
+            743,
+            307
+          ],
+          "crop_px": 300
+        },
+        {
+          "material": "rock_dark_zone",
+          "search_rect": [
+            275,
+            404,
+            420,
+            388
+          ],
+          "crop_px": 300
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-48.jpg",
+      "sha256": "6644c1847b8de75395b4c3cc526f5ff7099b9d5163c451d238cc5c10168807b4",
+      "bytes": 417653,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-08",
+      "role": "talus_slope",
+      "observations_ru": "Крутая осыпь, крупные угловатые обломки и кусты",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F02",
+        "F06"
+      ],
+      "preview": "previews/REF-08.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (2).jpg",
+      "sha256": "1275e8961eac4f6025d82a86cd9810975112b2c733c691e75cc092931cece08d",
+      "bytes": 323494,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-09",
+      "role": "red_canyon",
+      "observations_ru": "Красноватые скальные стенки, выемки, раскрытие к долине",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F05"
+      ],
+      "preview": "previews/REF-09.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (3).jpg",
+      "sha256": "61db6743e93da23b167e2b4c9c38fca00e544cc9b73348981653b4925d060254",
+      "bytes": 444548,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-10",
+      "role": "layered_bedrock",
+      "observations_ru": "Красноватые пласты, плиты, уступы и мелкий гравий",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F03"
+      ],
+      "preview": "previews/REF-10.jpg",
+      "material_regions": [
+        {
+          "material": "rock_red_layered",
+          "search_rect": [
+            32,
+            598,
+            1228,
+            502
+          ],
+          "crop_px": 448
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (4).jpg",
+      "sha256": "ee578e13ef2980cfd2a1eff5d97f0006da342f2af3aea6c2c4bd27095b596942",
+      "bytes": 373027,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-11",
+      "role": "rock_pillars",
+      "observations_ru": "Массивные скальные столбы, нависающие части, вертикальные расселины",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F04"
+      ],
+      "preview": "previews/REF-11.jpg",
+      "material_regions": [
+        {
+          "material": "rock_pale_layered",
+          "search_rect": [
+            226,
+            226,
+            404,
+            744
+          ],
+          "crop_px": 384
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (5).jpg",
+      "sha256": "a8ffb682553e0578424824f95697dadbe3cd5d40d2b734eafdcadeec5a874a4f",
+      "bytes": 306857,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-12",
+      "role": "ochre_slot",
+      "observations_ru": "Узкое охристое ущелье, ниши и округлые стены",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F05"
+      ],
+      "preview": "previews/REF-12.jpg",
+      "material_regions": [
+        {
+          "material": "rock_ochre_pitted",
+          "search_rect": [
+            727,
+            194,
+            533,
+            1066
+          ],
+          "crop_px": 448
+        }
+      ]
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (6).jpg",
+      "sha256": "e2575d873f455e6a7796e042f369e1f81b8d71d126d8df14598a1d0f63751217",
+      "bytes": 385390,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-13",
+      "role": "slot_detail",
+      "observations_ru": "Узкое ущелье, зернистая поверхность; исключить современный поручень",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "modern_infrastructure": "поручень",
+      "exclude_from_historical": true,
+      "families": [
+        "F05"
+      ],
+      "preview": "previews/REF-13.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (7).jpg",
+      "sha256": "993a8c8d7a97c2467ef7f8ce528aef901ffeec8703fe26537ab09b1c7b8d2270",
+      "bytes": 390194,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-14",
+      "role": "eroded_outcrops",
+      "observations_ru": "Выветренные выступы, ниши, светлый грунт; исключить лестницу неустановленного происхождения",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "modern_infrastructure": "лестница",
+      "exclude_from_historical": true,
+      "families": [
+        "F06",
+        "F07"
+      ],
+      "preview": "previews/REF-14.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (8).jpg",
+      "sha256": "7820a89bba02c860072676be43210d26b4a054428d961c7b6e8283eb24ff6d0f",
+      "bytes": 302859,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-15",
+      "role": "pale_scree",
+      "observations_ru": "Светлая осыпь, уступы и песчаное дно",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F03",
+        "F06"
+      ],
+      "preview": "previews/REF-15.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49 (9).jpg",
+      "sha256": "ee578e13ef2980cfd2a1eff5d97f0006da342f2af3aea6c2c4bd27095b596942",
+      "bytes": 373027,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": "REF-11",
+      "look_alike": [],
+      "id": "REF-16",
+      "role": "rock_pillars",
+      "observations_ru": "Дубликат скальных столбов",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [],
+      "preview": "previews/REF-16.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-49.jpg",
+      "sha256": "42fa22b4a3291bfe613a6545624341ad13171352ed5db208cb03db1b67b2078f",
+      "bytes": 442904,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-17",
+      "role": "red_slot",
+      "observations_ru": "Красное тесное ущелье, ниши, трещины, округлые выступы",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F05"
+      ],
+      "preview": "previews/REF-17.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (2).jpg",
+      "sha256": "036f8321e2f1e9263f7c42f15ed9c23d373da4849b07c31307843871e058236b",
+      "bytes": 266163,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-18",
+      "role": "slot_overhang",
+      "observations_ru": "Нависающие стены, слоистость; исключить металлические конструкции",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "modern_infrastructure": "металлические конструкции",
+      "exclude_from_historical": true,
+      "families": [
+        "F05"
+      ],
+      "preview": "previews/REF-18.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (3).jpg",
+      "sha256": "2207d47455921406e5266d70a44421976381caa69cf1d10700bfe66cfc88d720",
+      "bytes": 351718,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-19",
+      "role": "pillar_massif",
+      "observations_ru": "Панорама столбов, пустынная равнина, дальний хребет",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [
+        "F04",
+        "F07"
+      ],
+      "preview": "previews/REF-19.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (4).jpg",
+      "sha256": "2207d47455921406e5266d70a44421976381caa69cf1d10700bfe66cfc88d720",
+      "bytes": 351718,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": "REF-19",
+      "look_alike": [],
+      "id": "REF-20",
+      "role": "pillar_massif",
+      "observations_ru": "Дубликат панорамы столбов",
+      "described_by": "каталог ChatGPT (ERETZ_Mountain_Reference_Manifest.json)",
+      "manifest_sha256_match": false,
+      "matched_by": "имя файла",
+      "exclude_from_historical": false,
+      "families": [],
+      "preview": "previews/REF-20.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (5).jpg",
+      "sha256": "e969ce507eb4e5d8f32c418d0c7e5e8a86bd129b046fcc253a13394958a0fcba",
+      "bytes": 403235,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-21",
+      "role": "overhang_valley",
+      "observations_ru": "Красный скальный навес над долиной, ниши и карнизы; деревянные перила и настил — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-21.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (6).jpg",
+      "sha256": "debe3a08ed94957f7f452b833847418a697883aa5b903343e6a45eccb9f15136",
+      "bytes": 345111,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-22",
+      "role": "coast_bay",
+      "observations_ru": "Берег залива: бирюзовое мелководье, галечный пляж, горы над берегом; современная застройка и посадки — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-22.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (7).jpg",
+      "sha256": "fa5669d9f8a46872868af3c907e23afe794216d23de99cfcc618a644f78e790e",
+      "bytes": 404512,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-23",
+      "role": "gravel_shore",
+      "observations_ru": "Галечная коса у воды, дальний хребет в низком свете; постройки на горизонте — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-23.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (8).jpg",
+      "sha256": "00de5b9288b0a4c90950ad0737256e93fb54e9e9affe60d5ba151888aebf67a0",
+      "bytes": 213112,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-24",
+      "role": "pale_mesa",
+      "observations_ru": "Светлая слоистая столовая гора над равниной с кустами; снято на ходу, кадр смазан",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "exclude_from_historical": false,
+      "families": [],
+      "preview": "previews/REF-24.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50 (9).jpg",
+      "sha256": "97bfbbdb2908f3a9e5ead766a08066293ed0d99443a01e1fc3bc3361b54f9b0e",
+      "bytes": 223488,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-25",
+      "role": "pale_hills",
+      "observations_ru": "Пологие светлые холмы; снято через стекло — блики, на вершине мачта, по склону дорога — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-25.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-50.jpg",
+      "sha256": "a26d2ace46169f215021f5be6c75d2e1923cf40701c4f2c59a6b07562ce6a459",
+      "bytes": 381666,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-26",
+      "role": "colored_sandstone",
+      "observations_ru": "Разноцветный песчаник вблизи: светлые, розовые и лиловые слои, ниши; половина кадра в тени",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "exclude_from_historical": false,
+      "families": [],
+      "preview": "previews/REF-26.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-51 (2).jpg",
+      "sha256": "fbff33702bbfb38ad23f8d16b7604525c41f1a94f59a6413279e39aa825c1c38",
+      "bytes": 450986,
+      "width_px": 1280,
+      "height_px": 960,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-27",
+      "role": "sandstone_surface",
+      "observations_ru": "Поверхность песчаника вблизи, тёмные вкрапления; в кадре обувь — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-27.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-51 (3).jpg",
+      "sha256": "12a9240bd84871ae1cc3d3491ef0b6ff96a726436d28c24c1f29f4a3447bf14c",
+      "bytes": 278245,
+      "width_px": 1280,
+      "height_px": 720,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-28",
+      "role": "sandstone_surface",
+      "observations_ru": "Та же поверхность, другой кадр; в кадре обувь — исключить",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "modern_infrastructure": "есть — см. описание",
+      "exclude_from_historical": true,
+      "families": [],
+      "preview": "previews/REF-28.jpg",
+      "material_regions": []
+    },
+    {
+      "file": "photo_2026-12-12_11-48-51.jpg",
+      "sha256": "4c0eeefd91a5d229ba560f7296833275520203c74e166606b2b07268ad057830",
+      "bytes": 291976,
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "orientation": 1,
+      "source": "user_supplied_photo",
+      "license": "снимки руководителя проекта; для ERETZ",
+      "location": "Эйлат и Негев — со слов руководителя; точное место кадра не установлено",
+      "location_verified": false,
+      "geology_verified": false,
+      "confidence": "low",
+      "transform_history": [
+        "оригинал не менялся"
+      ],
+      "duplicate_of": null,
+      "look_alike": [],
+      "id": "REF-29",
+      "role": "pale_slope_outcrops",
+      "observations_ru": "Светлый склон с выходами скал и редкой травой; снято на ходу",
+      "described_by": "Claude по просмотру снимка; в каталоге ChatGPT его нет",
+      "matched_by": "нет в каталоге",
+      "exclude_from_historical": false,
+      "families": [],
+      "preview": "previews/REF-29.jpg",
+      "material_regions": []
+    }
+  ]
+}

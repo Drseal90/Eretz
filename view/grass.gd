@@ -9,6 +9,7 @@ extends RefCounted
 
 const Wind = preload("res://view/wind.gd")
 const Look = preload("res://view/look.gd")
+const Env = preload("res://view/env.gd")
 const Terrain = preload("res://sim/terrain.gd")
 
 ## Сколько пучков на зелёной клетке и на клетке рядом с лугом (край луга — реже).
@@ -33,14 +34,16 @@ const FAR_BLADES := 5
 const SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled, world_vertex_coords;
-" + Wind.GLSL + "
+" + Wind.GLSL + Env.CLOUD_GLSL + "
 uniform vec3 low_color = vec3(0.14, 0.24, 0.04);
 uniform vec3 tip_color = vec3(0.42, 0.56, 0.12);
 varying float up;
 varying float bend;
+varying float cloud_v;
 
 void vertex() {
 	vec2 g = VERTEX.xz;
+	cloud_v = eretz_cloud_shade(g, 0.62);
 	// Чем выше точка травинки, тем сильнее её клонит: корень стоит на месте.
 	float k = UV.y * UV.y;
 	float gust = wind_gust(g);
@@ -63,7 +66,7 @@ void fragment() {
 	vec3 col = mix(low_color, tip_color, smoothstep(0.0, 1.0, up)) * COLOR.rgb;
 	// Под порывом трава ложится и светлеет — по лугу идут светлые волны.
 	col *= 1.0 + 0.22 * bend * up;
-	ALBEDO = col;
+	ALBEDO = col * cloud_v;
 	ROUGHNESS = 1.0;
 }
 "
@@ -160,6 +163,7 @@ static func height(tall: float) -> float:
 
 
 static func material(wind: RefCounted) -> ShaderMaterial:
+	Env.share()
 	var shader := Shader.new()
 	shader.code = SHADER
 	var mat := ShaderMaterial.new()

@@ -24,6 +24,7 @@ extends RefCounted
 const Wind = preload("res://view/wind.gd")
 const Terrain = preload("res://sim/terrain.gd")
 const Look = preload("res://view/look.gd")
+const Env = preload("res://view/env.gd")
 
 ## Сторона одной картинки клуба листвы в точках; в ряду породы их CLUMPS.
 const CELL := 128
@@ -110,7 +111,7 @@ const SPECIES := {
 const SHADER := "
 shader_type spatial;
 render_mode skip_vertex_transform, unshaded, cull_disabled, depth_draw_opaque;
-" + Wind.GLSL + "
+" + Wind.GLSL + Env.CLOUD_GLSL + "
 uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D bark : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 bark_base = vec3(0.45, 0.38, 0.32);
@@ -122,6 +123,7 @@ uniform float flip = 0.5;
 uniform vec3 sun = vec3(-0.62, 0.66, 0.42);
 uniform vec3 lit_color = vec3(1.20, 1.00, 0.80);
 uniform vec3 shade_color = vec3(0.40, 0.44, 0.54);
+varying float cloud_v;
 varying float leafy;
 varying float gust_v;
 varying float rnd;
@@ -134,6 +136,8 @@ void vertex() {
 	grain = VERTEX;
 	grain_n = NORMAL;
 	vec3 foot = MODEL_MATRIX[3].xyz;
+	// Тень облака — одна на всё дерево: по месту, где оно стоит.
+	cloud_v = eretz_cloud_shade(foot.xz, 0.62);
 	float size = length(MODEL_MATRIX[1].xyz);
 	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -200,7 +204,7 @@ void fragment() {
 		col = mix(col, silver * (0.55 + 0.6 * dot(px.rgb, vec3(0.4, 0.5, 0.1))), turned * clamp(gust_v * 2.0, 0.0, 1.0) * flip * 0.75);
 	}
 	float lit = smoothstep(-0.55, 0.85, dot(n, normalize(sun)));
-	ALBEDO = col * mix(shade_color, lit_color, lit);
+	ALBEDO = col * mix(shade_color, lit_color, lit) * cloud_v;
 }
 "
 
@@ -293,6 +297,7 @@ static func _grows(climate: String, terrain: int, wet: bool, edge: bool, grove: 
 
 ## Материал породы. Ветер передаётся ему каждый кадр (Wind.apply).
 static func material(species: String, wind: RefCounted) -> ShaderMaterial:
+	Env.share()
 	if _shader == null:
 		_shader = Shader.new()
 		_shader.code = SHADER

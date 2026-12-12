@@ -11,6 +11,8 @@ extends Node2D
 const Terrain = preload("res://sim/terrain.gd")
 const Iso = preload("res://view/iso.gd")
 const Relief = preload("res://view/relief.gd")
+const Mountain = preload("res://view/mountain.gd")
+const MountainAssets = preload("res://view/mountain_assets.gd")
 const Balance = preload("res://data/balance.gd")
 
 const ROAD_COLOR := Color(0.80, 0.72, 0.55)
@@ -174,6 +176,17 @@ var _labels := []
 ## Текстуры земли по виду клетки, текстура обрыва и картинки объектов по имени.
 var _ground := {}
 var _cliff: Texture2D
+## Горы из фотографий (ERETZ Mountain Engine) на плоской карте: на картах Аравы и
+## Негева каменные клетки одеты породой со снимков, на прочих — прежней скалой.
+var photo_rock := true:
+	set(value):
+		photo_rock = value
+		queue_redraw()
+## Прежняя картинка скалы и какая сейчас надета (true — со снимков).
+var _rock_plain: Texture2D
+var _rock_is_photo := false
+## Тон породы со снимков на плоской карте: снимок темнее прежней светлой скалы.
+const PHOTO_ROCK_TINT := Color(1.18, 1.14, 1.10)
 var _objects := {}
 var _trees := []
 var _building_art := {}
@@ -298,6 +311,7 @@ func _draw() -> void:
 	var w: int = world.width
 	var h: int = world.height
 	relief.update(world)
+	_pick_rock()
 	_sync_ground()
 	# От дальних клеток к ближним, чтобы ближние перекрывали дальние.
 	# В каждом ряду сначала земля, потом то, что на ней стоит.
@@ -324,6 +338,26 @@ func _draw() -> void:
 		draw_string_outline(font, at, entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, at, entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1))
 	_labels.clear()
+
+
+## Какой камень надеть на горы: со снимков (карты Аравы и Негева, горы включены,
+## картинки на месте) или прежний. Сменился — земля пересобирается целиком.
+func _pick_rock() -> void:
+	if _rock_plain == null and _ground.has(Terrain.ROCK) and not _rock_is_photo:
+		_rock_plain = _ground[Terrain.ROCK]
+	var photo: Texture2D = MountainAssets.flat_rock() if photo_rock and Mountain.fits(world.climate) else null
+	var want := photo != null
+	if want == _rock_is_photo:
+		return
+	_rock_is_photo = want
+	if want:
+		_ground[Terrain.ROCK] = photo
+	elif _rock_plain != null:
+		_ground[Terrain.ROCK] = _rock_plain
+	else:
+		_ground.erase(Terrain.ROCK)
+	_rows.clear()
+	_rows_key = 0
 
 
 ## Приводит сетку земли в соответствие с миром: пересобирает только те ряды, рядом
@@ -650,6 +684,9 @@ func _build_mountain(c: Vector2i, base: Dictionary, edges: Dictionary, base_kind
 		var colors := _mountain_colors(Terrain.ROCK, shade, rise, fans, layers.get(Terrain.ROCK, []))
 		for v in colors.size():
 			colors[v].a *= wall[v]
+			if _rock_is_photo:
+				# Слоистый утёс под цвет породы со снимков: бурый, не светлый.
+				colors[v] = Color(colors[v].r * 0.70, colors[v].g * 0.54, colors[v].b * 0.48, colors[v].a)
 		_put(edges, wall_kind, pts, colors, wall_uvs, order)
 
 
@@ -662,6 +699,8 @@ func _mountain_colors(kind: int, shade: PackedFloat32Array, rise: PackedFloat32A
 		var t := tint
 		if kind == Terrain.ROCK:
 			t = ROCK_FOOT.lerp(ROCK_PEAK, clampf(rise[v] / Relief.ROCK_TOP, 0.0, 1.0)).lerp(WALL_TINT, _pale)
+			if _rock_is_photo:
+				t = PHOTO_ROCK_TINT
 		var alpha := 1.0
 		if not weights.is_empty():
 			alpha = 0.0

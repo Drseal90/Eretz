@@ -11,6 +11,7 @@ extends RefCounted
 
 const Terrain = preload("res://sim/terrain.gd")
 const Look = preload("res://view/look.gd")
+const Env = preload("res://view/env.gd")
 
 ## Породы камня — слои общей картинки: светлый известняк, тёмный кремень, известняк
 ## в охристой корке.
@@ -60,6 +61,7 @@ const FIELD_SHARE := 0.36
 const SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
+" + Env.CLOUD_GLSL + "
 uniform sampler2DArray skins : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 tone = vec3(1.0);
 uniform vec3 dust = vec3(0.8, 0.7, 0.5);
@@ -67,8 +69,10 @@ varying vec3 at;
 varying vec3 facing;
 varying float kind;
 varying float rep;
+varying float cloud_v;
 
 void vertex() {
+	cloud_v = eretz_cloud_shade(MODEL_MATRIX[3].xz, 0.62);
 	at = VERTEX;
 	facing = NORMAL;
 	kind = INSTANCE_CUSTOM.r;
@@ -92,7 +96,7 @@ void fragment() {
 	float clear = smoothstep(0.0, 0.16, at.y);
 	col = mix(dust * 0.86, col, 0.20 + 0.80 * clear);
 	col = mix(col, dust, 0.18 * smoothstep(0.75, 1.0, normalize(facing).y));
-	ALBEDO = col;
+	ALBEDO = col * cloud_v;
 	ROUGHNESS = 1.0;
 }
 "
@@ -270,6 +274,7 @@ static func _to_mesh(parts: Dictionary) -> ArrayMesh:
 
 ## Общая краска камней: три картинки поверхности слоями одной текстуры.
 static func material() -> ShaderMaterial:
+	Env.share()
 	if _shader == null:
 		_shader = Shader.new()
 		_shader.code = SHADER

@@ -5,6 +5,7 @@ extends RefCounted
 ## участка в начале координат; участок size×size клеток; одна клетка = 1.
 ##
 ## Это первая заготовка каждого вида — её потом можно заменить моделью из Blender.
+const Env = preload("res://view/env.gd")
 
 const PLASTER := Color(0.94, 0.90, 0.82)
 const CREAM := Color(0.87, 0.80, 0.68)
@@ -83,6 +84,7 @@ static func skins() -> Texture2DArray:
 const SKIN_SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
+" + Env.CLOUD_GLSL + "
 uniform sampler2DArray art : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 tone = vec3(0.68, 0.67, 0.64);
 uniform float strength = 1.0;
@@ -106,7 +108,8 @@ void fragment() {
 			+ texture(art, vec3(wp.x * UV.y, -wp.y * UV.y, layer)).rgb * w.z;
 		col *= mix(vec3(1.0), paint * 2.0, strength);
 	}
-	ALBEDO = col;
+	// Под облаком постройка темнеет вместе с землёй вокруг.
+	ALBEDO = col * eretz_cloud_shade(wp.xz, 0.62);
 	ROUGHNESS = 1.0;
 }
 "
@@ -114,6 +117,7 @@ void fragment() {
 
 ## Общий материал построек: краска вершин, тон из view/look.gd и расписные картинки.
 static func material(tone: Color) -> ShaderMaterial:
+	Env.share()
 	var shader := Shader.new()
 	shader.code = SKIN_SHADER
 	var mat := ShaderMaterial.new()

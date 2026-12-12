@@ -24,6 +24,9 @@ const Fauna = preload("res://view/fauna.gd")
 const Herds = preload("res://view/herds.gd")
 const Sea = preload("res://view/sea.gd")
 const Sea3D = preload("res://view/sea3d.gd")
+const Env = preload("res://view/env.gd")
+const Mountain = preload("res://view/mountain.gd")
+const Mountain3D = preload("res://view/mountain3d.gd")
 const SeaAssets = preload("res://view/sea_assets.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
@@ -68,7 +71,7 @@ const ART_GROUND := "res://assets/terrain/"
 const LAND_SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
-" + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + "
+" + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + Env.GLSL + Mountain3D.LAND_GLSL + "
 uniform sampler2D cover: filter_linear, repeat_disable;
 uniform sampler2D extra : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
@@ -167,12 +170,28 @@ void fragment() {
 	float foot = smoothstep(0.22, 0.42, c.g) * (1.0 - smoothstep(0.50, 0.80, c.g));
 	mount = mix(mount, rubble, foot * (1.0 - side) * 0.8);
 	mount *= rock_tone;
+	if (mt_on > 0.5) {
+		// Горы из фотографий (ERETZ Mountain Engine): настоящая порода вместо рисованной.
+		// Тёмная порода лежит широкими зонами, как на снимках гор Эйлата.
+		float zone = smoothstep(0.50, 0.66, texture(noise, g * 0.019 + vec2(0.13, 0.57)).r + (n2 - 0.5) * 0.12);
+		mount = mt_rock(wp, fn, side, foot, zone, beds, n1, dFdx(wp), dFdy(wp));
+		mount = mix(mount, mount * vec3(0.80, 0.84, 0.62), perch * 0.35);
+	}
 	// Уступ холма: на крутой грани — пласты известняка; наверху и у подножия — плиты
 	// и щебень, между которыми видна земля.
 	float brow = smoothstep(0.08, 0.26, steep + (n3 - 0.5) * 0.07);
 	vec3 shelf = mix(col, mix(rubble, top, smoothstep(0.35, 0.65, n2)) * ledge_tone, 0.40 + 0.40 * smoothstep(0.35, 0.70, n1 + foot * 0.3));
 	vec3 terrace = mix(shelf, scarp * ledge_tone * (0.90 + 0.22 * beds), brow);
-	vec3 rocky = mix(mount, terrace, smoothstep(0.35, 0.65, e.g));
+	float step_k = smoothstep(0.35, 0.65, e.g);
+	if (mt_on > 0.5) {
+		// Уступы на картах Аравы — та же порода, что и горы, только светлее и с пластами:
+		// гора переходит в уступ постепенно, пятнами, а не по линии.
+		vec3 same = mt_rock(wp, fn, brow, foot, 0.0, beds, n1, dFdx(wp), dFdy(wp));
+		vec3 pale = mix(same * 1.22, shelf, 0.45 * (1.0 - brow));
+		terrace = mix(terrace, pale, 0.72);
+		step_k = smoothstep(0.12, 0.88, e.g + (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.25);
+	}
+	vec3 rocky = mix(mount, terrace, step_k);
 	col = mix(col, rocky, stone);
 
 	// Вода.
@@ -217,6 +236,8 @@ void fragment() {
 		float foam = smoothstep(0.40, 0.66, min(strip.r, min(strip.g, strip.b)));
 		col = mix(col, vec3(0.96, 0.94, 0.88), foam * edge * 0.9);
 	}
+	// Тени облаков (единая среда гор и моря): плывут по ветру, гасят прямой свет.
+	col *= mix(1.0, env_cloud_light(g), 0.62 * mt_on);
 	// Сетка клеток.
 	vec2 cell = abs(fract(g) - 0.5);
 	col = mix(col, col * 0.62, smoothstep(0.47, 0.495, max(cell.x, cell.y)) * grid);
@@ -291,6 +312,25 @@ var sea: RefCounted = Sea.new()
 ## Игра на паузе — рябь стоит.
 var sea_paused := false
 var _sea: Node3D
+## Горы из фотографий (ERETZ Mountain Engine): состояние и выключатель — view/mountain.gd,
+## камень — view/mountain3d.gd. Работают на картах с климатом Аравы и Негева.
+var mountains: RefCounted = Mountain.new()
+## Единая среда гор и моря (view/env.gd): влага камня, время. Шагает вместе с морем.
+var env: RefCounted = Env.new()
+## Картинки гор на месте; нет библиотеки — рисуется прежний камень.
+var mountains_ready := false
+## Воздух сцены: по нему ложится дымка дали.
+var _air: Environment
+## Клубы пыли и лист марева гор (view/mountain3d.gd) и мир, для которого они собраны.
+var _mt_dust: MeshInstance3D
+var _mt_haze: MeshInstance3D
+var _mt_world: RefCounted
+## Сколько мест, где может подняться пыль.
+const MT_DUST := 900
+const MT_DUST_SIZE := 0.7
+## Дымка дали: с какой доли расстояния до точки взгляда начинается и на сколько клеток тянется.
+const MT_AIR_FROM := 1.15
+const MT_AIR_REACH := 420.0
 var _sea_field := {}
 var _sea_map: ImageTexture
 var _sea_key := 0
@@ -341,6 +381,7 @@ func _ready() -> void:
 	env.ambient_light_energy = Look.SHADE_ENERGY
 	var sky := WorldEnvironment.new()
 	sky.environment = env
+	_air = env
 	add_child(sky)
 	_land = Node3D.new()
 	add_child(_land)
@@ -392,6 +433,7 @@ func _ready() -> void:
 	_noise_tex = ImageTexture.create_from_image(noise_img)
 	_land_mat.set_shader_parameter("noise", _noise_tex)
 	Sea3D.share_field(_land_mat, null, _noise_tex, Vector2.ONE, false)
+	mountains_ready = Mountain3D.prepare_land(_land_mat)
 	_land_mat.set_shader_parameter("level_h", RISE)
 	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE], ["ledge_tone", Look.LEDGE_TONE], ["grass_tone", Look.GRASS_TONE], ["soil_tone", Look.SOIL_TONE], ["water_tone", Look.WATER_CLEAR]]:
 		_land_mat.set_shader_parameter(tone[0], Vector3(tone[1].r, tone[1].g, tone[1].b))
@@ -479,6 +521,7 @@ func _process(delta: float) -> void:
 	Water3D.update(_land_mat, wind, rain)
 	Water3D.update(_water_mat, wind, rain)
 	_sync_sea(delta, rain)
+	_sync_mountains(delta, rain)
 	for species in _flora_mats:
 		wind.apply(_flora_mats[species])
 	if _grass_mat != null:
@@ -778,6 +821,71 @@ func _sync_sea(delta: float, rain: float) -> void:
 			if node is MeshInstance3D:
 				node.material_override = _sea_mats[low]
 	Sea3D.update(_sea_mats[low], sea, sun_from())
+
+
+## Горы из фотографий показаны на этой карте: есть картинки, включены и климат подходит.
+func mountains_shown() -> bool:
+	return mountains_ready and mountains.enabled and world != null and Mountain.fits(world.climate)
+
+
+## Горы на кадр: среда шагает (на паузе стоит), камень темнеет от дождя и сохнет.
+func _sync_mountains(delta: float, rain: float) -> void:
+	var dust: float = weather.dust() if weather != null else 0.0
+	var pace := 0.0 if sea_paused else delta
+	env.step(pace, wind, rain, dust)
+	var shown := mountains_shown()
+	Mountain3D.update_land(_land_mat, env, mountains, shown)
+	env.apply(_land_mat, shown and mountains.on("clouds"), true)
+	# Под дождём и в пыльную бурю небо затянуто сплошь, свет уже приглушён погодой игры
+	# (view/weather_view.gd) — отдельные тени облаков на это время тают.
+	var cloudy: float = 1.0 - clampf(maxf(rain, dust) * 1.5, 0.0, 1.0) if shown and mountains.on("clouds") else 0.0
+	_land_mat.set_shader_parameter("env_cloud_on", cloudy)
+	# Та же тень — деревьям, камням, траве и постройкам: под облаком темнеет всё разом.
+	env.share_clouds(cloudy)
+	# Дымка дали: воздух сцены бледнеет вдаль, к цвету неба у горизонта. В классике
+	# (вид без перспективы) дали нет — нет и дымки.
+	var hazy: bool = shown and mountains.on("air") and not orbit.iso
+	_air.fog_enabled = hazy
+	if hazy:
+		_air.fog_mode = Environment.FOG_MODE_DEPTH
+		_air.fog_light_color = env.horizon_color()
+		_air.fog_density = clampf(env.haze + 0.6 * maxf(env.dust, env.lifted), 0.0, 1.0) * 0.85
+		_air.fog_depth_begin = orbit.dist * MT_AIR_FROM
+		_air.fog_depth_end = orbit.dist * MT_AIR_FROM + MT_AIR_REACH
+		_air.fog_depth_curve = 1.0
+		_air.fog_sky_affect = 0.0
+		_air.fog_aerial_perspective = 0.0
+	if _mt_world != world or _mt_dust == null:
+		_build_mountain_air()
+	var dusty: float = clampf(maxf(env.lifted, env.dust), 0.0, 1.0) * (1.0 - env.wetness) * (1.0 - clampf(rain * 3.0, 0.0, 1.0)) if shown and mountains.on("dust") else 0.0
+	# Клетка игры меньше метра лаборатории: клубы здесь мельче.
+	Mountain3D.sync_dust(_mt_dust, env, wind, dusty, MT_DUST_SIZE)
+	Mountain3D.sync_haze(_mt_haze, env, env.heat if shown and mountains.on("haze") else 0.0,
+		_sea_level if not _sea_field.is_empty() else -1000.0, orbit.dist, 6.0)
+
+
+## Пыль и марево гор для этой карты: пыль поднимается с открытого песка и равнины.
+func _build_mountain_air() -> void:
+	_mt_world = world
+	if _mt_dust != null:
+		_mt_dust.queue_free()
+	if _mt_haze == null:
+		_mt_haze = Mountain3D.haze_sheet()
+		add_child(_mt_haze)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world.width * 7919 + world.height
+	var points := PackedVector3Array()
+	var tries := 0
+	while points.size() < MT_DUST and tries < MT_DUST * 20:
+		tries += 1
+		var c := Vector2i(rng.randi_range(0, world.width - 1), rng.randi_range(0, world.height - 1))
+		var t: int = world.terrain[c.y * world.width + c.x]
+		if (t != Terrain.PLAIN and t != Terrain.SAND) or world.building_at(c) >= 0:
+			continue
+		var at := Vector2(c.x + rng.randf(), c.y + rng.randf())
+		points.append(Vector3(at.x, relief.height_at(at) * RISE, at.y))
+	_mt_dust = Mountain3D.dust_cloud(points, rng.seed + 1, AABB(Vector3(-20, -10, -20), Vector3(world.width + 40, 80, world.height + 40)))
+	add_child(_mt_dust)
 
 
 ## Срез земли по краям карты — карта выглядит как макет на столе.

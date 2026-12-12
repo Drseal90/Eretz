@@ -180,6 +180,31 @@
   сносит; вид — `_landmark` в `view/build3d.gd`. Стену карта задаёт ломаной (`walls` в
   `land.json`), на дороге — ворота. Источники — `design/KREPOST_SION.md`, промпты —
   `design/PROMPTS_KREPOST.md`; стены и предложение о них — `design/STENY.md`.
+- Горы из фотографий — ERETZ Mountain Engine v1.1 (набор руководителя
+  `ERETZ Mountain Engine v1.0/`, фотографии `assets/mountains/` — не менять; принято
+  2026-12-12): `view/mountain.gd` — состояние, профили, поле гор (без узлов);
+  `view/mountain_assets.gd` — проверка и выдача готовых картинок; `view/mountain3d.gd`
+  — сетка и шейдер лаборатории, кусок шейдера земли игры (`LAND_GLSL`, `prepare_land`,
+  `update_land`), пыль и марево (`dust_cloud`, `haze_sheet`). Картинки породы готовит
+  `Godot_Console.exe --headless --path . --script res://tools/prepare_mountains.gd` в
+  `assets/generated/mountain/`. В игре горы одеваются породой со снимков только на
+  картах Аравы и Негева (`Mountain.fits`); выключатель — Ctrl+Shift+F12,
+  `--mountains-off`; на карту ставят `_sync_mountains`, `_build_mountain_air` в
+  `view/land3d.gd`; плоская карта — `photo_rock` в `view/map_view.gd`; тон —
+  `MOUNTAIN_*` в `view/look.gd`. Лаборатория гор — `gory_lab.bat`
+  (`mountain_lab.tscn`, `tools/mountain_lab.gd`; ключи `--dem=<карта>`, `--preset=`).
+  Горы неподвижны и на правила не влияют. Отчёт — `MOUNTAIN_ENGINE_REPORT_FOR_CHATGPT.md`.
+- Единая среда — `view/env.gd` (облачность, влага, пыль, жар, дымка): одна на горы и
+  воду; шаг — `env.step`, время своё (пауза и воспроизводимость), не TIME шейдера. Тени
+  облаков: земле — `Env.GLSL` (`env_cloud_light`), всему, что на ней стоит (деревья,
+  камни, трава, постройки), — `Env.CLOUD_GLSL` (`eretz_cloud_shade`, общие числа
+  шейдеров, `share_clouds`). Новый шейдер предметов на земле подключает `CLOUD_GLSL`.
+- Испытательная карта — «Знакомство» (решение руководителя 2026-12-12, будущая первая
+  учебная миссия): берег моря с грядой из `tools/sea_stand.gd` (`--sea-stand`);
+  двойным щелчком — `znakomstvo.bat`, на Vulkan — `znakomstvo_vulkan.bat`. При осмотре
+  карты клавиша P меняет погоду. Отложено руководителем: тон игры на Vulkan; пыль — в
+  будущий Wind Engine; деревья издали — в будущий движок растительности (набор
+  `ERETZ_Vegetation_Engine/`).
 - Горы: где камень — `sim/rock_gen.gd` (карту с горами делает
   `Godot_Console.exe --headless --path . --script res://tools/make_rocks.gd -- --mission=<имя>`),
   форму горы (осыпь, пласты, гребни, промоины) — `rock_rise` в `view/relief.gd`.
