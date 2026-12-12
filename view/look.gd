@@ -32,7 +32,20 @@ const GRASS_TIP := Color(0.36, 0.50, 0.08)
 const WATER_CLEAR := Color(0.20, 0.46, 0.47)
 const WATER_STORED := Color(0.17, 0.38, 0.38)
 const WATER_FRESH := Color(0.30, 0.58, 0.56)
-const ROAD_TONE := Color(0.76, 0.90, 1.22)
+## Море (view/sea.gd, view/sea3d.gd) — палитра Aqua Splash из набора руководителя от
+## 2026-12-11: от прозрачного мелководья к тёмно-синей глубине. Главный цвет — SEA_AQUA.
+## Это художественные цвета, а не замеры залива.
+const SEA_SHALLOW := Color("a2ded1")
+const SEA_AQUA := Color("67c8c8")
+const SEA_TURQUOISE := Color("319fae")
+const SEA_DEEP_EDGE := Color("16778f")
+const SEA_DEEP := Color("104b70")
+const SEA_CAUSTIC := Color("c8ede4")
+const SEA_FOAM := Color("edf9f4")
+## Небо, которое отражает море: над головой и у горизонта (неба на карте нет).
+const SEA_SKY := Color(0.56, 0.72, 0.90)
+const SEA_HORIZON := Color(0.86, 0.91, 0.94)
+const ROAD_TONE :=Color(0.76, 0.90, 1.22)
 const ROCK_TONE := Color(0.95, 1.10, 1.50)
 ## Тон природных уступов холма (картинки ledge, karst, scree).
 const LEDGE_TONE := Color(0.93, 1.06, 1.40)

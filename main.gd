@@ -28,6 +28,8 @@ const Water = preload("res://sim/water.gd")
 const MapFile = preload("res://sim/map_file.gd")
 const MapEdit = preload("res://sim/map_edit.gd")
 const MapCheck = preload("res://sim/map_check.gd")
+const Sea = preload("res://view/sea.gd")
+const SeaStand = preload("res://tools/sea_stand.gd")
 
 ## Карта, с которой открывается игра; если её нет — пробная из генератора.
 const FIRST_MAP := "giva"
@@ -152,6 +154,8 @@ func _process(delta: float) -> void:
 			hud.show_message(_caravan_text(), 12.0)
 	# Под дождём люди на улицах спешат.
 	walkers.speed = clock.multiplier() * (1.0 + 0.5 * weather.rain())
+	# На паузе рябь моря стоит; на любой скорости игры идёт как в жизни.
+	world3d.sea_paused = clock.speed == 0
 
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -248,6 +252,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_F10:
 			_set_classic(not world3d.orbit.is_classic())
 			return
+		if event.keycode == KEY_F12:
+			# Служебные переключатели моря: F12 — профиль, Shift+F12 — качество,
+			# Ctrl+F12 — служебный вид, Alt+F12 — море нового вида или прежняя вода.
+			_sea_switch("debug" if event.ctrl_pressed else ("quality" if event.shift_pressed else ("off" if event.alt_pressed else "preset")))
+			return
 		if _mode3d and world3d.orbit.is_classic() and (event.keycode == KEY_Q or event.keycode == KEY_E):
 			world3d.orbit.notch(1 if event.keycode == KEY_E else -1)
 			return
@@ -288,6 +297,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_HOME:
 				if _mode3d:
 					world3d.orbit.home()
+
+
+## Служебные переключатели моря (view/sea.gd). Время моря при этом не сбрасывается.
+func _sea_switch(what: String) -> void:
+	var sea: RefCounted = world3d.sea
+	match what:
+		"preset":
+			sea.preset = Sea.PRESET_ORDER[(Sea.PRESET_ORDER.find(sea.preset) + 1) % Sea.PRESET_ORDER.size()]
+		"quality":
+			sea.quality = (sea.quality + 1) % Sea.QUALITIES.size()
+		"debug":
+			sea.debug = (sea.debug + 1) % Sea.DEBUGS.size()
+		"off":
+			sea.enabled = not sea.enabled
+			world.changed.emit()
+	var text := tr("MSG_SEA") % [tr("SEA_ON") if sea.enabled else tr("SEA_OFF"), tr("SEA_PRESET_" + sea.preset.to_upper()),
+		tr("SEA_QUALITY_" + Sea.QUALITIES[sea.quality].to_upper()), Sea.DEBUGS[sea.debug] if sea.debug > 0 else "—"]
+	if not world3d.sea_problems.is_empty():
+		text += "\n" + tr("MSG_SEA_PROBLEMS") % ", ".join(world3d.sea_problems)
+	print("SEA: %s" % sea.snapshot())
+	if _viewing:
+		_view_label.text = text
+	else:
+		hud.show_message(text, 8.0)
 
 
 ## Переключатели вида ERETZ Hybrid Engine (design/HYBRID.md, шаг 1) — пробные, чтобы
@@ -752,7 +785,7 @@ func _on_tool_selected(tool: String) -> void:
 func _on_action(action: String) -> void:
 	match action:
 		"save":
-			hud.show_message(tr("MSG_SAVED") if SaveGame.save(world, SAVE_PATH) else tr("MSG_SAVE_FAILED"))
+			hud.show_message(tr("MSG_SAVED") if SaveGame.save(world, SAVE_PATH, {"sea": world3d.sea.to_dict()}) else tr("MSG_SAVE_FAILED"))
 		"load":
 			if not FileAccess.file_exists(SAVE_PATH):
 				hud.show_message(tr("MSG_NO_SAVE"))
@@ -762,6 +795,8 @@ func _on_action(action: String) -> void:
 				hud.show_message(tr("MSG_LOAD_FAILED"))
 				return
 			_use_world(loaded)
+			# Море продолжает с того же места; в старых сохранениях его времени нет.
+			world3d.sea.from_dict(SaveGame.load_extra(SAVE_PATH, "sea"))
 			hud.show_message(tr("MSG_LOADED"))
 		"new":
 			_use_world(_new_world(randi() % 100000))
@@ -884,8 +919,32 @@ func _run_debug_args() -> void:
 	var shot := ""
 	var model := ""
 	var wait := 0.0
+	var bench := 0
 	for arg in OS.get_cmdline_user_args():
-		if arg == "--demo":
+		if arg == "--sea-stand":
+			# Пробный стенд моря (tools/sea_stand.gd): выдуманный берег, не карта.
+			_use_world(SeaStand.make())
+		elif arg == "--sea-off":
+			# Прежняя вода вместо моря нового вида (для сравнения и замера скорости).
+			world3d.sea.enabled = false
+			world.changed.emit()
+		elif arg.begins_with("--sea="):
+			# Профиль моря: auto, calm_harbor, aqaba_default, windy_bay — сразу, без перехода.
+			if world3d.sea.set_preset(arg.trim_prefix("--sea=")):
+				world3d.sea.advance(1000.0, wind.power, 1.0, wind.fixed_angle if not is_nan(wind.fixed_angle) else wind.angle)
+				world3d.sea.time = 0.0
+		elif arg.begins_with("--sea-quality="):
+			world3d.sea.set_quality(arg.trim_prefix("--sea-quality="))
+		elif arg.begins_with("--sea-debug="):
+			world3d.sea.set_debug(arg.trim_prefix("--sea-debug="))
+		elif arg.begins_with("--sea-time="):
+			# Поставить время моря (секунды) и остановить его — для снимков одной фазы.
+			world3d.sea.time = float(arg.trim_prefix("--sea-time="))
+			clock.set_speed(0)
+		elif arg.begins_with("--bench="):
+			# Замер скорости: столько кадров после прогрева (нужен --disable-vsync).
+			bench = int(arg.trim_prefix("--bench="))
+		elif arg == "--demo":
 			_build_demo()
 		elif arg == "--town":
 			_build_town()
@@ -1031,6 +1090,22 @@ func _run_debug_args() -> void:
 			# Сколько рисуется и как быстро (скорость честная только с --disable-vsync).
 			print("SPEED: %d кадров/с, %d тыс. треугольников в кадре" % [Engine.get_frames_per_second(),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
+		if bench > 0:
+			# Время кадра: срединное и 95-й процентиль, в миллисекундах.
+			var times := []
+			var last := Time.get_ticks_usec()
+			for i in bench:
+				await get_tree().process_frame
+				var now := Time.get_ticks_usec()
+				times.append((now - last) / 1000.0)
+				last = now
+			times.sort()
+			var view := get_viewport().get_visible_rect().size
+			print("BENCH: кадров %d, срединное %.2f мс, 95%% %.2f мс, окно %d×%d, море %s, качество %s, память картинок %.0f МиБ, %s" % [bench,
+				times[bench / 2], times[mini(bench * 95 / 100, bench - 1)], view.x, view.y,
+				"новое" if world3d.sea.enabled and world3d.sea_problems.is_empty() else "прежнее", Sea.QUALITIES[world3d.sea.quality],
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0,
+				RenderingServer.get_video_adapter_name()])
 		get_viewport().get_texture().get_image().save_png(shot)
 		get_tree().quit()
 

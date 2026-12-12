@@ -82,6 +82,22 @@
 - Живая вода объёмного вида — `view/water3d.gd`: вода построек (`Kit.pools` в
   `view/build3d.gd`, уровень по запасу), желоба, родники и сток — `_sync_works` в
   `view/land3d.gd`. Что куда течёт, решают правила `sim/water.gd`.
+- Море объёмного вида и классики — ERETZ Water Engine, Aqua Splash (набор руководителя
+  `ERETZ_Water_Claude_Code_Developer_Kit/`, принято 2026-12-12): `view/sea.gd` — время
+  моря, профили, глубина (художественная: растёт от берега, `Sea.depth_profile`), поле
+  моря, поворот ряби по ветру (`heading`, `heading_to`, `turn`); `view/sea_assets.gd` —
+  проверка и нарезка картинок набора; `view/sea3d.gd` — сетка и шейдер (рябь, дно
+  сквозь воду, блики на дне, пена у берега, накат); палитра — `SEA_*` в `view/look.gd`;
+  на карту ставят `_prepare_sea`, `_build_sea`, `_sync_sea` в `view/land3d.gd`. Картинки
+  для игры — `assets/water/sea/`, готовит
+  `Godot_Console.exe --headless --path . --script res://tools/prepare_sea.gd`, затем
+  `--import`; нет набора — рисуется прежняя вода. Клавиши: F12 — профиль, Shift+F12 —
+  качество, Ctrl+F12 — служебный вид, Alt+F12 — новое море или прежняя вода. Ключи:
+  `--sea-stand` (пробный стенд `tools/sea_stand.gd`), `--sea=<auto|calm_harbor|aqaba_default|windy_bay>`,
+  `--sea-quality=<low|medium|high>`, `--sea-debug=<depth|sdf|normal|caustics|foam|tiles|front>`,
+  `--sea-off`, `--sea-time=<секунд>`, `--bench=<кадров>` — замер времени кадра. Море —
+  украшение: на правила не влияет. Плоская карта (F6) и выгрузка модели рисуют прежнее
+  море. Запись, отступления от ТЗ воды и матрица приёмки — `design/VODA_MORE.md`.
 - Единый стиль игры — `design/STYLE.md` (образец руководителя `design/stil_obrazec.jpg`
   от 2026-12-08, промпты под стиль — `design/PROMPTS_3D.md`). Общий тон объёмной карты
   — только в `view/look.gd`: солнце, свет и тень, тон песка, дороги, камня, уступов,

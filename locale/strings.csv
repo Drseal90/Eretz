@@ -381,3 +381,14 @@ TOOL_SPRING_TOWER,Башня у родника
 BUILD_CITY_WALL,Древняя городская стена
 TOOL_CITY_WALL,Древняя городская стена
 INFO_CITY_WALL,"стена иевусейского города из крупного камня; стоит с начала игры"
+MSG_SEA,"Море: %s. Профиль: %s. Качество: %s. Служебный вид: %s. (F12 — профиль, Shift+F12 — качество, Ctrl+F12 — служебный вид, Alt+F12 — новое море или прежняя вода.)"
+MSG_SEA_PROBLEMS,"Ресурсы моря не в порядке, рисуется прежняя вода: %s"
+SEA_ON,новое
+SEA_OFF,прежняя вода
+SEA_PRESET_AUTO,по ветру карты
+SEA_PRESET_CALM_HARBOR,тихая гавань
+SEA_PRESET_AQABA_DEFAULT,обычный залив
+SEA_PRESET_WINDY_BAY,ветреный залив
+SEA_QUALITY_LOW,простое
+SEA_QUALITY_MEDIUM,среднее
+SEA_QUALITY_HIGH,высокое

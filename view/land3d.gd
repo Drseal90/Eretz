@@ -22,6 +22,9 @@ const Stones = preload("res://view/stones.gd")
 const Grass = preload("res://view/grass.gd")
 const Fauna = preload("res://view/fauna.gd")
 const Herds = preload("res://view/herds.gd")
+const Sea = preload("res://view/sea.gd")
+const Sea3D = preload("res://view/sea3d.gd")
+const SeaAssets = preload("res://view/sea_assets.gd")
 
 ## Сколько единиц мира в одной единице высоты рельефа: при исходном наклоне холмы
 ## выглядят той же высоты, что на плоской карте.
@@ -65,8 +68,8 @@ const ART_GROUND := "res://assets/terrain/"
 const LAND_SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
-" + Wind.GLSL + Water3D.GLSL + "
-uniform sampler2D cover : filter_linear, repeat_disable;
+" + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + "
+uniform sampler2D cover: filter_linear, repeat_disable;
 uniform sampler2D extra : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -184,6 +187,17 @@ void fragment() {
 	float streak = texture(noise, vec2(run_along * 0.0625, run_across * 0.37)).r * 0.6 + texture(noise, vec2(run_along * 0.25, run_across * 1.3 + 0.4)).r * 0.4;
 	float blow = smoothstep(0.22, 0.85, wind_power) * (0.30 + 0.70 * wind_gust(g));
 	col = mix(col, col * 1.10 + vec3(0.05, 0.04, 0.02), smoothstep(0.54, 0.70, streak) * blow * bare * 0.85);
+	if (sea_on > 0.5) {
+		// Море (view/sea3d.gd): здесь — только берег и дно. У кромки песок мокрый: тёмная
+		// полоса наката ходит вместе с водой, за ней — влажный песок; под водой — дно.
+		vec4 sf = sea_field(g);
+		float soft = (1.0 - stone) * (1.0 - way);
+		float reach = 0.05 * sea_swash(g);
+		vec3 wet_sand = texture(sand_wet, g / 6.0).rgb * sand_tone;
+		col = mix(col, wet_sand, smoothstep(-0.60, -0.12, sf.r) * 0.6 * soft);
+		col = mix(col, col * 0.80, smoothstep(-0.16 - reach, -0.05 - reach, sf.r) * soft);
+		col = mix(col, wet_sand * 0.92, smoothstep(0.0, 0.3, sf.r) * soft);
+	}
 	if (wet > 0.01) {
 		// Открытая вода карты — живая: рябь по ветру, блики, круги от дождя.
 		// На мелководье сквозь воду видно песчаное дно с сеткой бликов.
@@ -272,6 +286,21 @@ var _mark_mat: StandardMaterial3D
 var _land_mat: ShaderMaterial
 var _flora_mats := {}
 var _water_mat: ShaderMaterial
+## Море (view/sea.gd — время, профиль, качество; view/sea3d.gd — картинка).
+var sea: RefCounted = Sea.new()
+## Игра на паузе — рябь стоит.
+var sea_paused := false
+var _sea: Node3D
+var _sea_field := {}
+var _sea_map: ImageTexture
+var _sea_key := 0
+var _sea_level := 0.0
+## Материалы моря: простое качество и полное.
+var _sea_mats := {}
+var _sea_low := false
+var _noise_tex: ImageTexture
+## Что не так с ресурсами моря (пусто — всё на месте); тогда рисуется прежняя вода.
+var sea_problems := []
 var _works: Node3D
 var _works_key := 0
 var _build_mat: ShaderMaterial
@@ -331,6 +360,8 @@ func _ready() -> void:
 	add_child(_blocks)
 	_works = Node3D.new()
 	add_child(_works)
+	_sea = Node3D.new()
+	add_child(_sea)
 	_mark = MeshInstance3D.new()
 	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mark_mat = StandardMaterial3D.new()
@@ -358,7 +389,9 @@ func _ready() -> void:
 	noise.fractal_octaves = 3
 	var noise_img := noise.get_seamless_image(256, 256)
 	noise_img.generate_mipmaps()
-	_land_mat.set_shader_parameter("noise", ImageTexture.create_from_image(noise_img))
+	_noise_tex = ImageTexture.create_from_image(noise_img)
+	_land_mat.set_shader_parameter("noise", _noise_tex)
+	Sea3D.share_field(_land_mat, null, _noise_tex, Vector2.ONE, false)
 	_land_mat.set_shader_parameter("level_h", RISE)
 	for tone in [["sand_tone", Look.SAND_TONE], ["road_tone", Look.ROAD_TONE], ["rock_tone", Look.ROCK_TONE], ["ledge_tone", Look.LEDGE_TONE], ["grass_tone", Look.GRASS_TONE], ["soil_tone", Look.SOIL_TONE], ["water_tone", Look.WATER_CLEAR]]:
 		_land_mat.set_shader_parameter(tone[0], Vector3(tone[1].r, tone[1].g, tone[1].b))
@@ -391,6 +424,7 @@ func set_world(new_world: RefCounted) -> void:
 	_plants_key = 0
 	_blocks_key = 0
 	_works_key = 0
+	_sea_key = 0
 	_herds_world = null
 	for key in _standing:
 		_standing[key][0].queue_free()
@@ -444,6 +478,7 @@ func _process(delta: float) -> void:
 	var rain: float = weather.rain() if weather != null else 0.0
 	Water3D.update(_land_mat, wind, rain)
 	Water3D.update(_water_mat, wind, rain)
+	_sync_sea(delta, rain)
 	for species in _flora_mats:
 		wind.apply(_flora_mats[species])
 	if _grass_mat != null:
@@ -540,10 +575,23 @@ func _sync() -> void:
 	mask.resize(world.terrain.size())
 	for i in world.terrain.size():
 		mask[i] = 1 if world.terrain[i] == Terrain.ROCK else 0
-	var land_key := hash([world.width, world.height, world.levels, mask])
+	# Море: где оно, решает карта; поле моря считается заново, только когда берег изменился.
+	var sea_cells := PackedByteArray()
+	sea_cells.resize(world.terrain.size())
+	for i in world.terrain.size():
+		sea_cells[i] = 1 if world.terrain[i] == Terrain.SEA else 0
+	var sea_key := hash([world.width, world.height, sea_cells, mask, sea.enabled])
+	var sea_changed := sea_key != _sea_key
+	if sea_changed:
+		_sea_key = sea_key
+		_prepare_sea()
+	var land_key := hash([world.width, world.height, world.levels, mask, sea_key])
 	if land_key != _land_key:
 		_land_key = land_key
 		_build_land()
+	if sea_changed:
+		_cover_key = 0
+		_build_sea()
 	var cover_key := hash([world.terrain, world.roads, world.occupied, world.houses.keys()])
 	if cover_key != _cover_key:
 		_cover_key = cover_key
@@ -577,6 +625,19 @@ func _build_land() -> void:
 	for j in ny:
 		for i in nx:
 			high[j * nx + i] = relief.height_at(Vector2(float(i) / SUB, float(j) / SUB)) * RISE
+	# Под морем земля опущена — это дно; чем глубже, тем ниже (view/sea.gd). Берег и
+	# скалы над водой не трогаются; правила и указатель по-прежнему знают уровень моря.
+	if not _sea_field.is_empty():
+		var shore: PackedFloat32Array = _sea_field["shore"]
+		for j in ny:
+			var cy := mini(j / SUB, h - 1)
+			for i in nx:
+				if shore[cy * w + mini(i / SUB, w - 1)] < -1.0:
+					continue
+				var at := j * nx + i
+				var here: Array = Sea.at(_sea_field, Vector2(float(i) / SUB, float(j) / SUB))
+				if here[0] > -0.5 and high[at] < _sea_level + 0.05:
+					high[at] = minf(high[at], _sea_level - 0.002 * smoothstep(-0.5, 0.0, here[0])) - Sea.bed_drop(here[1])
 	# Нормали и затенение впадин: точка ниже соседей — темнее (щели, подножия стен).
 	var normals := PackedVector3Array()
 	normals.resize(nx * ny)
@@ -640,6 +701,83 @@ func _build_land() -> void:
 	_heights_bias = Vector2(0.5 / nx, 0.5 / ny)
 	_fauna_ground()
 	_land_mat.set_shader_parameter("map_size", Vector2(w, h))
+
+
+# --- Море ---
+
+## Поле моря карты и уровень воды. Моря на карте нет, оно выключено или ресурсы набора
+## не на месте — поле пустое: земля рисует прежнюю воду (sea_problems говорит почему).
+func _prepare_sea() -> void:
+	_sea_field = {}
+	sea_problems = []
+	var fld: Dictionary = Sea.field(world) if sea.enabled else {"cells": 0}
+	if fld["cells"] > 0:
+		var assets: Dictionary = SeaAssets.load_set()
+		if not assets["ok"]:
+			sea_problems = assets["problems"]
+			push_warning("Море: ресурсы набора не в порядке, рисуется прежняя вода: %s" % ", ".join(sea_problems))
+		else:
+			_sea_field = fld
+	if _sea_field.is_empty():
+		Sea3D.share_field(_land_mat, null, _noise_tex, Vector2.ONE, false)
+		return
+	# Уровень моря — высота земли в клетках моря (срединная: гавань и края не мешают).
+	var w: int = world.width
+	var heights := []
+	var step := maxi(1, int(fld["cells"]) / 400)
+	var seen := 0
+	for i in world.terrain.size():
+		if world.terrain[i] == Terrain.SEA:
+			if seen % step == 0:
+				heights.append(relief.height_at(Vector2(i % w + 0.5, i / w + 0.5)) * RISE)
+			seen += 1
+	heights.sort()
+	_sea_level = heights[heights.size() / 2]
+	_sea_map = ImageTexture.create_from_image(fld["image"])
+	Sea3D.share_field(_land_mat, _sea_map, _noise_tex, Vector2(world.width, world.height), true)
+
+
+## Сетка моря: куски по CHUNK клеток, материал — по качеству.
+func _build_sea() -> void:
+	for child in _sea.get_children():
+		child.queue_free()
+	if _sea_field.is_empty():
+		return
+	var assets: Dictionary = SeaAssets.load_set()
+	for low: bool in [false, true]:
+		if not _sea_mats.has(low):
+			_sea_mats[low] = Sea3D.material(low)
+			if not low:
+				Sea3D.prepare(_sea_mats[low], assets, low)
+		Sea3D.share_field(_sea_mats[low], _sea_map, _noise_tex, Vector2(world.width, world.height), true)
+	_sea_low = sea.quality == 0
+	if _sea_low:
+		Sea3D.prepare(_sea_mats[true], assets, true)
+	for mesh: ArrayMesh in Sea3D.build(_sea_field, _sea_level, CHUNK):
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = _sea_mats[_sea_low]
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_sea.add_child(node)
+
+
+## Каждый кадр: время моря идёт (на паузе стоит), профиль — по ветру, солнце — по погоде.
+func _sync_sea(delta: float, rain: float) -> void:
+	var dust: float = weather.dust() if weather != null else 0.0
+	sea.advance(0.0 if sea_paused else delta, wind.power, 1.0 - clampf(maxf(rain, dust * 0.7), 0.0, 1.0), wind.angle)
+	Sea3D.share_time(_land_mat, sea)
+	if _sea_field.is_empty():
+		return
+	var low: bool = sea.quality == 0
+	if low != _sea_low:
+		# Качество сменили: другой материал, время моря то же.
+		_sea_low = low
+		if low:
+			Sea3D.prepare(_sea_mats[true], SeaAssets.load_set(), true)
+		for node in _sea.get_children():
+			if node is MeshInstance3D:
+				node.material_override = _sea_mats[low]
+	Sea3D.update(_sea_mats[low], sea, sun_from())
 
 
 ## Срез земли по краям карты — карта выглядит как макет на столе.
@@ -708,7 +846,8 @@ func _build_cover() -> void:
 				1.0 if t == Terrain.ROCK else 0.0,
 				1.0 if t == Terrain.FOREST else 0.0,
 				# Сухое русло — полоса влажного тёмного песка (вода тут бывает после дождей).
-				1.0 if t == Terrain.WATER or t == Terrain.SEA else (0.27 if t == Terrain.WADI and not world.has_road(c) else 0.0)))
+				# Море нового вида рисует своя сетка (view/sea3d.gd) — здесь оно не вода.
+				1.0 if t == Terrain.WATER or (t == Terrain.SEA and _sea_field.is_empty()) else (0.27 if t == Terrain.WADI and not world.has_road(c) else 0.0)))
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var yard: bool = world.building_at(c) != 0 or world.has_house(c)
 			# Уступ — только там, где рядом и правда перепад уровней; гора в низине у холма

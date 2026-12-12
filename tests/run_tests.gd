@@ -103,6 +103,8 @@ func _init() -> void:
 	_test_wind()
 	_test_flora()
 	_test_water3d()
+	_test_sea()
+	_test_sea_wind()
 	_test_look()
 	_test_stones()
 	_test_grass()
@@ -6109,3 +6111,238 @@ func _test_settle() -> void:
 			else:
 				down += w.houses[i]["people"]
 		_check(up >= 16 and down >= 40 and left == 0, "пробное поселение (%s): через два года живут и на вершине (%d), и у подножия (%d), от жажды никто не ушёл" % [map, up, down])
+
+
+## Море (ERETZ Water Engine — Aqua Splash): ресурсы набора, время, волна, глубина,
+## поле моря, сетка. Буквы в скобках — строки матрицы приёмки ТЗ воды (A01–A15).
+func _test_sea() -> void:
+	var Sea = load("res://view/sea.gd")
+	var SeaAssets = load("res://view/sea_assets.gd")
+	var Sea3D = load("res://view/sea3d.gd")
+	var SeaStand = load("res://tools/sea_stand.gd")
+	var Look = load("res://view/look.gd")
+	# (A01) Набор на месте: пять карт, четыре листа, данные о волнах.
+	var checked: Dictionary = SeaAssets.check()
+	_check(checked["ok"] and checked["files"].size() == 9, "море: набор руководителя на месте — 5 карт, 4 листа кадров, данные о волнах (%s)" % ", ".join(checked["problems"]))
+	var files: Dictionary = checked["files"]
+	_check(files["height"]["bits"] == 16 and files["height"]["kind"] == SeaAssets.GRAY and files["height_atlas"]["bits"] == 8 and files["normal_atlas"]["kind"] == SeaAssets.RGB and files["color_atlas"]["width"] == 2048 and files["aqua"]["width"] == 1024,
+		"море: у картинок набора те размеры и разрядность, что в ТЗ (высота — 16 разрядов, листы — 2048 точек)")
+	_check(Sea.modes().size() == 39 and SeaAssets.FILES["color_atlas"]["space"] == "sRGB" and SeaAssets.FILES["normal_atlas"]["space"] == "linear",
+		"море: 39 волн прочитаны из metadata.json; цветные картинки — sRGB, остальные — линейные")
+	# (A13) Нет файлов или не тот файл — список замечаний, а не падение.
+	var missing: Dictionary = SeaAssets.check("res://assets/water/no_such_sea/")
+	_check(not missing["ok"] and missing["problems"].size() == 10, "море: пустая папка набора — десять замечаний, игра не падает")
+	_check(not SeaAssets.png_info("res://project.godot")["ok"] and SeaAssets.slice(Image.create(64, 64, false, Image.FORMAT_L8), Image.FORMAT_L8).is_empty(),
+		"море: не картинка и лист не того размера не принимаются")
+	var bad_set: Dictionary = SeaAssets.load_set("res://assets/water/no_such_sea/")
+	_check(not bad_set["ok"] and not bad_set.has("normal"), "море: из неполного набора слои не собираются")
+	SeaAssets.forget()
+	# (A02) Круг ряби замыкается: через 6,4 секунды волна та же.
+	var worst_h := 0.0
+	var worst_n := 0.0
+	var worst_tile := 0.0
+	for i in 40:
+		var p := Vector2(i * 0.731 - 9.0, i * 1.117 - 20.0)
+		var a: Array = Sea.sample(p, 0.0)
+		var b: Array = Sea.sample(p, Sea.PERIOD)
+		worst_h = maxf(worst_h, absf(a[0] - b[0]))
+		worst_n = maxf(worst_n, (a[1] - b[1]).length())
+		# (A03) Плитка 8 м повторяется без скачка — и при отрицательных координатах.
+		var c: Array = Sea.sample(p + Vector2(-3 * Sea.TILE_M, 5 * Sea.TILE_M), 2.3)
+		var d: Array = Sea.sample(p, 2.3)
+		worst_tile = maxf(worst_tile, absf(c[0] - d[0]) + (c[1] - d[1]).length())
+	_check(worst_h <= 1e-5 and worst_n <= 1e-4, "море: волна через круг 6,4 с та же (высота до %.8f м, нормаль до %.8f)" % [worst_h, worst_n])
+	_check(worst_tile <= 1e-4, "море: плитка ряби 8 м повторяется без скачка, и при отрицательных координатах")
+	_check(Sea.frame_at(0.0) == 0.0 and Sea.frame_at(Sea.PERIOD) == 0.0 and is_equal_approx(Sea.frame_at(6.3), 63.0) and Sea.frame_at(6.39) < 64.0 and Sea.frame_at(6.39) > 63.8,
+		"море: кадры идут от 0 до 63, после 63-го — снова нулевой")
+	_check(is_equal_approx(Sea.frame_at(-0.1), 63.0) and Sea.frame_at(NAN) == 0.0 and Sea.frame_at(INF) == 0.0, "море: отрицательное время сворачивается в тот же круг, испорченное — ноль")
+	_check(absf(Sea.frame_at(1.0e7 + Sea.PERIOD * 3.0) - Sea.frame_at(1.0e7)) < 1e-4, "море: через сто дней игры кадр считается так же точно")
+	# (A05) Высота волны из картинки.
+	_check(is_equal_approx(Sea.decode_height(0.0), -0.3) and Sea.decode_height(0.5) == 0.0 and is_equal_approx(Sea.decode_height(1.0), 0.3)
+		and absf(Sea.HEIGHT_RANGE / 255.0 - 0.00235) < 0.00001 and absf(Sea.HEIGHT_RANGE / 65535.0 - 0.00000916) < 0.00000001,
+		"море: высота из картинки — от −0,3 до +0,3 м; шаг 2,35 мм в 8 разрядах и 9,16 мкм в 16")
+	# (A02, A04, A05) Картинки набора — та же волна, что считает программа.
+	var height_atlas: Image = load("res://assets/water/sea/sea_height_atlas_8x8.png").get_image()
+	var normal_atlas: Image = load("res://assets/water/sea/sea_normal_atlas_8x8.png").get_image()
+	var off_h := 0.0
+	var off_n := 0.0
+	for k: int in [0, 1, 17, 40, 63]:
+		for s in 12:
+			var px := Vector2i((s * 37 + k * 11) % 256, (s * 91 + k * 5) % 256)
+			var at := Vector2i(k % 8 * 256 + px.x, k / 8 * 256 + px.y)
+			var want: Array = Sea.sample(Vector2(px) / 256.0 * Sea.TILE_M, k * Sea.PERIOD / Sea.FRAMES)
+			off_h = maxf(off_h, absf(Sea.decode_height(height_atlas.get_pixel(at.x, at.y).r) - want[0]))
+			var n := normal_atlas.get_pixel(at.x, at.y)
+			off_n = maxf(off_n, (Vector3(n.r, n.g, n.b) * 2.0 - Vector3.ONE - want[1]).length())
+	_check(off_h <= 0.0025 and off_n <= 0.02, "море: кадры набора совпадают с расчётом волны (высота до %.4f м при шаге 0,0024, нормаль до %.4f)" % [off_h, off_n])
+	# (A09) Лист режется на 64 слоя, у каждого свои уменьшенные копии — кадры не затекают.
+	var chess := Image.create(2048, 2048, false, Image.FORMAT_L8)
+	for k in 64:
+		chess.fill_rect(Rect2i(k % 8 * 256, k / 8 * 256, 256, 256), Color.WHITE if (k % 8 + k / 8) % 2 == 0 else Color.BLACK)
+	var layers: Array[Image] = SeaAssets.slice(chess, Image.FORMAT_L8)
+	var clean := layers.size() == 64
+	for k in layers.size():
+		var want := 1.0 if (k % 8 + k / 8) % 2 == 0 else 0.0
+		var layer: Image = layers[k]
+		clean = clean and layer.get_width() == 256 and layer.has_mipmaps()
+		for level in layer.get_mipmap_count() + 1:
+			var small: Image = _mip(layer, level, 1)
+			if small.get_pixel(0, 0).r != want or small.get_pixel(small.get_width() - 1, small.get_height() - 1).r != want:
+				clean = false
+	_check(clean, "море: чёрные и белые кадры по соседству не затекают друг в друга ни в одной уменьшенной копии")
+	var real_layers: Array[Image] = SeaAssets.slice(normal_atlas, Image.FORMAT_RGB8)
+	_check(real_layers.size() == 64 and real_layers[9].get_pixel(5, 7) == normal_atlas.get_pixel(256 + 5, 256 + 7), "море: кадр 9 листа — второй во втором ряду (слева направо, сверху вниз)")
+	var small_n := _mip(real_layers[0], 3, 3).get_pixel(10, 10)
+	_check(absf((Vector3(small_n.r, small_n.g, small_n.b) * 2.0 - Vector3.ONE).normalized().length() - 1.0) < 1e-5 and small_n.b > 0.9, "море: нормаль из уменьшенной копии после выравнивания — единичной длины и смотрит вверх")
+	# (A07) Глубина и цвет.
+	var sand: Color = Color(0.76, 0.62, 0.40).srgb_to_linear()
+	var ok_depth := true
+	var last_blue := -1.0
+	var last_red := 2.0
+	for d: float in [-1.0, 0.0, 0.1, 0.5, 1.5, 5.0, 15.0]:
+		var c: Color = Sea.water_color(d, sand)
+		if is_nan(c.r) or is_nan(c.g) or is_nan(c.b) or c.r > last_red + 1e-6:
+			ok_depth = false
+		last_red = c.r
+		last_blue = c.b
+	_check(ok_depth and Sea.water_color(-1.0, sand).is_equal_approx(sand) and Sea.water_color(0.0, sand).is_equal_approx(sand),
+		"море: на суше и на нулевой глубине воды нет — виден песок; с глубиной красного всё меньше, без испорченных чисел")
+	var deep: Color = Sea.water_color(15.0, sand)
+	var mid: Color = Sea.water_color(1.5, sand)
+	var deep_want: Color = Look.SEA_DEEP.srgb_to_linear()
+	_check(Vector3(deep.r - deep_want.r, deep.g - deep_want.g, deep.b - deep_want.b).length() < 0.06 and deep.b > deep.g and mid.g > mid.r and mid.g > deep.g,
+		"море: на 1,5 м вода бирюзовая, на 15 м — тёмно-синяя глубина палитры")
+	_check(Sea.depth_profile(-1.0) == 0.0 and Sea.depth_profile(0.0) == 0.0 and Sea.depth_profile(NAN) == 0.0 and Sea.depth_profile(1.0) < 1.5 and Sea.depth_profile(4.0) > 5.0 and Sea.depth_profile(9.0) > 15.0
+		and Sea.depth_profile(2.0, 1.0) > Sea.depth_profile(2.0) and Sea.depth_profile(1000.0) <= 40.0 and Sea.bed_drop(0.0) == 0.0 and Sea.bed_drop(100.0) <= Sea.BED_DROP,
+		"море: глубина растёт от берега — мелководье, переход, глубина; у скал дно круче; на суше глубины нет")
+	# (A08) Поле моря на стенде: песок, скалы, стенка, остров, закрытый бассейн.
+	var stand: RefCounted = SeaStand.make()
+	var fld: Dictionary = Sea.field(stand)
+	var leak := 0
+	var dry_depth := 0
+	for i in stand.terrain.size():
+		var wet: bool = stand.terrain[i] == Terrain.SEA
+		if wet != (fld["shore"][i] > 0.0):
+			leak += 1
+		if not wet and fld["depth"][i] != 0.0:
+			dry_depth += 1
+	_check(fld["cells"] > 1500 and leak == 0 and dry_depth == 0, "море: в воде расстояние до берега больше нуля, на суше меньше; на сухой земле глубины нет")
+	var w: int = stand.width
+	var open: Array = Sea.at(fld, Vector2(5.5, 60.5))
+	var by_rocks: Array = Sea.at(fld, Vector2(SeaStand.ROCKS.x + 0.5, 21.0))
+	var by_sand: Array = Sea.at(fld, Vector2(8.5, 28.5))
+	_check(open[0] > 15.0 and open[1] > 15.0 and by_rocks[2] > 0.5 and by_sand[2] == 0.0 and by_sand[0] > 0.0 and by_sand[0] < 4.0,
+		"море: вдали от берега глубоко; у скал берег помечен скалистым, у песка — нет")
+	var basin: Array = Sea.at(fld, Vector2(SeaStand.BASIN) + Vector2(0.5, 0.5))
+	var island: Array = Sea.at(fld, Vector2(SeaStand.ISLAND) + Vector2(0.5, 0.5))
+	var quay: Array = Sea.at(fld, Vector2(SeaStand.QUAY_X + 1.0, 33.0))
+	_check(basin[0] > 1.0 and basin[1] > 1.0 and basin[1] < 6.0 and island[0] < 0.0 and island[1] == 0.0 and quay[0] < 0.0,
+		"море: закрытый бассейн — вода, остров и каменная стенка в море — суша")
+	var edge: Array = Sea.at(fld, Vector2(40.0, 22.0 + 5.0 * sin(40 / 9.0)))
+	_check(absf(edge[0]) < 1.0 and fld["image"].get_width() == w and fld["image"].get_format() == Image.FORMAT_RGBAH, "море: у самой кромки расстояние около нуля; поле уходит в шейдер картинкой по точке на клетку")
+	# (A13) Карта без моря.
+	var dry_world: RefCounted = MapEdit.blank(20, "t")
+	var none: Dictionary = Sea.field(dry_world)
+	_check(none["cells"] == 0 and Sea3D.build(none, 0.0, 20).is_empty() and Sea.at(none, Vector2(3, 3))[0] < 0.0, "море: на карте без моря нет ни поля, ни сетки")
+	# Сетка моря.
+	var meshes: Array[ArrayMesh] = Sea3D.build(fld, 0.3, 20)
+	var flat := true
+	var walls := 0
+	for mesh: ArrayMesh in meshes:
+		var arrays := mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for i in verts.size():
+			if colors[i].r > 0.5:
+				walls += 1
+			elif not is_equal_approx(verts[i].y, 0.3 + Sea3D.LIFT):
+				flat = false
+	_check(meshes.size() >= 9 and flat and walls > 0, "море: сетка воды ровная, на уровне моря, кусками; по краю карты — срез до дна")
+	_check(Sea3D.code(true).contains("#define SEA_LOW") and not Sea3D.code(false).contains("#define SEA_LOW") and Sea3D.code(false).contains("hint_screen_texture"),
+		"море: у простого качества свой шейдер — без снимка экрана под водой")
+	# (A06, A11) Время: одно на все виды, пауза, качество, сохранение.
+	var sea: RefCounted = Sea.new()
+	sea.advance(1.25)
+	var before: Dictionary = sea.snapshot()
+	sea.advance(0.0)
+	sea.advance(-3.0)
+	sea.advance(NAN)
+	_check(sea.time == 1.25 and sea.snapshot() == before, "море: на паузе время стоит; испорченный шаг времени не принимается")
+	_check(not before.has("camera") and not before.has("classic") and is_equal_approx(before["frame"], 12.5), "море: состояние на кадр — одно для объёмного вида и классики, камеры в нём нет")
+	sea.set_quality("low")
+	sea.set_debug("depth")
+	_check(sea.time == 1.25 and sea.quality == 0 and sea.debug == 1 and not sea.set_quality("ultra") and not sea.set_preset("storm"), "море: смена качества и служебного вида не сбрасывает время; неизвестные имена не принимаются")
+	sea.set_preset("windy_bay")
+	var amp_before: float = sea.amp
+	sea.advance(0.5)
+	var amp_soon: float = sea.amp
+	for i in 40:
+		sea.advance(0.5)
+	_check(amp_soon > amp_before and amp_soon < 1.0 and absf(sea.amp - Sea.PRESETS["windy_bay"]["amp"]) < 0.01 and absf(sea.rough - 0.19) < 0.01,
+		"море: к ветреному профилю рябь приходит плавно, за несколько секунд")
+	_check(Sea.preset_for(0.05) == "calm_harbor" and Sea.preset_for(0.2) == "aqaba_default" and Sea.preset_for(0.8) == "windy_bay", "море: без выбора профиль задаёт ветер карты")
+	var calm: RefCounted = Sea.new()
+	calm.advance(60.0, 0.2, 0.0)
+	_check(calm.sun < 0.01 and calm.active == "aqaba_default", "море: в ненастье прямого солнца на воде нет (гаснут блики дна и искры)")
+	var path := "user://test_sea_save.json"
+	var world := World.new()
+	MapGen.generate(world, 20, 20, 3)
+	sea.time = 12345.678
+	_check(SaveGame.save(world, path, {"sea": sea.to_dict()}), "море: время моря пишется в сохранение")
+	var loaded: RefCounted = SaveGame.load_world(path)
+	var back: RefCounted = Sea.new()
+	_check(loaded != null and back.from_dict(SaveGame.load_extra(path, "sea")) and back.time == sea.time and back.preset == "windy_bay" and back.quality == 0 and is_equal_approx(back.frame(), sea.frame()),
+		"море: после загрузки рябь продолжает с того же места, профиль и качество те же")
+	_check(not back.from_dict(null) and not back.from_dict({"version": 1, "time": "x", "preset": "auto", "quality": "high"}) and not back.from_dict({"version": 9}) and back.time == sea.time
+		and SaveGame.load_extra("user://no_such_save.json", "sea") == null,
+		"море: старое сохранение без моря и испорченные данные не ломают время")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	# Эцион-Гевер: море карты.
+	var map: RefCounted = MapFile.load_map("res://missions/etzion_gever")
+	if map != null:
+		var gulf: Dictionary = Sea.field(map)
+		var deepest := 0.0
+		var shallow := 0
+		for i in map.terrain.size():
+			deepest = maxf(deepest, gulf["depth"][i])
+			if gulf["depth"][i] > 0.0 and gulf["depth"][i] <= 1.5:
+				shallow += 1
+		_check(gulf["cells"] > 20000 and deepest >= 15.0 and shallow > 300, "море: у Эцион-Гевера есть и мелководье у берега (%d клеток), и глубина (до %.0f м)" % [shallow, deepest])
+
+
+## Уменьшенная копия картинки номер level отдельной картинкой (bytes — байт на точку).
+func _mip(img: Image, level: int, bytes: int) -> Image:
+	var side := maxi(img.get_width() >> level, 1)
+	var from := img.get_mipmap_offset(level)
+	return Image.create_from_data(side, side, false, img.get_format(), img.get_data().slice(from, from + side * side * bytes))
+
+
+## Море: рябь бежит по ветру карты.
+func _test_sea_wind() -> void:
+	var Sea = load("res://view/sea.gd")
+	var Sea3D = load("res://view/sea3d.gd")
+	# Куда бежит рябь в самих картинках набора: волны движутся вдоль своих (kx, ky).
+	var sum := Vector2.ZERO
+	for m: Array in Sea.modes():
+		sum += Vector2(m[0], m[1]).normalized() * float(m[3])
+	_check(absf(angle_difference(sum.angle(), Sea.WAVE_ANGLE)) < 0.2, "море: рябь набора бежит в направлении %.2f рад — оно и принято за исходное" % sum.angle())
+	# Одна волна и правда движется вдоль своего направления: через малое время тот же гребень — дальше по ходу.
+	var along := Vector2.from_angle(Sea.WAVE_ANGLE)
+	var sea: RefCounted = Sea.new()
+	sea.advance(0.1, 0.2, 1.0, 1.0)
+	_check(is_equal_approx(sea.heading, 1.0 - Sea.WAVE_ANGLE) and sea.turn_share() == 0.0 and along.is_normalized(), "море: при первом же шаге рябь встаёт по ветру сразу")
+	sea.advance(0.1, 0.2, 1.0, 1.2)
+	_check(sea.turn_share() == 0.0 and is_equal_approx(sea.heading, 1.0 - Sea.WAVE_ANGLE), "море: малый поворот ветра рябь не трогает")
+	sea.advance(0.1, 0.2, 1.0, 2.5)
+	var started: float = sea.turn
+	sea.advance(Sea.TURN_TIME * 0.5, 0.2, 1.0, -2.0)
+	var half: float = sea.turn_share()
+	_check(started == 0.0 and half > 0.3 and half < 0.7 and is_equal_approx(sea.heading_to, 2.5 - Sea.WAVE_ANGLE), "море: ветер повернул — новое поле ряби проявляется плавно; пока идёт переход, новая цель не берётся")
+	var t_before: float = sea.time
+	sea.advance(Sea.TURN_TIME, 0.2, 1.0, 2.5)
+	_check(sea.turn_share() == 0.0 and is_equal_approx(sea.heading, 2.5 - Sea.WAVE_ANGLE) and is_equal_approx(sea.time, t_before + Sea.TURN_TIME), "море: после перехода рябь бежит по новому ветру, время моря шло без скачка")
+	sea.advance(0.0, 0.2, 1.0, 0.0)
+	sea.advance(1.0, 0.2, 1.0, NAN)
+	_check(sea.turn_share() == 0.0 and absf(Sea.heading_for(7.0)) <= PI, "море: на паузе и без ветра рябь не разворачивается")
+	_check(Sea3D.code(false).contains("sea_turn_mix") and Sea3D.code(false).contains("hint_depth_texture") and Sea.DEBUGS.has("front"),
+		"море: преломление сверяется с глубиной кадра — то, что стоит перед водой, в воду не затекает")
