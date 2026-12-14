@@ -39,12 +39,18 @@ uniform vec2 sea_map_size = vec2(80.0, 80.0);
 uniform float sea_frame = 0.0;
 uniform float sea_slow = 0.0;
 uniform float sea_on = 0.0;
+uniform bool nature_lab = false;
 
 // Поле моря в точке g (клетки): r — до берега (в воде > 0), g — глубина в метрах,
 // b — доля скал у берега. Край чуть гуляет, чтобы берег не шёл по клеткам.
 vec4 sea_field(vec2 g) {
 	vec2 w = vec2(texture(sea_wob, g * 0.071).r, texture(sea_wob, g * 0.233 + vec2(0.37, 0.11)).r) - 0.5;
-	return texture(sea_map, (g + w * 0.6) / sea_map_size);
+	vec4 original = texture(sea_map, (g + w * 0.6) / sea_map_size);
+	if (!nature_lab) return original;
+	vec2 off = max(abs(g-vec2(32.0))-vec2(32.0),vec2(0.0));
+	float outside = max(off.x,off.y);
+	float coast = g.y - 22.5 - 5.0*sin(g.x/9.0) + w.x*0.6;
+	return mix(original,vec4(coast, clamp(coast*.77,0.0,22.0),0.0,0.0),smoothstep(0.0,5.0,outside));
 }
 
 // Накат: от -1 (вода отошла) до 1 (набежала); круг — 6,4 секунды, вдоль берега вразнобой.
@@ -76,6 +82,8 @@ uniform float sea_tile = 1.6;
 uniform float sea_amp = 0.85;
 uniform float sea_rough = 0.12;
 uniform float sea_foam = 0.7;
+uniform vec3 bay_horizon : source_color = vec3(.86,.81,.72);
+uniform vec3 bay_light=vec3(1.);
 uniform float sea_sun_share = 1.0;
 uniform float sea_layers = 1.0;
 uniform float sea_bed_drop = 0.45;
@@ -163,7 +171,8 @@ void fragment() {
 	float depth = max(fld.g, 0.0);
 	float rock = clamp(fld.b, 0.0, 1.0);
 	// Кромка воды с накатом: на пологом песке ходит заметнее, у скал почти стоит.
-	float edge = fld.r + 0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
+	float pond=nature_lab ? 1.0-smoothstep(4.,6.,length(g-vec2(12.5,9.5))) : 0.;
+	float edge = fld.r + (1.0-pond*.86)*0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
 	float cover = smoothstep(-0.03, 0.03, edge);
 	if (side < 0.5 && cover < 0.004) {
 		discard;
@@ -186,7 +195,8 @@ void fragment() {
 		crest = mix(crest, crest_b, sea_turn_mix);
 	}
 	// На мелководье рябь слабее.
-	slope *= sea_amp * mix(0.35, 1.0, smoothstep(0.05, 0.7, depth));
+	slope *= (1.0-pond*.75)*sea_amp * mix(0.35, 1.0, smoothstep(0.05, 0.7, depth));
+	if (nature_lab) slope*=mix(.65,.88,smoothstep(.3,3.,depth));
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// Путь взгляда в воде: преломлённый луч идёт до дна.
@@ -205,6 +215,7 @@ void fragment() {
 
 	vec3 col;
 	float alpha = cover;
+	if (nature_lab && side>0.5) discard;
 	float front = 0.0;
 #ifdef SEA_LOW
 	// Простое качество: запечённые цветные кадры набора (блики в них уже есть) с
@@ -234,7 +245,7 @@ void fragment() {
 		front = 1.0;
 	}
 	vec3 bed = texture(sea_screen, suv).rgb;
-	bed *= 1.0 + 1.5 * glow * c_caustic;
+	bed *= 1.0 + (nature_lab ? .76 : 1.5) * glow * c_caustic;
 	vec3 body = bed * tr + scatter * (1.0 - tr);
 	// Отражение неба и искры солнца.
 	float fres = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
@@ -255,8 +266,33 @@ void fragment() {
 	float foam = band * mix(0.30, 1.0, smoothstep(0.45, 0.60, crest)) * smoothstep(0.10, 0.30, lace) * mix(0.22, 1.0, rock) * sea_foam;
 	// Тонкая рваная ниточка пены по самой кромке наката.
 	foam += (1.0 - smoothstep(0.0, 0.045, edge)) * smoothstep(0.16, 0.34, lace) * 0.45;
+	if (nature_lab) {
+		float shoal=texture(sea_foam_tex,g*.086).r;
+		float shelf=smoothstep(.12,.65,depth)*(1.-smoothstep(.75,2.6,depth));
+		col*=mix(vec3(1.),vec3(.86,.94,.91),shelf*smoothstep(.38,.71,shoal));
+		float surge = 0.15 + 0.10 * sea_swash(g)+.065*(shoal-.5);
+		float fringe = 1.0 - smoothstep(.012,.085,abs(edge-surge));
+		foam = .58 * foam + fringe * smoothstep(.10,.4,lace)*.24;
+		// Broken scallops share the shoreline phase, including when paused.
+		float wavelet=sea_swash(g);
+		float ribbon=abs(edge-.065-.034*wavelet);
+		float trace=1.-smoothstep(.012,.056+fwidth(edge)*.45,ribbon);
+		foam+=trace*(.15+.29*smoothstep(.24,.65,shoal+.17*wavelet))*(1.-rock);
+		float tint=smoothstep(.05,.78,depth)*(1.-pond);
+		vec3 bay=mix(vec3(.19,.75,.74),vec3(.065,.345,.52),smoothstep(.45,4.2,depth));
+		col=mix(col,bay*light,tint*.27);
+		float reflected=pow(1.-clamp(dot(N,V),0.,1.),3.);
+		float sunset=clamp((1.-bay_light.g)*4.5,0.,1.);
+		col*=mix(vec3(1.),bay_light,smoothstep(.0,.75,depth));
+		col=mix(col,bay_horizon*light,(.021+.24*reflected)*(.38+sunset)*smoothstep(.02,.52,depth));
+	}
 	foam = clamp(foam, 0.0, 1.0);
-	col = mix(col, c_foam * light, foam);
+	col = mix(col, c_foam * light, foam * (1.0-pond*.98));
+	if(nature_lab){
+		vec3 spring=mix(vec3(.46,.78,.64),vec3(.11,.54,.52),smoothstep(.14,1.3,depth));
+		col=mix(col,col*vec3(.84,.955,.91),pond);
+		col=mix(col,spring*bay_light*light,pond*.29*smoothstep(.02,.48,depth));
+	}
 
 	if (side > 0.5) {
 		// Срез воды по краю карты.

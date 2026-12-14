@@ -249,6 +249,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if _viewing and world3d.nature_available:
+			match event.keycode:
+				KEY_L:
+					world3d.daylight=(world3d.daylight+1)%3
+					return
+				KEY_TAB:
+					world3d.flip_nature()
+					_view_refresh()
+					return
+				KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9:
+					_nature_camera(event.keycode-KEY_1)
+					return
+				KEY_ESCAPE:
+					get_tree().quit()
+					return
 		if event.keycode == KEY_F10:
 			_set_classic(not world3d.orbit.is_classic())
 			return
@@ -335,6 +350,7 @@ const VIEW_WEATHERS := ["", "calm", "rain", "storm", "dust"]
 func _view_weather() -> void:
 	weather.force = VIEW_WEATHERS[(VIEW_WEATHERS.find(weather.force) + 1) % VIEW_WEATHERS.size()]
 	_view_label.text = tr("VIEW_WEATHER") % tr("VIEW_WEATHER_" + ("AUTO" if weather.force == "" else weather.force.to_upper()))
+	if world3d.nature_available: _view_label.text += "\n" + _nature_hint()
 
 
 ## Выключатель гор из фотографий (Ctrl+Shift+F12): для сравнения с прежним камнем.
@@ -401,9 +417,15 @@ func _set_classic(on: bool, quiet: bool = false) -> void:
 
 ## Вид, выбранный игроком в прошлый раз. Для снимков и выгрузки модели не читается:
 ## там вид задают ключи запуска.
+func _lab_args()->PackedStringArray:
+	var args=OS.get_cmdline_user_args()
+	if args.is_empty():
+		return PackedStringArray(["--sea-stand","--nature","--view","--cam=33,20","--dist=26","--yaw=-45","--tilt=26","--wind=30,35"])
+	return args
+
 func _restore_view() -> void:
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shot=") or arg.begins_with("--model=") or arg == "--classic":
+	for arg in _lab_args():
+		if arg.begins_with("--shot=") or arg.begins_with("--model=") or arg == "--classic" or arg == "--nature":
 			return
 	var settings := ConfigFile.new()
 	if settings.load(SETTINGS_PATH) == OK and settings.get_value("view", "classic", false):
@@ -411,9 +433,26 @@ func _restore_view() -> void:
 
 
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
+func _nature_camera(i:int):
+	var views=[[33,20,26,-45,26],[12,10,19,-33,31],[41,12,23,-45,23],[44,44,25,-14,34],[22,28,24,16,32],[32,32,54,15,28],[28,19,10,12,33],[36,18,9,-58,25],[30,22,10,-50,42]]
+	var p=views[i]
+	_set_classic(false,true)
+	world3d.focus(Vector2i(p[0],p[1]),true)
+	world3d.orbit.goal_dist=p[2]
+	world3d.orbit.goal_yaw=deg_to_rad(p[3])
+	world3d.orbit.goal_tilt=deg_to_rad(p[4])
+	world3d.orbit.snap()
+	_view_refresh()
+
+func _nature_hint()->String:
+	if not world3d.nature_available:
+		return tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+	var title="ЗНАКОМСТВО    /    ПРИРОДА" if world3d.nature_mode else "ЗНАКОМСТВО    /    ИСХОДНЫЙ ВИД"
+	return title+"      ·      1 Берег    2 Оазис    3 Горы    4 Остров    5 Мыс    6 Панорама    7 Русло    8 Песок    9 Прибой\nTab  Сравнить       L  Свет     P  Погода       F10  Проекция       H  Подсказка       Esc  Выход"
+
 func _view_refresh() -> void:
 	if _view_label != null:
-		_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+		_view_label.text = _nature_hint()
 
 
 ## Строка «что сейчас включено» для переключателей вида.
@@ -442,7 +481,7 @@ func _view_only() -> void:
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_bottom = -14.0
 	_view_label = Label.new()
-	_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+	_view_label.text = _nature_hint()
 	_view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_view_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_view_label)
@@ -956,7 +995,7 @@ func _run_debug_args() -> void:
 	var model := ""
 	var wait := 0.0
 	var bench := 0
-	for arg in OS.get_cmdline_user_args():
+	for arg in _lab_args():
 		if arg == "--sea-stand":
 			# Пробный стенд моря (tools/sea_stand.gd): выдуманный берег, не карта.
 			_use_world(SeaStand.make())
