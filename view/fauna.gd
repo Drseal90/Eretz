@@ -109,6 +109,11 @@ const SHADER := "
 shader_type spatial;
 render_mode skip_vertex_transform, unshaded, cull_disabled;
 uniform int mode = 0;
+uniform float motion_clock=-1.;
+uniform bool motion_debug=false;
+uniform bool habitat=true;
+uniform vec2 drift=vec2(0.);
+uniform bool close_guard=false;
 uniform float share = 1.0;
 uniform vec2 heading = vec2(0.0, 1.0);
 uniform float span = 200.0;
@@ -185,10 +190,10 @@ float flap(float t, vec4 d) {
 		return 0.10 + 0.05 * sin(t * 0.9 + p) + 0.45 * sin(t * 5.0 + p) * smoothstep(0.75, 1.0, sin(t * 0.21 + p));
 	}
 	if (mode == 1) {
-		return sin(t * 17.0 + p) * 0.85;
+		return .14+sin(t*17.+p)*.78*smoothstep(-.97,-.26,sin(t*3.1+p*.2));
 	}
 	if (mode == 2) {
-		return sin(t * 5.5 + p) * 0.55;
+		return .08+sin(t*5.5+p)*.53*smoothstep(-.85,-.12,sin(t*.95+d.r*5.+d.a));
 	}
 	if (mode == 3) {
 		return 0.20 + 1.05 * abs(sin(t * 10.0 + p));
@@ -217,9 +222,15 @@ void vertex() {
 		// Осенью клин идёт обратно — и разворачивается остриём вперёд.
 		home = wedge_lead + (home - wedge_lead) * vec3(wedge_flip, 1.0, wedge_flip);
 	}
-	float t = TIME;
+	if(!habitat) size=0.;
+	float t = motion_clock<0. ? TIME : motion_clock;
 	vec3 at = path(t, d, home);
 	vec3 ahead = path(t + 0.10, d, home) - at;
+	if(mode<6 && motion_clock>=0.){
+		float lift=sin(t*.83+d.r*6.28);
+		at.xz+=drift*lift*(mode<3 ? .46 : .09);
+		if(mode<3) at.y+=.16*lift;
+	}
 	vec3 fwd = length(ahead) > 0.0005 ? normalize(ahead) : vec3(cos(d.r * 6.2832), 0.0, sin(d.r * 6.2832));
 	if (mode == 4) {
 		// Стрекоза смотрит туда, куда прыгнет, и не кувыркается.
@@ -238,8 +249,8 @@ void vertex() {
 	if (mode >= 7) {
 		fwd = MODEL_MATRIX[2].xyz;
 		moving = d.g;
-		graze = max(d.b, 0.0);
-		alert = max(-d.b, 0.0);
+		graze = smoothstep(0.,1.,d.b);
+		alert = smoothstep(0.,1.,-d.b);
 	}
 	if (mode >= 6) {
 		// Зверь стоит по склону: нос выше или ниже хвоста.
@@ -262,33 +273,63 @@ void vertex() {
 	if (mode >= 6) {
 		// Звери. В uv.x — насколько точка ноги далеко от бедра (знак — какая пара ног),
 		// в прозрачности цвета — шея и голова (у них 0).
-		float p = d.a * 40.0;
+		float p = d.a * 40.0 + home.x*1.7 + home.z;
 		float head = 1.0 - COLOR.a;
 		float walk = min(moving, 1.0);
 		float run = max(moving - 1.0, 0.0);
 		if (mode == 6) {
 			// Ящерица отжимается: приподнимает перед тела.
+			v.x+=.081*smoothstep(.11,.49,-v.z)*sin(2.2*t+p+v.z*4.);
+			v.x+=.028*smoothstep(.29,.48,v.z)*sin(t*1.5+p);
 			float push = max(0.0, sin(t * 8.0 + p)) * smoothstep(0.55, 0.9, sin(t * 0.45 + p * 3.0));
 			v.y += max(v.z + 0.1, 0.0) * 0.30 * push;
 		} else {
 			// Фазу шага считает игра по пройденному пути: ноги не скользят по земле.
 			float ph = d.r;
-			v.z += UV.x * sin(ph) * (mode == 7 ? 0.16 : 0.10 + 0.12 * run) * walk;
-			v.y += abs(UV.x) * max(0.0, cos(ph) * sign(UV.x)) * (0.05 + 0.05 * run) * walk;
+			if(motion_clock>=0.){
+				float breath=.009*sin(t*3.2+home.x+home.z)*max(0.,1.-walk);
+				v.y+=smoothstep(.10,.35,v.y)*breath;
+				v.x+=head*.034*sin(t*1.32+d.r)*(1.-walk)*(1.-graze);
+				v.x+=.012*walk*sin(ph-.32)*smoothstep(.08,.36,v.y);
+			}
+			if(mode==8 && motion_clock>=0.){
+				// Each knee follows its hoof. Fore and hind joints bend oppositely.
+				float joint=abs(UV.x);
+				float flick=smoothstep(.55,.98,sin(t*2.6+home.z));
+				v.x+=smoothstep(.4,.46,-v.z)*.057*flick*sin(13.*t);
+				v.z+=head*smoothstep(.075,.15,abs(v.x))*.032*flick*sin(18.*t+sign(v.x));
+				v.y+=.013*walk*sin(ph*2.-.6)*smoothstep(.08,.53,v.y);
+				float fore=sign(v.z);
+				float pair=fore*sign(v.x);
+				float cycle=ph+mix(fore*.32+1.570796*(1.-pair),fore*1.38+sign(v.x)*.43,run);
+				float swing=smoothstep(.02,.98,cos(cycle));
+				float plant=asin(clamp(.968*sin(cycle),-.99,.99))*.8;
+				float advance=mix(plant,sin(cycle),swing);
+				v.y+=head*.014*sin(2.*ph-.95)*walk*(1.-graze);
+				v.z+=head*.013*cos(2.*ph-.7)*walk;
+				v.x+=head*.019*sin(1.67*t+home.z)*graze;
+				float fold=4.*joint*(1.-joint)*swing;
+				v.z+=(joint*advance*(.108+.155*run)+fore*fold*(.055+.035*run))*walk;
+				v.y+=joint*swing*(.067+.055*run)*walk;
+			} else {
+				v.z += UV.x * sin(ph) * (mode == 7 ? 0.16 : 0.10 + 0.12 * run) * walk;
+				v.y += abs(UV.x) * max(0.0, cos(ph) * sign(UV.x)) * (0.05 + 0.05 * run) * walk;
+			}
 			if (mode == 8) {
 				// Шея с головой опускается к траве: поворот вокруг плеч. Насторожилась —
 				// шея прямее и выше; на бегу — вытянута вперёд.
 				vec2 pivot = vec2(0.60, 0.19);
 				vec2 arm = v.yz - pivot;
-				float turn = (graze * 1.75 - alert * 0.20 + run * 0.40) * head;
+				float turn = (graze * (1.77+.037*sin(t*6.+p)) - alert * 0.20 + run * 0.40) * head;
 				v.yz = pivot + vec2(arm.x * cos(turn) - arm.y * sin(turn), arm.y * cos(turn) + arm.x * sin(turn));
 				// И сама чуть припадает на передние ноги: нос достаёт до травы.
 				v.y -= graze * max(v.z, 0.0) * 0.32 * step(0.03, v.y);
 				// На бегу газель идёт прыжками.
-				v.y += run * 0.10 * (0.5 + 0.5 * sin(ph * 2.0));
+				v.y += run*.104*pow(max(0.,sin(ph-.13)),2.);
 			} else {
 				// Даман на бегу подпрыгивает; насторожился — встаёт столбиком.
-				v.y += 0.06 * walk * abs(sin(ph));
+				v.y += 0.033 * walk * abs(sin(ph));
+				v.y+=.015*smoothstep(.21,.49,v.z)*sin(t*6.1+p)*(1.-walk);
 				float rear = alert * max(v.z + 0.28, 0.0);
 				v.y += rear * 0.55;
 				v.z -= rear * 0.30;
@@ -296,10 +337,12 @@ void vertex() {
 		}
 	} else {
 		float a = flap(t - UV.x * 0.07, d);
+		if(mode<3) a=mix(a,flap(t-.096,d)-.13,smoothstep(.23,.5,abs(v.x)));
 		float reach = abs(v.x);
 		v.y += reach * sin(a);
 		v.x *= mix(1.0, cos(a), step(0.02, reach));
 	}
+	if(close_guard) size*=smoothstep(4.0,16.0,distance(CAMERA_POSITION_WORLD,at));
 	vec3 world = at + (right * v.x + up * v.y + fwd * v.z) * size;
 	wn = normalize(right * NORMAL.x + up * NORMAL.y + fwd * NORMAL.z);
 	tip = UV.y;
@@ -310,7 +353,12 @@ void vertex() {
 void fragment() {
 	vec3 col = mix(tip_color, COLOR.rgb, tip);
 	float lit = smoothstep(-0.6, 0.8, normalize(wn).y * (FRONT_FACING ? 1.0 : -1.0));
+	if(mode==8) {
+		float light=dot(normalize(wn),normalize(vec3(-.42,.85,.3)));
+		lit=mix(lit,.5+.5*light,.43);
+	}
 	ALBEDO = col * mix(shade_color, lit_color, lit);
+	if(motion_debug) ALBEDO=mode<3 ? vec3(.2,.9,1.) : (mode<6 ? vec3(1.,.2,.58) : vec3(1.,.68,.09));
 }
 "
 
@@ -616,6 +664,7 @@ static func build(kind: int) -> Dictionary:
 			_tube(parts, [Vector3(0, 0.095, 0.30), Vector3(0, 0.10, 0.40), Vector3(0, 0.085, 0.50)], [Vector2(0.05, 0.04), Vector2(0.06, 0.045), Vector2(0.02, 0.015)], [1.0, 0.9, 0.7])
 			_tube(parts, [Vector3(0, 0.065, -0.06), Vector3(0, 0.04, -0.28), Vector3(0, 0.015, -0.50)], [Vector2(0.045, 0.035), Vector2(0.025, 0.02), Vector2(0.006, 0.006)], [1.0, 0.85, 0.6])
 			for side: float in [1.0, -1.0]:
+				_tube(parts, [Vector3(0.05*side,0.123,0.39),Vector3(0.057*side,0.124,0.404),Vector3(0.05*side,0.119,0.416)], [Vector2(0.011,0.011),Vector2(0.012,0.013),Vector2(0.008,0.008)], [0.33,0,0.12], [], 0., [])
 				_tube(parts, [Vector3(0.05 * side, 0.07, 0.24), Vector3(0.20 * side, 0.0, 0.30)], [Vector2(0.022, 0.022), Vector2(0.014, 0.014)], [0.9, 0.6])
 				_tube(parts, [Vector3(0.05 * side, 0.06, 0.0), Vector3(0.20 * side, 0.0, -0.07)], [Vector2(0.024, 0.024), Vector2(0.014, 0.014)], [0.9, 0.6])
 		HYRAX:
@@ -623,22 +672,25 @@ static func build(kind: int) -> Dictionary:
 			_tube(parts, [Vector3(0, 0.18, -0.50), Vector3(0, 0.23, -0.30), Vector3(0, 0.25, 0.0), Vector3(0, 0.24, 0.22)], [Vector2(0.10, 0.11), Vector2(0.21, 0.20), Vector2(0.21, 0.21), Vector2(0.15, 0.16)], [0.9, 1.0, 1.0, 1.0], [], 0.0, [Color(0.90, 0.86, 0.78), Color.WHITE])
 			_tube(parts, [Vector3(0, 0.27, 0.20), Vector3(0, 0.31, 0.36), Vector3(0, 0.26, 0.50)], [Vector2(0.125, 0.13), Vector2(0.115, 0.115), Vector2(0.045, 0.045)], [1.0, 1.0, 0.5])
 			for side: float in [1.0, -1.0]:
+				_tube(parts, [Vector3(0.099*side,0.338,0.362),Vector3(0.11*side,0.339,0.378),Vector3(0.095*side,0.332,0.397)], [Vector2(0.011,0.015),Vector2(0.014,0.016),Vector2(0.009,0.01)], [0.12,0,0.07], [], 0., [])
 				_tube(parts, [Vector3(0.15 * side, 0.10, 0.15), Vector3(0.16 * side, 0.0, 0.19)], [Vector2(0.05, 0.05), Vector2(0.045, 0.045)], [1.0, 0.7], [0.0, side])
 				_tube(parts, [Vector3(0.16 * side, 0.10, -0.26), Vector3(0.17 * side, 0.0, -0.23)], [Vector2(0.055, 0.055), Vector2(0.045, 0.045)], [1.0, 0.7], [0.0, -side])
 				_tube(parts, [Vector3(0.09 * side, 0.38, 0.30), Vector3(0.12 * side, 0.43, 0.28)], [Vector2(0.03, 0.02), Vector2(0.012, 0.012)], [0.8, 0.6])
 		GAZELLE:
-			# Газель: лёгкое тело на тонких ногах, длинная шея, рожки, светлое брюхо.
-			var back := Color(0.86, 0.62, 0.38)
-			var belly := Color(1.0, 0.98, 0.94)
-			_tube(parts, [Vector3(0, 0.58, -0.40), Vector3(0, 0.60, -0.26), Vector3(0, 0.58, 0.0), Vector3(0, 0.57, 0.22)], [Vector2(0.06, 0.08), Vector2(0.105, 0.125), Vector2(0.10, 0.12), Vector2(0.075, 0.10)], [1.0, 1.0, 1.0, 1.0], [], 0.0, [belly, back])
-			_tube(parts, [Vector3(0, 0.60, 0.19), Vector3(0, 0.76, 0.28), Vector3(0, 0.90, 0.33)], [Vector2(0.055, 0.07), Vector2(0.042, 0.05), Vector2(0.04, 0.045)], [1.0, 1.0, 1.0], [], [0.0, 1.0, 1.0], [belly, back])
-			_tube(parts, [Vector3(0, 0.92, 0.30), Vector3(0, 0.90, 0.40), Vector3(0, 0.85, 0.50)], [Vector2(0.045, 0.05), Vector2(0.04, 0.042), Vector2(0.02, 0.02)], [1.0, 1.0, 0.35], [], 1.0, [belly, back])
-			_tube(parts, [Vector3(0, 0.60, -0.40), Vector3(0, 0.50, -0.46)], [Vector2(0.02, 0.02), Vector2(0.012, 0.012)], [0.5, 0.2])
-			for side: float in [1.0, -1.0]:
-				_tube(parts, [Vector3(0.035 * side, 0.95, 0.31), Vector3(0.05 * side, 1.08, 0.27), Vector3(0.045 * side, 1.18, 0.29)], [Vector2(0.014, 0.014), Vector2(0.011, 0.011), Vector2(0.004, 0.004)], [0.2, 0.1, 0.1], [], 1.0)
-				_tube(parts, [Vector3(0.06 * side, 0.94, 0.28), Vector3(0.12 * side, 1.00, 0.25)], [Vector2(0.02, 0.012), Vector2(0.006, 0.006)], [1.0, 0.8], [], 1.0, [back, back])
-				_tube(parts, [Vector3(0.06 * side, 0.50, 0.15), Vector3(0.06 * side, 0.24, 0.16), Vector3(0.06 * side, 0.0, 0.15)], [Vector2(0.03, 0.035), Vector2(0.017, 0.02), Vector2(0.015, 0.018)], [1.0, 1.0, 0.25], [0.0, 0.5, side], 0.0, [back, back])
-				_tube(parts, [Vector3(0.065 * side, 0.52, -0.30), Vector3(0.065 * side, 0.25, -0.33), Vector3(0.065 * side, 0.0, -0.31)], [Vector2(0.035, 0.045), Vector2(0.018, 0.022), Vector2(0.015, 0.018)], [1.0, 1.0, 0.25], [0.0, -0.5, -side], 0.0, [back, back])
+			var back := Color("ba7841")
+			var belly := Color("fff4dc")
+			_tube(parts, [Vector3(0,0.582,-0.4),Vector3(0,0.58,-0.358),Vector3(0,0.578,-0.28),Vector3(0,0.573,-0.187),Vector3(0,0.556,-0.084),Vector3(0,0.55,0.035),Vector3(0,0.562,0.145),Vector3(0,0.58,0.212),Vector3(0,0.592,0.25)], [Vector2(0.038,0.061),Vector2(0.096,0.118),Vector2(0.121,0.146),Vector2(0.116,0.135),Vector2(0.102,0.12),Vector2(0.115,0.147),Vector2(0.118,0.155),Vector2(0.088,0.12),Vector2(0.039,0.072)], [1,1,1,1,1,1,1,1,1], [], 0., [belly, back])
+			_tube(parts, [Vector3(0,0.588,0.153),Vector3(0,0.69,0.224),Vector3(0,0.789,0.28),Vector3(0,0.875,0.332)], [Vector2(0.098,0.109),Vector2(0.081,0.093),Vector2(0.057,0.069),Vector2(0.047,0.057)], [1,1,1,1], [], [0.,.34,.75,1.], [belly, back])
+			_tube(parts, [Vector3(0,0.898,0.278),Vector3(0,0.906,0.329),Vector3(0,0.894,0.389),Vector3(0,0.866,0.446),Vector3(0,0.852,0.492),Vector3(0,0.853,0.508)], [Vector2(0.035,0.039),Vector2(0.069,0.077),Vector2(0.063,0.061),Vector2(0.043,0.038),Vector2(0.032,0.031),Vector2(0.027,0.019)], [1,1,1,1,1,0.03], [], 1., [belly, back])
+			_tube(parts, [Vector3(0,0.632,-0.377),Vector3(0,0.57,-0.43),Vector3(0,0.469,-0.435)], [Vector2(0.017,0.019),Vector2(0.025,0.026),Vector2(0.009,0.011)], [0.52,0.25,0.02], [], 0., [])
+			for side: float in [-1.,1.]:
+				_tube(parts, [Vector3(0.036*side,0.95,0.331),Vector3(0.055*side,1.028,0.29),Vector3(0.063*side,1.101,0.263),Vector3(0.055*side,1.158,0.27),Vector3(0.046*side,1.192,0.289)], [Vector2(0.019,0.02),Vector2(0.016,0.018),Vector2(0.012,0.013),Vector2(0.007,0.008),Vector2(0.001,0.001)], [0.24,0.18,0.11,0.08,0.04], [], 1., [])
+				_tube(parts, [Vector3(0.041*side,0.93,0.321),Vector3(0.086*side,0.963,0.275),Vector3(0.127*side,0.989,0.246),Vector3(0.151*side,1.005,0.236)], [Vector2(0.014,0.017),Vector2(0.026,0.037),Vector2(0.018,0.021),Vector2(0.001,0.003)], [1,1,1,0.5], [], 1., [belly, Color("935434")])
+				_tube(parts, [Vector3(0.061*side,0.913,0.361),Vector3(0.064*side,0.915,0.379),Vector3(0.059*side,0.908,0.394)], [Vector2(0.006,0.008),Vector2(0.013,0.014),Vector2(0.007,0.009)], [0.15,0,0.1], [], 1., [])
+				_tube(parts, [Vector3(0.056*side,0.898,0.392),Vector3(0.043*side,0.869,0.447),Vector3(0.031*side,0.856,0.491)], [Vector2(0.006,0.009),Vector2(0.005,0.007),Vector2(0.004,0.004)], [0.32,0.43,0.34], [], 1., [])
+				_tube(parts, [Vector3(0.095*side,0.54,-0.34),Vector3(0.115*side,0.539,-0.23),Vector3(0.103*side,0.505,-0.08),Vector3(0.108*side,0.485,0.06),Vector3(0.097*side,0.5,0.16)], [Vector2(0.006,0.008),Vector2(0.008,0.019),Vector2(0.007,0.017),Vector2(0.008,0.017),Vector2(0.006,0.009)], [0.6,0.37,0.33,0.36,0.52], [], 0., [back, back])
+				_tube(parts, [Vector3(0.059*side,0.633,0.14),Vector3(0.071*side,0.501,0.136),Vector3(0.076*side,0.413,0.12),Vector3(0.073*side,0.259,0.169),Vector3(0.073*side,0.223,0.163),Vector3(0.073*side,0.072,0.153),Vector3(0.073*side,0.046,0.16),Vector3(0.073*side,0.031,0.17),Vector3(0.073*side,0.006,0.181)], [Vector2(0.047,0.07),Vector2(0.046,0.056),Vector2(0.028,0.037),Vector2(0.021,0.026),Vector2(0.016,0.017),Vector2(0.012,0.016),Vector2(0.017,0.021),Vector2(0.02,0.026),Vector2(0.022,0.034)], [1,1,1,0.84,1,1,0.65,0.14,0.06], [0*side,0.06*side,0.2*side,0.54*side,0.6*side,0.91*side,0.97*side,1*side,1*side], 0., [back, back])
+				_tube(parts, [Vector3(0.063*side,0.645,-0.288),Vector3(0.061*side,0.553,-0.294),Vector3(0.074*side,0.416,-0.224),Vector3(0.073*side,0.276,-0.335),Vector3(0.073*side,0.239,-0.337),Vector3(0.073*side,0.067,-0.311),Vector3(0.073*side,0.043,-0.302),Vector3(0.073*side,0.029,-0.295),Vector3(0.073*side,0.006,-0.282)], [Vector2(0.05,0.077),Vector2(0.058,0.096),Vector2(0.036,0.05),Vector2(0.021,0.03),Vector2(0.016,0.02),Vector2(0.013,0.016),Vector2(0.018,0.021),Vector2(0.021,0.026),Vector2(0.022,0.033)], [1,1,1,0.92,1,1,0.63,0.13,0.04], [0*side,0.07*side,0.25*side,0.53*side,0.59*side,0.92*side,0.96*side,1*side,1*side], 0., [belly, back])
 		SOAR:
 			# Орёл: широкие крылья с тёмными «пальцами», короткий веер хвоста.
 			_body(parts, 0.07, 0.05, 0.22, -0.20, 0.8)
@@ -677,7 +729,7 @@ static func build(kind: int) -> Dictionary:
 	return parts
 
 
-## Труба по точкам pts: у каждой точки — кольцо из четырёх вершин (sizes — половина
+## Труба по точкам pts: у каждой точки — кольцо из 8–16 вершин (sizes — половина
 ## ширины и высоты). shades — свой цвет или тёмный (как у крыльев); swing — доля шага
 ## ноги в этой точке; head — шея и голова (1) или тело (0), одно число или по числу
 ## на точку; tints — оттенок низа и
@@ -690,25 +742,50 @@ static func _tube(parts: Dictionary, pts: Array, sizes: Array, shades: Array, sw
 	var over := axis.cross(across).normalized()
 	if over.y < 0.0:
 		over = -over
-	for k in pts.size():
-		var size: Vector2 = sizes[k]
-		for corner: Vector3 in [across * size.x, over * size.y, -across * size.x, -over * size.y]:
-			parts["verts"].append(pts[k] + corner)
-			parts["normals"].append(corner.normalized())
-			parts["uv"].append(Vector2(swing[k] if k < swing.size() else 0.0, shades[k]))
+	var width:=0.
+	for r:Vector2 in sizes: width=maxf(width,r.x)
+	var sides:=16 if width>.04 else (12 if width>.015 else 8)
+	var steps:=3 if width>.04 else 2
+	var count:=(pts.size()-1)*steps+1
+	# Cubic centreline and elliptical sections, linear deformation weights.
+	for k in count:
+		var i:=mini(k/steps,pts.size()-2)
+		var u:=float(k-i*steps)/steps
+		var prev:=maxi(i-1,0)
+		var next:=mini(i+2,pts.size()-1)
+		var center:Vector3=pts[i].cubic_interpolate(pts[i+1],pts[prev],pts[next],u)
+		var size:Vector2=sizes[i].cubic_interpolate(sizes[i+1],sizes[prev],sizes[next],u)
+		size=size.max(Vector2.ONE*.0005)
+		var weight:=lerpf(swing[i],swing[i+1],u) if swing.size()==pts.size() else 0.
+		var nod:float=lerpf(head[i],head[i+1],u) if head is Array else head
+		for segment in sides:
+			var angle:=segment*TAU/sides
+			var corner:=across*size.x*cos(angle)+over*size.y*sin(angle)
+			parts["verts"].append(center + corner)
+			parts["normals"].append((across*maxf(size.y,.0001)*cos(angle)+over*maxf(size.x,.0001)*sin(angle)).normalized())
+			parts["uv"].append(Vector2(weight,lerpf(shades[i],shades[i+1],u)))
 			var tint: Color = Color.WHITE
 			if tints.size() == 2:
 				tint = (tints[0] as Color).lerp(tints[1], clampf(corner.dot(over) / maxf(size.y, 0.0001) * 0.5 + 0.75, 0.0, 1.0))
-			var nod: float = head[k] if head is Array else head
 			parts["colors"].append(Color(tint.r, tint.g, tint.b, 1.0 - nod))
-	for k in pts.size() - 1:
-		for side in 4:
-			var a := first + k * 4 + side
-			var b := first + k * 4 + (side + 1) % 4
+	# Follow the changing radius and curvature, including rounded shoulders.
+	for k in count:
+		for side in sides:
+			var v:=first+k*sides+side
+			var along:Vector3=parts.verts[v+(sides if k<count-1 else 0)]-parts.verts[v-(sides if k>0 else 0)]
+			var crosswise:Vector3=parts.verts[first+k*sides+(side+1)%sides]-parts.verts[first+k*sides+(side+sides-1)%sides]
+			var normal:=crosswise.cross(along).normalized()
+			if normal.dot(parts.normals[v])<0.: normal=-normal
+			if not normal.is_zero_approx(): parts.normals[v]=normal
+	for k in count - 1:
+		for side in sides:
+			var a := first + k * sides + side
+			var b := first + k * sides + (side + 1) % sides
 			# Лицевая сторона грани в движке — по часовой стрелке, если смотреть снаружи.
-			parts["order"].append_array([a, b + 4, b, a, a + 4, b + 4])
-	var last := first + (pts.size() - 1) * 4
-	parts["order"].append_array([first, first + 2, first + 1, first, first + 3, first + 2, last, last + 1, last + 2, last, last + 2, last + 3])
+			parts["order"].append_array([a, b + sides, b, a, a + sides, b + sides])
+	var last := first + (count - 1) * sides
+	for i in range(1,sides-1):
+		parts["order"].append_array([first, first+i+1, first+i, last, last+i, last+i+1])
 
 
 ## Тело: вытянутый ромб от носа (z = front) до хвоста (z = back).

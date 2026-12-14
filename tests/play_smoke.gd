@@ -4,7 +4,7 @@ func test():
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	for i in 10: await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("user://menu05.png")
+	root.get_texture().get_image().save_png("user://menu20.png")
 	var play=root.gui_get_focus_owner()
 	if not play or play.name!="Play":
 		quit(1)
@@ -17,7 +17,7 @@ func test():
 		root.push_input(click,true)
 	for i in 40: await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("user://Znakomstvo-05.png")
+	root.get_texture().get_image().save_png("user://Znakomstvo-20.png")
 	var ok=current_scene.has_method("_nature_camera") and current_scene.world3d.nature_mode and current_scene._viewing
 	print("Play ",ok)
 	quit(0 if ok else 1)

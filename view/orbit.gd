@@ -221,9 +221,9 @@ func tip(angle: float) -> void:
 
 ## Приблизить (factor > 1) или отдалить вид. toward — точка земли под указателем:
 ## при приближении вид подтягивается к ней, как в Desperados III.
-func zoom(factor: float, toward: Vector3 = NO_HIT) -> void:
+func zoom(factor: float, toward: Vector3 = NO_HIT, minimum:float=DIST_MIN) -> void:
 	var before := goal_dist
-	goal_dist = clampf(goal_dist / factor, DIST_MIN, DIST_MAX)
+	goal_dist = clampf(goal_dist / factor, minimum, DIST_MAX)
 	if toward != NO_HIT and before > 0.0:
 		goal_target = toward.lerp(goal_target, goal_dist / before)
 

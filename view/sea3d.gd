@@ -173,7 +173,8 @@ void fragment() {
 	// Кромка воды с накатом: на пологом песке ходит заметнее, у скал почти стоит.
 	float pond=nature_lab ? 1.0-smoothstep(4.,6.,length(g-vec2(12.5,9.5))) : 0.;
 	float edge = fld.r + (1.0-pond*.86)*0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
-	float cover = smoothstep(-0.03, 0.03, edge);
+	float coastWidth=nature_lab ? clamp(.69*fwidth(edge),.03,.105) : .03;
+	float cover = smoothstep(-coastWidth, coastWidth, edge);
 	if (side < 0.5 && cover < 0.004) {
 		discard;
 	}
@@ -277,7 +278,11 @@ void fragment() {
 		float wavelet=sea_swash(g);
 		float ribbon=abs(edge-.065-.034*wavelet);
 		float trace=1.-smoothstep(.012,.056+fwidth(edge)*.45,ribbon);
+		// Rounded rocks break the wave into small fans. Keep the oasis still.
+		float fan=(1.-smoothstep(.05,.45,abs(edge-.18-.095*wavelet)))*rock;
+		foam+=fan*(.11+.33*smoothstep(.12,.41,lace))*(.8+.2*wavelet);
 		foam+=trace*(.15+.29*smoothstep(.24,.65,shoal+.17*wavelet))*(1.-rock);
+		col=mix(col,col*vec3(.84,.94,.98),rock*smoothstep(.04,.46,depth));
 		float tint=smoothstep(.05,.78,depth)*(1.-pond);
 		vec3 bay=mix(vec3(.19,.75,.74),vec3(.065,.345,.52),smoothstep(.45,4.2,depth));
 		col=mix(col,bay*light,tint*.27);

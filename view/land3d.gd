@@ -87,6 +87,16 @@ uniform sampler2D sand_wet : source_color, filter_linear_mipmap_anisotropic, rep
 uniform sampler2D sand_tufts : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D shallow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D shore : source_color, filter_linear_mipmap, repeat_enable;
+uniform float rock_spacing=1.08;
+uniform float rock_wet=0.;
+uniform bool mixed_cliffs=false;
+uniform bool red_cliffs=false;
+uniform vec3 rock_palette=vec3(1.);
+uniform bool rock_debug=false;
+uniform bool flat_coast=false;
+uniform bool garden=true;
+uniform sampler2D roots : filter_linear_mipmap, repeat_disable;
+uniform vec3 weather_mix=vec3(0.);
 uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
 uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
 uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
@@ -100,6 +110,25 @@ uniform float grid = 0.0;
 varying vec3 wp;
 varying vec3 wn;
 
+float joint_line(vec2 p){
+	vec2 cell=floor(p);
+	vec2 f=fract(p);
+	float closest=8.;
+	float next=8.;
+	for(int i=-1;i<=1;i++){
+		for(int j=-1;j<=1;j++){
+			vec2 tile=vec2(float(i),float(j));
+			vec2 q=cell+tile;
+			vec2 seed=fract(sin(vec2(dot(q,vec2(73.17,141.1)),dot(q,vec2(265.4,38.71))))*17413.9);
+			vec2 dp=tile+.16+.68*seed-f;
+			float ds=dot(dp,dp);
+			next=min(next,max(ds,closest));
+			closest=min(ds,closest);
+		}
+	}
+	return sqrt(next)-sqrt(closest);
+}
+
 void vertex() {
 	wp = VERTEX;
 	wn = NORMAL;
@@ -110,6 +139,16 @@ void fragment() {
 	float n1 = texture(noise, g * 0.071).r;
 	float n2 = texture(noise, g * 0.233 + vec2(0.37, 0.11)).r;
 	float n3 = texture(noise, g * 0.61 + vec2(0.7, 0.2)).r;
+	float iron=red_cliffs ? 1. : 0.;
+	float local_spacing=rock_spacing;
+	vec3 stone_tint=rock_palette;
+	if(mixed_cliffs){
+		float contact=g.x+2.4*sin(.36*g.y+.12*g.x)+1.1*sin(.71*g.x-.48*g.y)+.57*(g.y-9.);
+		local_spacing=mix(1.12,1.52,1.-smoothstep(33.,46.,contact));
+		contact+=1.45*sin(wp.y*1.7+.25*g.x)+2.6*(n2-.5)+.92*(n3-.5);
+		iron=1.-smoothstep(33.,46.,contact);
+		stone_tint=mix(rock_palette,vec3(1.115,.818,.738),iron);
+	}
 	vec2 wob = vec2(n1 - 0.5, n2 - 0.5) * 0.8;
 	vec4 c = texture(cover, (g + wob) / map_size);
 	vec4 e = texture(extra, (g + wob * 0.35) / map_size);
@@ -123,7 +162,7 @@ void fragment() {
 	// Картинки — по образцам руководителя от 2026-12-10 (набор «единый стиль»).
 	vec3 col = texture(sand, g / 8.0).rgb * sand_tone;
 	// Кочки сухой травы и колючек: тот же песок, но с травой.
-	float tuft = smoothstep(0.50, 0.72, e.b * 1.6 + (n3 - 0.5) * 1.1);
+	float tuft = garden ? smoothstep(0.50, 0.72, e.b * 1.6 + (n3 - 0.5) * 1.1) : 0.;
 	col = mix(col, texture(sand_tufts, g / 7.0).rgb * sand_tone, tuft);
 	col = mix(col, col * vec3(0.74, 0.76, 0.58), smoothstep(0.3, 0.7, c.b));
 	// Зелёная трава — по образцу руководителя (Grass.png): живая тёплая зелень, местами
@@ -147,7 +186,7 @@ void fragment() {
 	// Щебень: на голой земле пятнами лежит мелкий камень — земля не бывает пустой.
 	vec3 rubble = texture(scree, g / 4.0).rgb;
 	float gravel = smoothstep(0.56, 0.76, n1 + (n3 - 0.5) * 0.28) * (1.0 - green) * (1.0 - way) * (1.0 - smoothstep(0.4, 0.7, e.a));
-	col = mix(col, rubble * ledge_tone * vec3(0.98, 0.95, 0.90), gravel * 0.60);
+	col = mix(col, rubble * ledge_tone * vec3(0.98, 0.95, 0.90), gravel * (flat_coast ? 0. : (nature_lab ? .16 : .60)));
 
 	// Камень. Крутые грани — обрыв со слоями породы, пологие — выветренный верх;
 	// у подножия — осыпь. На склоне холма крутая грань — природный уступ известняка.
@@ -209,8 +248,8 @@ void fragment() {
 		float span=.67+.22*sin(.88*g.y)+.44*n1;
 		float channel=abs(across)/span;
 		float reachBed=smoothstep(0.,3.,g.y)*(1.-smoothstep(21.,25.,g.y));
-		float wadi=(1.-smoothstep(.54,1.38,channel))*reachBed;
-		float rimBed=(1.-smoothstep(.04,.32,abs(channel-.92)))*reachBed;
+		float wadi=flat_coast ? 0. : (1.-smoothstep(.54,1.38,channel))*reachBed;
+		float rimBed=flat_coast ? 0. : (1.-smoothstep(.04,.32,abs(channel-.92)))*reachBed;
 		float braid=abs(across-.41*sin(g.y*1.6+2.*n1));
 		float bar=(1.-smoothstep(.08,.37,braid))*wadi;
 		vec3 gravelBed=texture(scree,g/2.3).rgb*ledge_tone;
@@ -228,15 +267,75 @@ void fragment() {
 		col=mix(col,silt*vec3(1.02,.9,.82),wadi*.48);
 		col=mix(col,gravelBed*vec3(.96,.89,.79),.29*bar+.12*rimBed);
 		col*=1.-.045*rimBed;
-		rocky*=mix(vec3(.75,.68,.65),vec3(1.02,.98,.93),smoothstep(.23,.72,n1));
-		float strata=wp.y*25.+uv.x*1.35+2.2*sin(uv.y*.72)+3.*n2;
-		float seam=(1.-smoothstep(.04,.39,1.+sin(strata)))*(1.-smoothstep(.7,3.,fwidth(strata)));
-		rocky*=mix(vec3(1.04,1.06,1.09),vec3(.83,.78,.73),seam*smoothstep(.025,.27,steep));
-		rocky*=.82+.18*smoothstep(.0,.38,wp.y);
-		float oasis=1.-smoothstep(3.9,7.4,length(g-vec2(12.5,9.5))+2.*(n3-.5));
-		col=mix(col,turf*grass_tone*vec3(.92,.89,.61),oasis*.46);
+		// Pale sandstone with broad sunlit caps, warm hollows and sandy toes.
+		float crown=smoothstep(.56,.986,mix(nn.y,fn.y,.64));
+		float clay=smoothstep(.24,.76,n1*.78+n2*.22);
+		vec3 ochre=mix(vec3(.27,.177,.145),vec3(.389,.25,.179),clay);
+		vec3 cream=mix(vec3(.437,.296,.209),vec3(.596,.452,.335),clay);
+		float layer=wp.y*(2.44/local_spacing)+.046*uv.x+.113*sin(.72*uv.y)+.18*n1;
+		float band=sin(6.28318*layer);
+		float shadow=1.-smoothstep(.03,.53,1.+band);
+		float washRock=1.-smoothstep(.04,.32,wp.y);
+		vec3 sculpt=mix(ochre,cream,crown);
+		sculpt*=1.+.055*band-.12*shadow*(1.-crown);
+		sculpt=mix(sculpt,col,.44*washRock);
+		float plane=dot(normalize(mix(nn,fn,.48)),normalize(vec3(-.55,.62,.35)));
+		sculpt*=.85+.19*smoothstep(-.24,.87,plane);
+		rocky=mix(sculpt,rocky,.22)*stone_tint;
+		vec3 skirt=vec3(.47,.369,.34)*(.62+.77*rubble.g);
+		rocky=mix(rocky,skirt,.79*(1.-smoothstep(.0,2.,outdist)));
+		rocky*=mix(vec3(1.),vec3(.67,.73,.8),rock_wet*(1.-.4*crown));
+		if(rock_debug) rocky=mix(vec3(.87,.22,.08),vec3(.14,.81,.72),crown);
+		float dustEdge=smoothstep(.04,.41,c.g+.10*(n2-.5))*(1.-stone);
+		col=mix(col,mix(skirt,col,.24),dustEdge*.82);
+		if(!flat_coast){
+			stone=max(stone,smoothstep(.035,.29,wp.y)*.82);
+			if(g.y>24. && outdist<.01) stone*=smoothstep(.01,.16,wp.y);
+		}
+		float poolDist=length(g-vec2(12.5,9.5));
+		float oasis=(1.-smoothstep(4.,6.65,poolDist+1.35*(n2-.5)+.7*(n3-.5)))*smoothstep(2.96,3.7,poolDist);
+		float rootZone=smoothstep(.18,.76,n1+.26*(n2-.5));
+		float grove=1.-smoothstep(1.3,4.,min(length(g-vec2(33.,16.)),length(g-vec2(55.,12.)))+n2);
+		if(garden){
+			float grassBank=1.-smoothstep(.23,1.,abs(channel-1.04));
+			float patch=max(grove,grassBank*reachBed*.54);
+			col=mix(col,col*vec3(.67,.88,.63),patch*rootZone*.78);
+			float density=texture(roots,(g+.093*wob)/map_size).r;
+			float coverRoots=smoothstep(.015,.92,density*(.9+.36*n3))*(1.-way)*(1.-stone);
+			vec3 mulch=mix(vec3(.74,.69,.51),vec3(.47,.68,.27),oasis);
+			col*=mix(vec3(1.),mulch,coverRoots*.82);
+			vec3 sward=mix(vec3(.56,.424,.219),vec3(.281,.421,.118),oasis*(.77+.23*rootZone));
+			float thatch=texture(grass_patchy,g*1.64+.075*wob).g;
+			sward*=.735+.44*thatch+.14*n3;
+			col=mix(col,sward,coverRoots*(.36+.54*oasis));
+			col=mix(col,turf*grass_tone*vec3(.99,1.04,.71),oasis*(.09+.21*rootZone));
+		}
+		
+		if(flat_coast) stone=0.;
 	}
 	col = mix(col, rocky, stone);
+	if(nature_lab && !flat_coast && COLOR.g<.1 && !rock_debug){
+		// Broken rock grades into fine, wind-sorted sand at the toe.
+		float fan=COLOR.b;
+		float grit=texture(scree,g*.87+.14*wob).g;
+		float coarse=texture(scree,g*.38+.06*wob).r;
+		float broken=.55*grit+.45*coarse;
+		float power=fan+(.48*(n2-.5)+.31*(n3-.5)+.42*(broken-.5))*sin(fan*3.14159);
+		float bed=smoothstep(.01,.89,power)*(1.-way)*(1.-e.a)*(1.-green);
+		vec3 fines=mix(vec3(.75,.62,.507),vec3(.422,.369,.351),smoothstep(.2,.94,fan));
+		fines*=mix(vec3(1.),stone_tint,fan)*clamp(1.+1.48*(broken-.52)+.24*(n2-.5),.46,1.46);
+		// Small facet highlights break up the sheet of talus at close range.
+		vec2 chips=g*10.+wob*.46;
+		float fleck=fract(sin(dot(floor(chips),vec2(33.47,121.57)))*5136.);
+		vec2 offset=fract(vec2(39.71,83.17)*fleck)-.5;
+		vec2 shape=fract(chips)-.5-.52*offset;
+		shape*=vec2(1.02,1.19)+.72*abs(offset)+.52*fract(fleck*14.3);
+		float facet=(1.-smoothstep(.15,.42,length(shape)))*smoothstep(.31,.82,fleck)*smoothstep(.19,.57,n3+.31*(n1-.5));
+		facet*=1.-smoothstep(.19,.77,length(fwidth(chips)));
+		fines*=1.+facet*(.43-1.05*smoothstep(-.16,.16,shape.y+.54*shape.x));
+		col=mix(col,fines,bed*.85);
+		relief_mm+=bed*.034*(broken-.5);
+	}
 
 	// Вода.
 	float wet = smoothstep(0.40, 0.60, c.a);
@@ -296,14 +395,82 @@ void fragment() {
 		col = mix(col, vec3(0.96, 0.94, 0.88), foam * edge * 0.9);
 	}
 	// Тени облаков (единая среда гор и моря): плывут по ветру, гасят прямой свет.
-	col *= mix(1.0, env_cloud_light(g), 0.62 * mt_on);
+	float cloud_light = env_cloud_light(g);
+	col *= mix(1.0, cloud_light, 0.62 * mt_on);
 	// Сетка клеток.
 	vec2 cell = abs(fract(g) - 0.5);
 	col = mix(col, col * 0.62, smoothstep(0.47, 0.495, max(cell.x, cell.y)) * grid);
 
 	if(nature_lab){
+		// Rain soaks the sand. Wind-blown grains stay on exposed ground.
+		float soak=weather_mix.x*(1.-wet)*(.68+.32*n1);
+		col*=mix(vec3(1.),vec3(.71,.75,.79),soak);
+		gloss=max(gloss,soak*.49);
+		float gustBand=texture(noise,vec2(run_along*.03125,run_across*.1875+.04*n2)).r;
+		float veil=smoothstep(.36,.75,.64*gustBand+.36*streak);
+		col=mix(col,vec3(.86,.57,.285),bare*weather_mix.y*veil*.55);
+		col*=1.+weather_mix.z*bare*vec3(.03,.03,.015);
 		float away=length(max(abs(g-vec2(32.))-vec2(32.),vec2(0.)));
 		col=mix(col,vec3(.46,.37,.32),smoothstep(3.,38.,away)*.42*smoothstep(.0,1.,wp.y));
+	}
+	if(nature_lab && COLOR.g>.9){
+		// Directional mapping follows the cliff, with a different projection on the cap.
+		vec3 weights=pow(abs(nn),vec3(4.));
+		weights/=max(.001,dot(weights,vec3(1.)));
+		vec3 uvw=wp+vec3(.17*wp.y,.07*wp.x,.12*wp.y);
+		vec3 grainRock=texture(crag,uvw.zy/vec2(1.75,3.4)).rgb*weights.x+
+			texture(karst,uvw.xz/2.7).rgb*weights.y+texture(crag,uvw.xy/vec2(1.75,3.4)).rgb*weights.z;
+		float val=dot(grainRock,vec3(.30,.54,.16));
+		float cut=texture(noise,uvw.xz*.78+wp.y*.036).r;
+		float topLight=smoothstep(.25,.91,nn.y);
+		// Warm rose beds, darker mineral seams and buff exposed edges.
+		float dip=.16*sin(.76*wp.x+.47*wp.z)+.063*sin(1.68*wp.z-.31*wp.x);
+		float strata=(wp.y+dip+.061*(cut-.5))/local_spacing;
+		float banding=texture(noise,vec2(strata*.58,.37)).r;
+		float bedding=strata+.022*(val-.5);
+		float face=1.-topLight;
+		float shelf=fract(bedding+.38)-.5;
+		float bedLine=(1.-smoothstep(.014,.087,abs(shelf+.036)))*smoothstep(.17,.73,cut);
+		float edge=(1.-smoothstep(.0,.044,abs(shelf-.022)))*smoothstep(.24,.78,val);
+		float stain=smoothstep(.32,.71,texture(noise,wp.xz*.125+vec2(strata*.032)).r+.26*(banding-.5));
+		float vein=texture(noise,vec2(strata*2.65,.043*wp.x+.017*wp.z)).r;
+		vec3 tone=mix(vec3(.363,.317,.331),vec3(.613,.502,.448),.46*COLOR.b+.54*banding);
+		tone=mix(tone,vec3(.722,.621,.536),topLight*.72);
+		tone*=mix(vec3(.966,.995,1.031),vec3(1.056,.993,.948),stain);
+		tone*=1.+.24*(banding-.5)+face*(.19*(vein-.5)-.24*bedLine+.19*edge);
+		float flutes=texture(noise,vec2((wp.x+.71*wp.z)*1.23+.06*wp.y,wp.y*.19)).r;
+		float shadeRock=.78+.38*val+.18*(cut-.5)-.23*(1.-smoothstep(.18,.41,flutes));
+		// Weathered joints: shallow fractured caps and deeper vertical windows.
+		vec2 wall=abs(fn.z)>abs(fn.x) ? uvw.xy : uvw.zy;
+		vec2 fracture=fn.y>.72 ? uvw.xz*1.95 : wall*vec2(2.48,.84);
+		float mineral=texture(noise,fracture*2.26).r;
+		float chip=texture(scree,fracture*.29).g;
+		float joint=joint_line(fracture+.128*(mineral-.5)+.08*(cut-.5));
+		// Filter subpixel cracks with the screen footprint of the rock.
+		float pixel=length(fwidth(fracture));
+		float spread=min(.14,pixel*.54);
+		float coverage=.065/(.065+spread*.72);
+		float line=(1.-smoothstep(.008,.065+spread,joint))*coverage*smoothstep(.14,.68,cut+.1);
+		float rim=smoothstep(.02,.058,joint)*(1.-smoothstep(.058,.119,joint));
+		shadeRock*=clamp(.98+.51*(mineral-.5)+.51*(chip-.55)-line*.34+.1*rim,.38,1.32);
+		col=tone*shadeRock*stone_tint*(1.-.28*rock_wet);
+		if(iron>.0){
+			vec3 plain=col;
+			float pale=.37*topLight+.27*smoothstep(.58,.78,banding+.13*vein);
+			col*=mix(vec3(1.,.925,.93),vec3(1.06,1.31,1.38),pale);
+			col=mix(col,tone*shadeRock*vec3(1.07,.94,.87)*(1.-.28*rock_wet),.44*(1.-smoothstep(.05,1.2,wp.y)));
+			col=mix(plain,col,iron);
+		}
+		col*=mix(.93,1.,smoothstep(-.01,.68,wp.y));
+		col*=mix(1.,cloud_light,.72);
+		if(rock_debug) col=mix(vec3(.87,.22,.08),vec3(.14,.81,.72),topLight);
+		// Runoff grooves, shallow cavities and chipped seams catch changing light.
+		float runoff=(1.-smoothstep(.21,.46,flutes))*smoothstep(.3,.66,cut);
+		float pit=smoothstep(.58,.86,mineral+.29*(chip-.52))*smoothstep(.4,.74,stain+.2*cut);
+		col*=1.-.19*runoff*face-.23*pit;
+		float fade=.80*(1.-smoothstep(.09,.43,pixel));
+		relief_mm=fade*(face*(.014*vein-.023*bedLine-.022*runoff)+.009*val-.017*pit-.013*line);
+		gloss=0.;
 	}
 	ALBEDO = col * COLOR.r;
 	ROUGHNESS = mix(1.0, 0.25, max(wet,gloss*.83));
@@ -319,10 +486,82 @@ void fragment() {
 "
 
 const Lab = preload("res://view/nature_lab.gd")
+var canopy=preload("res://view/canopy_engine.gd").new()
+var motion=preload("res://view/motion_engine.gd").new()
+var ridges:bool:
+	get: return relief.strata.enabled
+	set(value): relief.strata.enabled=value
+var gardens:bool:
+	get: return canopy.enabled
+	set(value): canopy.enabled=value
+var wildlife:bool:
+	get: return motion.enabled
+	set(value): motion.enabled=value
+
+func engines()->Array:
+	return [relief.strata,canopy,motion]
+
+var previous_rock:="limestone"
+func toggle_red():
+	var stone=relief.strata
+	if stone.preset=="red":
+		stone.set_preset(previous_rock)
+	else:
+		previous_rock=stone.preset
+		stone.set_preset("red")
+	configure_engine(0,"refresh")
+
+func configure_engine(i:int,action:String):
+	if not nature_available: return
+	var reset_all=not nature_mode
+	nature_mode=true
+	var e=engines()[i]
+	e.cycle(action)
+	if action!="off": e.enabled=true
+	if reset_all or i==0:
+		_land_key=0
+		_sea_key=0
+	if reset_all or i<=1: _cover_key=0
+	_dirty=true
+
+func settings()->Array:
+	return engines().map(func(e): return e.to_dict())
+
+func restore_engines(state:Variant)->bool:
+	if not state is Array or state.size()!=3: return false
+	var layers=engines()
+	for i in 3:
+		if not layers[i].valid(state[i]): return false
+	for i in 3: layers[i].from_dict(state[i])
+	nature_mode=true
+	_land_key=0
+	_sea_key=0
+	_cover_key=0
+	_dirty=true
+	return true
+
+func switch_layer(key:int):
+	if not nature_available: return
+	var rebuild=not nature_mode or key==KEY_M
+	nature_mode=true
+	match key:
+		KEY_M: ridges=not ridges
+		KEY_V: gardens=not gardens
+		KEY_J: wildlife=not wildlife
+	if rebuild:
+		_land_key=0
+		_sea_key=0
+		_cover_key=0
+	_dirty=true
+
 var nature_mode := false
 var daylight := 0
+var heat := 0.0
+var follow_bird:=false
+var sky_focus:=0
+@onready var air_groups:=[Node3D.new(),Node3D.new(),Node3D.new()]
 @onready var flock := Node3D.new()
-var flight := 0.0
+var nature_paused:=false
 var nature_available := false
 var world: RefCounted
 var relief: RefCounted
@@ -349,6 +588,8 @@ var _sun: DirectionalLight3D
 var _sun_from := Vector3.ZERO
 ## Для чего уже расставлена видимость дальних и ближних копий: [изометрия, расстояние].
 var _reach_key := []
+var ledge_plants=[]
+var cliff_pieces:=0
 var _land: Node3D
 var _plants: Node3D
 var _stones: Node3D
@@ -450,6 +691,7 @@ func _ready() -> void:
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
 	add_child(flock)
+	for group in air_groups: add_child(group)
 	_sync_sun()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -593,23 +835,36 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_sync()
 	_sync_people()
-	_sync_herds(delta)
 	# Ветер шагает вместе с погодой (view/weather_view.gd); без неё — сам.
 	if weather == null:
 		wind.step(delta, 0.0, 0.0)
 	var rain: float = weather.rain() if weather != null else 0.0
 	Water3D.update(_land_mat, wind, rain)
 	Water3D.update(_water_mat, wind, rain)
+	var dt=0. if nature_paused else delta
+	var dust_now:float=weather.dust() if weather!=null else 0.
+	if nature_mode:
+		relief.strata.advance(dt,rain,heat)
+		if gardens: canopy.advance(dt,wind.power,rain,heat)
+		if wildlife: motion.advance(dt,wind.dir()*wind.power,rain,dust_now,heat)
+	if nature_available: relief.strata.apply(_land_mat,nature_mode)
+	if not nature_mode or (wildlife and _fauna.visible): _sync_herds(dt)
 	_sync_sea(delta, rain)
 	_sync_mountains(delta, rain)
 	for species in _flora_mats:
-		wind.apply(_flora_mats[species])
+		if not nature_mode or not nature_paused: wind.apply(_flora_mats[species])
+		if nature_available: canopy.apply(_flora_mats[species],nature_mode)
 	if _grass_mat != null:
-		wind.apply(_grass_mat)
+		if not nature_mode or not nature_paused: wind.apply(_grass_mat)
+		if nature_available: canopy.apply(_grass_mat,nature_mode)
 	# Живность: сколько её видно, зависит от месяца и погоды; осенью клин летит обратно.
 	var dust: float = weather.dust() if weather != null else 0.0
 	for kind: int in _fauna_mats:
-		_fauna_mats[kind].set_shader_parameter("share", Fauna.share(kind, world.month, rain, dust))
+		if nature_available:
+			motion.apply(_fauna_mats[kind],nature_mode)
+			_fauna_mats[kind].set_shader_parameter("habitat",not nature_mode or ((ridges or kind not in [Fauna.HYRAX,Fauna.LIZARD]) and (gardens or kind not in [Fauna.BUTTERFLY,Fauna.BEE])))
+		var density=motion.count_ratio(kind) if nature_mode else 1.
+		_fauna_mats[kind].set_shader_parameter("share", minf(1.,density*Fauna.share(kind, world.month, rain, dust)))
 	if _fauna_mats.has(Fauna.WEDGE):
 		var back: bool = world.month >= 6
 		_fauna_mats[Fauna.WEDGE].set_shader_parameter("heading", Vector2(0.0, 1.0 if back else -1.0))
@@ -618,7 +873,23 @@ func _process(delta: float) -> void:
 		orbit.goal_dist=minf(orbit.goal_dist,62.)
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
-	orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
+	if follow_bird and sky_focus>0 and air_groups[sky_focus-1].visible and air_groups[sky_focus-1].get_child_count()>0:
+		var group=air_groups[sky_focus-1]
+		var center:=Vector3.ZERO
+		var count:=0
+		for bird in group.get_children():
+			if not bird.visible: continue
+			center+=bird.position
+			count+=1
+			if sky_focus==1: break
+		orbit.goal_target=center/maxi(count,1)
+		orbit.target=orbit.goal_target
+	elif follow_bird and sky_focus==0 and flock.visible and flock.get_child_count()>0:
+		var lead=flock.get_child(2 if motion.quality>0 else 0)
+		orbit.goal_target=lead.position
+		orbit.target=lead.position
+	else:
+		orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
 	orbit.step(delta)
 	_sync_camera()
 	_sync_sun()
@@ -709,6 +980,14 @@ func flip_nature():
 	_dirty = true
 
 func _sync() -> void:
+	var sand_flat=nature_mode and not ridges
+	relief.coast_style=(2 if sand_flat else 1) if nature_mode else 0
+	_plants.visible=not nature_mode or gardens
+	_grass.visible=_plants.visible
+	_stones.visible=not sand_flat
+	_fauna.visible=not nature_available or (wildlife and nature_mode)
+	_land_mat.set_shader_parameter("flat_coast",sand_flat)
+	_land_mat.set_shader_parameter("garden",_plants.visible)
 	_land_mat.set_shader_parameter("nature_lab",nature_mode)
 	_air.background_color=Color("dbcfb9") if nature_mode else ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
 	relief.update(world)
@@ -755,6 +1034,8 @@ func _sync() -> void:
 # --- Земля ---
 
 func _build_land() -> void:
+	ledge_plants.clear()
+	cliff_pieces=0
 	for child in _land.get_children():
 		child.queue_free()
 	var w: int = world.width
@@ -810,7 +1091,7 @@ func _build_land() -> void:
 					var at := (j0 + j) * nx + i0 + i
 					verts.append(Vector3(float(i0 + i) / SUB, high[at], float(j0 + j) / SUB))
 					norms.append(normals[at])
-					colors.append(Color(shade[at], 0, 0))
+					colors.append(Color(shade[at], 0, relief.apron(Vector2(i0+i,j0+j)/SUB)))
 			for j in rows:
 				for i in cols:
 					var a := j * (cols + 1) + i
@@ -836,10 +1117,19 @@ func _build_land() -> void:
 			_land.add_child(node)
 	if nature_mode and not _sea_field.is_empty():
 		var surround := MeshInstance3D.new()
-		surround.mesh=Lab.geometry(high,SUB,_sea_level,false)
+		surround.mesh=Lab.geometry(high,SUB,_sea_level,false,ridges)
 		surround.material_override=_land_mat
 		surround.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_land.add_child(surround)
+		if ridges:
+			var clusters=preload("res://view/cliff_cluster.gd").new()
+			var cliffs=MeshInstance3D.new()
+			cliffs.name="CoastalCliffs"
+			cliffs.mesh=clusters.build(world,relief,RISE)
+			cliffs.material_override=_land_mat
+			_land.add_child(cliffs)
+			ledge_plants=clusters.pockets
+			cliff_pieces=clusters.pieces
 	else:
 		_build_skirt(high, nx, ny)
 	var picture := Image.create_from_data(nx, ny, false, Image.FORMAT_RF, high.to_byte_array())
@@ -858,7 +1148,7 @@ func _build_land() -> void:
 func _prepare_sea() -> void:
 	_sea_field = {}
 	sea_problems = []
-	var fld: Dictionary = Sea.field(world) if sea.enabled else {"cells": 0}
+	var fld: Dictionary = Sea.field(world,nature_mode and not ridges) if sea.enabled else {"cells": 0}
 	if fld["cells"] > 0:
 		var assets: Dictionary = SeaAssets.load_set()
 		if not assets["ok"]:
@@ -932,7 +1222,7 @@ func _sync_sea(delta: float, rain: float) -> void:
 	Sea3D.update(_sea_mats[low], sea, sun_from())
 	if nature_mode:
 		var mat:ShaderMaterial=_sea_mats[low]
-		mat.set_shader_parameter("bay_horizon",Lab.horizon(daylight,rain,dust))
+		mat.set_shader_parameter("bay_horizon",Lab.horizon(daylight,rain,dust).lerp(Color("ffdaa0"),heat*.68))
 		mat.set_shader_parameter("bay_light",Lab.WATER_LIGHT[daylight])
 
 
@@ -947,21 +1237,32 @@ func _sync_mountains(delta: float, rain: float) -> void:
 	var pace := 0.0 if sea_paused else delta
 	env.step(pace, wind, rain, dust)
 	var phase=daylight if nature_mode else 0
+	if weather!=null and nature_available:
+		weather.miniature=nature_mode and weather.solid_water
+	heat=move_toward(heat,1. if nature_mode and weather!=null and weather.force=="heat" else 0.,delta*.78)
+	if nature_mode:
+		_land_mat.set_shader_parameter("weather_mix",Vector3(rain,dust,heat))
 	_sun.light_color=Look.SUN_COLOR if phase==0 else Lab.SUN[phase-1]
 	_sun.light_energy=Look.SUN_ENERGY*[1.,1.04,.88][phase]
-	flock.visible=nature_mode and not orbit.iso and maxf(rain,dust)<.55
+	if nature_mode:
+		_sun.light_energy*=1.-rain*.32-dust*.19+heat*.018
+		_sun.light_color=_sun.light_color.lerp(Color("d6e7ed"),rain*.65).lerp(Color("ffe2b9"),dust*.64)
+	if nature_mode and wildlife:
+		motion.sky(air_groups,world.month,rain,dust,orbit.eye(),sky_focus if follow_bird else 0)
+	else:
+		for group in air_groups: group.visible=false
+	flock.visible=nature_mode and wildlife and not orbit.iso and maxf(rain,dust)<.55
 	if flock.visible:
-		flight+=pace
-		Lab.fly(flock,flight,_sea_level)
+		motion.fly(flock,_sea_level)
 	var shown := mountains_shown()
 	Mountain3D.update_land(_land_mat, env, mountains, shown)
 	env.apply(_land_mat, shown and mountains.on("clouds"), true)
 	# Под дождём и в пыльную бурю небо затянуто сплошь, свет уже приглушён погодой игры
 	# (view/weather_view.gd) — отдельные тени облаков на это время тают.
 	var cloudy: float = 1.0 - clampf(maxf(rain, dust) * 1.5, 0.0, 1.0) if shown and mountains.on("clouds") else 0.0
-	_land_mat.set_shader_parameter("env_cloud_on", cloudy)
+	_land_mat.set_shader_parameter("env_cloud_on", cloudy * (1.-heat))
 	# Та же тень — деревьям, камням, траве и постройкам: под облаком темнеет всё разом.
-	env.share_clouds(cloudy)
+	env.share_clouds(cloudy * (1.-heat))
 	# Дымка дали: воздух сцены бледнеет вдаль, к цвету неба у горизонта. В классике
 	# (вид без перспективы) дали нет — нет и дымки.
 	var hazy: bool = shown and mountains.on("air") and not orbit.iso
@@ -974,11 +1275,11 @@ func _sync_mountains(delta: float, rain: float) -> void:
 		_air.fog_depth_end = orbit.dist * MT_AIR_FROM + MT_AIR_REACH
 		_air.fog_depth_curve = 1.0
 		if nature_mode:
-			_air.fog_light_color=Lab.horizon(phase,rain,dust)
+			_air.fog_light_color=Lab.horizon(phase,rain,dust).lerp(Color("ffdaa0"),heat*.68)
 			_air.background_color=_air.fog_light_color
 			_air.fog_density=1.0
 			_air.fog_depth_begin=orbit.dist*1.04
-			_air.fog_depth_end=orbit.dist+lerpf(92.,24.,maxf(dust,rain*.64))
+			_air.fog_depth_end=orbit.dist+lerpf(91.,22.,maxf(heat*.57,maxf(dust,rain*.64)))
 			_air.fog_depth_curve=1.22
 		_air.fog_sky_affect = 0.0
 		_air.fog_aerial_perspective = 0.0
@@ -1078,7 +1379,7 @@ func _build_cover() -> void:
 			var t: int = world.terrain[y * w + x]
 			cover.set_pixel(x, y, Color(
 				1.0 if t == Terrain.FERTILE or t == Terrain.PASTURE else 0.0,
-				1.0 if t == Terrain.ROCK else 0.0,
+				1.0 if t == Terrain.ROCK and (not nature_mode or ridges) else 0.0,
 				1.0 if t == Terrain.FOREST else 0.0,
 				# Сухое русло — полоса влажного тёмного песка (вода тут бывает после дождей).
 				# Море нового вида рисует своя сетка (view/sea3d.gd) — здесь оно не вода.
@@ -1151,14 +1452,15 @@ func _build_plants() -> void:
 						edge = true
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var kinds: Array = Flora.grows(world.climate, t, wet[y * w + x] == 1, edge, map_view._soft(c, 9.0, 5), tuft, pick)
-			if nature_mode: kinds=Lab.plant(x,y,t,pick,kinds)
+			if nature_mode: kinds=[] if y<4 else canopy.plant(x,y,t,pick,kinds)
 			for k in kinds.size():
 				var species: String = kinds[k]
 				var roll := pick >> (4 + k * 6)
 				var spot := Vector2(x + 0.5 + ((roll >> 3) % 13 - 6) / 26.0, y + 0.5 + ((roll >> 7) % 13 - 6) / 26.0)
 				if k > 0:
 					spot += Vector2(0.34, 0.30) * (1.0 if roll % 2 == 0 else -1.0)
-				var tall: float = (1.22 if nature_mode else 1.0) * Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
+				var tall: float = ((1.02 if Flora.is_bush(species) else 1.13) if nature_mode else 1.0) * Flora.tall(species, roll) * (0.82 if edge and not Flora.is_bush(species) else 1.0)
+				if nature_mode: tall*=canopy.size_factor(spot)
 				if species in Fauna.BLOOMING:
 					_blooms.append(spot)
 				if t == Terrain.PLAIN:
@@ -1170,14 +1472,25 @@ func _build_plants() -> void:
 					lists[key] = []
 				var at := Vector3(spot.x, relief.height_at(spot) * RISE, spot.y)
 				lists[key].append([Transform3D(Basis(Vector3.UP, ((roll >> 2) % 64) / 64.0 * TAU).scaled(Vector3.ONE * tall), at), tint])
+	if nature_mode and ridges:
+		for peak:Vector3 in ledge_plants:
+			var seed_id=hash(peak)
+			var species="sage" if seed_id%3==0 else "burnet"
+			var key=[species,seed_id%Flora.SHAPES,int(peak.x)/PLANT_CHUNK,int(peak.z)/PLANT_CHUNK]
+			if not lists.has(key): lists[key]=[]
+			var scale=lerpf(.32,.62,(seed_id%91)/90.)*canopy.coverage()
+			lists[key].append([Transform3D(Basis(Vector3.UP,float(seed_id%300)*.1).scaled(Vector3.ONE*scale),peak-Vector3.UP*.061),Color(.90,1.,.92)])
 	for key: Array in lists:
 		var items: Array = lists[key]
 		var species: String = key[0]
 		if not _flora_mats.has(species):
 			_flora_mats[species] = Flora.material(species, wind)
+		_flora_mats[species].set_shader_parameter("miniature",nature_mode)
 		# Вблизи — полная модель дерева, издали — её облегчённая копия.
-		var full: ArrayMesh = Flora.tree(species, key[1])
-		var light: ArrayMesh = Flora.tree(species, key[1], true)
+		var botany=preload("res://view/botany.gd").new()
+		var use_canopy=nature_mode and species in ["palm","acacia","tamarisk","sage","burnet","broom","oleander"]
+		var full: ArrayMesh = botany.plant(Flora,species,key[1],false) if use_canopy else Flora.tree(species,key[1])
+		var light: ArrayMesh = botany.plant(Flora,species,key[1],true) if use_canopy else Flora.tree(species,key[1],true)
 		for far: bool in ([false, true] if light != full else [false]):
 			var multi := MultiMesh.new()
 			multi.transform_format = MultiMesh.TRANSFORM_3D
@@ -1211,12 +1524,16 @@ func _build_stones() -> void:
 	if _stone_mat == null:
 		_stone_mat = Stones.material()
 	var lists := {}
-	_stone_spots = Stones.spots(world)
-	for spot: Array in _stone_spots:
+	_stone_spots = []
+	_stone_mat.set_shader_parameter("miniature",nature_mode)
+	for spot: Array in Stones.spots(world):
 		var at: Vector2 = spot[3]
-		if nature_mode and spot[4]<.31:
+		if nature_mode and relief.apron(at)>.38: continue
+		if nature_mode and spot[4]>=.40 and hash(at)%100<38: continue
+		if nature_mode and spot[4]<.40:
 			var cluster=sin(at.x*.86+sin(at.y))+cos(at.y*1.38-at.x*.31)
-			if hash(at)%100 < 72.-cluster*23.: continue
+			if hash(at)%100 < 94.-cluster*11.: continue
+		_stone_spots.append(spot)
 		var key := [spot[0], spot[1], int(at.x) / STONE_CHUNK, int(at.y) / STONE_CHUNK]
 		if not lists.has(key):
 			lists[key] = []
@@ -1233,7 +1550,7 @@ func _build_stones() -> void:
 		for i in items.size():
 			var spot: Array = items[i]
 			var at: Vector2 = spot[3]
-			var size: float = spot[4]
+			var size: float = spot[4]*(.875 if nature_mode else 1.)
 			var roll := hash(at)
 			var v := 0.90 + (roll % 17) / 100.0
 			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[5]).scaled(Vector3.ONE * size), Vector3(at.x, relief.height_at(at) * RISE - 0.01, at.y)))
@@ -1261,7 +1578,12 @@ func _build_grass() -> void:
 	if _grass_mat == null:
 		_grass_mat = Grass.material(wind)
 	var lists := {}
-	for spot: Array in Grass.spots(world):
+	_grass_mat.set_shader_parameter("miniature",nature_mode)
+	var tufts=Grass.spots(world)
+	if nature_mode:
+		canopy.margins(world,tufts,Grass.VARIANTS)
+		_land_mat.set_shader_parameter("roots",canopy.roots(world,tufts))
+	for spot: Array in tufts:
 		var at: Vector2 = spot[0]
 		var key := [spot[3], int(at.x) / Grass.CHUNK, int(at.y) / Grass.CHUNK]
 		if not lists.has(key):
@@ -1276,18 +1598,19 @@ func _build_grass() -> void:
 			multi.transform_format = MultiMesh.TRANSFORM_3D
 			multi.use_colors = true
 			multi.use_custom_data = true
-			multi.mesh = Grass.mesh(key[0], far)
+			multi.mesh = preload("res://view/meadow.gd").mesh(key[0],far) if nature_mode else Grass.mesh(key[0],far)
 			multi.instance_count = (items.size() + step - 1) / step
 			for i in multi.instance_count:
 				var spot: Array = items[i * step]
 				var at: Vector2 = spot[0]
-				var tall := Grass.height(spot[1])
+				var span:=lerpf(.66,1.07,spot[1]) if nature_mode else 1.
+				var tall := lerpf(.062,.193,spot[1]) if nature_mode else Grass.height(spot[1])
 				var roll := hash(at)
 				var v := 0.88 + (roll % 25) / 100.0
-				multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[2]).scaled(Vector3(1.0, tall, 1.0)), Vector3(at.x, relief.height_at(at) * RISE - 0.005, at.y)))
+				multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[2]).scaled(Vector3(span, tall, span)), Vector3(at.x, relief.height_at(at) * RISE - 0.005, at.y)))
 				# Пучки чуть разного тона: одни желтее, другие темнее — луг не ровный ковёр.
 				multi.set_instance_color(i, Color(v * (0.94 + ((roll >> 5) % 16) / 100.0), v, v * (0.90 + ((roll >> 9) % 14) / 100.0)))
-				multi.set_instance_custom_data(i, Color(spot[4], ((roll >> 13) % 100) / 99.0, tall, 0.0))
+				multi.set_instance_custom_data(i, Color(spot[4], ((roll >> 13) % 100) / 99.0, tall, canopy.humidity(at) if nature_mode else 0.0))
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = multi
 			node.material_override = _grass_mat
@@ -1308,8 +1631,13 @@ func _build_fauna() -> void:
 		child.queue_free()
 	var lists := {}
 	var spots: Array = Fauna.spots(world, _blooms, _stone_spots)
+	if nature_mode:
+		for i in 6:
+			var perch=Vector2(12.5,9.5)+Vector2.from_angle(i*TAU/6.+.35)*3.9
+			spots.append(Fauna._insect(Fauna.DRAGONFLY,perch,hash(perch)))
 	for spot: Array in spots:
 		var kind: int = spot[0]
+		if nature_mode and kind in [Fauna.SOAR,Fauna.FLOCK,Fauna.WEDGE]: continue
 		if kind == Fauna.HYRAX or kind == Fauna.GAZELLE:
 			# Этих ведёт игра (view/herds.gd): им — свои куски, см. _build_herds.
 			continue
@@ -1326,6 +1654,7 @@ func _build_fauna() -> void:
 		var spec: Dictionary = Fauna.KINDS[kind]
 		if not _fauna_mats.has(kind):
 			_fauna_mats[kind] = Fauna.material(kind)
+		_fauna_mats[kind].set_shader_parameter("close_guard",nature_mode and kind in [Fauna.SOAR,Fauna.WEDGE,Fauna.FLOCK])
 		_fauna_mats[kind].set_shader_parameter("span", span)
 		_fauna_mats[kind].set_shader_parameter("wedge_lead", lead)
 		var items: Array = lists[key]
@@ -1411,7 +1740,12 @@ func _sync_herds(delta: float) -> void:
 	for kind: int in _herd_nodes:
 		_herds.sheltered[kind] = Fauna.share(kind, world.month, rain, dust) <= 0.0
 	if delta > 0.0:
-		_herds.step(delta, _people_at)
+		if nature_mode:
+			_herds.forage_bias=.32 if motion.preset=="forage" else (-.29 if motion.preset=="active" else 0.)
+			motion.tick_herds(_herds,_people_at)
+		else:
+			_herds.forage_bias=0.
+			_herds.step(delta, _people_at)
 	for kind: int in _herd_nodes:
 		var multi: MultiMesh = _herd_nodes[kind][0].multimesh
 		var list: Array = _herd_nodes[kind][1]

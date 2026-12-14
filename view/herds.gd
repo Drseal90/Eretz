@@ -58,6 +58,7 @@ const FAR := 30
 ## смотрит, move — ход (0 стоит, 1 идёт, 2 бежит), pose — поза (-1 насторожился,
 ## 0 стоит, 1 щиплет траву), show — виден ли (0…1), phase — фаза шага, tint — цвет.
 var animals: Array[Dictionary] = []
+var forage_bias:=0.0
 ## Стада и колонии. У каждого: kind, state, at — где сейчас держится, home — своё
 ## место, members — номера зверей, near — как близко человек, threat — где он.
 var herds: Array[Dictionary] = []
@@ -409,7 +410,7 @@ func _graze(herd: Dictionary, delta: float) -> void:
 				continue
 			var crowded := false
 			for other: int in herd["members"]:
-				if other != k and (animals[other]["goal"] as Vector2).distance_to(p) < 0.45:
+				if other != k and (animals[other]["goal"] as Vector2).distance_to(p) < 0.64:
 					crowded = true
 			if crowded:
 				continue
@@ -421,9 +422,9 @@ func _graze(herd: Dictionary, delta: float) -> void:
 			a["top"] = WALK * rng.randf_range(0.85, 1.3)
 			a["pose_goal"] = 0.0
 			a["facing"] = false
-			a["rest"] = rng.randf_range(3.0, 11.0)
+			a["rest"] = rng.randf_range(3.0, 11.0)*(1.+forage_bias)
 			# Не на каждой остановке газель щиплет траву: иногда просто стоит и смотрит.
-			a["rest_pose"] = 1.0 if rng.randf() < 0.65 else 0.0
+			a["rest_pose"] = 1.0 if rng.randf() < clampf(.65+forage_bias,.1,.97) else 0.0
 			break
 
 
@@ -661,9 +662,13 @@ func _move(a: Dictionary, delta: float) -> void:
 	if a["show"] != show_goal:
 		a["show"] = move_toward(a["show"], show_goal, delta * 3.0)
 	var pose_goal: float = a["pose_goal"]
+	# A pause between bites, staggered by the individual's home position.
+	if pose_goal>0.0 and not a["going"] and a["wait"]>1.1:
+		var glance:float=fposmod(a["wait"]+a["perch"].x*1.83+a["perch"].y,6.7)
+		if glance<1.15: pose_goal=0.0
 	if a["pose"] != pose_goal:
 		# Голову вскидывает быстро, к траве опускает не спеша.
-		a["pose"] = move_toward(a["pose"], pose_goal, delta * (5.0 if pose_goal < a["pose"] else 1.4))
+		a["pose"] = move_toward(a["pose"], pose_goal, delta * (5.0 if pose_goal<0.0 else (2.3 if pose_goal<a["pose"] else 1.35)))
 	var gazelle: bool = a["kind"] == Fauna.GAZELLE
 	var speed: float = a["speed"]
 	var yaw: float = a["yaw"]

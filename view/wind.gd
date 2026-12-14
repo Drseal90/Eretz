@@ -32,6 +32,15 @@ uniform vec2 wind_flow = vec2(0.0, 0.0);
 uniform float wind_run = 0.0;
 uniform float wind_power = 0.3;
 
+// Advected wavefronts. Frequencies are integral multiples of 2pi/64
+// so the field remains continuous when wind_flow wraps at TILE.
+float meadow_wave(vec2 g){
+	vec2 q=(g-wind_flow)*.09817477;
+	float wave=sin(9.*q.x+5.*q.y+.71*sin(7.*q.y-3.*q.x));
+	float ripple=sin(16.*q.y-3.*q.x+.52*cos(q.x*8.));
+	return .71*wave+.29*ripple;
+}
+
 // Порыв в точке карты, 0…1: пятна порывов едут по ветру.
 float wind_gust(vec2 g) {
 	vec2 p = (g - wind_flow) / 64.0;

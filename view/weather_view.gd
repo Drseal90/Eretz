@@ -35,6 +35,7 @@ var _dust := 0.0
 var air: RefCounted
 ## В объёмном виде родники, желоба, сток и блики рисует сама вода (view/water3d.gd).
 var solid_water := false
+var miniature := false
 var _wind := 0.3
 ## Куда дует ветер по экрану: дождь несёт с запада (слева), шарав — с востока.
 var _wind_dir := 1.0
@@ -96,7 +97,7 @@ func rain_target() -> float:
 	match force:
 		"rain": return 0.6
 		"storm": return 1.0
-		"dust", "calm": return 0.0
+		"dust", "calm", "heat": return 0.0
 	if world == null:
 		return 0.0
 	var base := clampf(Water.month_rain(world, world.month) / 150.0, 0.0, 1.0)
@@ -107,7 +108,7 @@ func rain_target() -> float:
 func dust_target() -> float:
 	match force:
 		"dust": return 1.0
-		"rain", "storm", "calm": return 0.0
+		"rain", "storm", "calm", "heat": return 0.0
 	if world == null or _rain > 0.05 or not (world.month in DUST_MONTHS):
 		return 0.0
 	var dry_year := Water.is_on(world) and Water.year_kind(Water.rain_now(world), world.climate) <= Water.YEAR_LEAN
@@ -211,7 +212,7 @@ func _draw() -> void:
 	var zoom: float = get_canvas_transform().get_scale().x
 	var view := Rect2(inv * Vector2.ZERO, get_viewport_rect().size / zoom)
 	var near := view.grow(96.0)
-	_draw_cloud_shadows(view)
+	if not (miniature and solid_water): _draw_cloud_shadows(view)
 	_draw_water(near)
 	_draw_life(near)
 	_draw_birds(view)
@@ -392,7 +393,7 @@ func _draw_birds(view: Rect2) -> void:
 
 ## Шарав: ветер с востока несёт пыль низко над землёй.
 func _draw_dust(view: Rect2, zoom: float) -> void:
-	if _dust < 0.03:
+	if (miniature and solid_water) or _dust < 0.03:
 		return
 	for i in 90:
 		var speed := 0.10 + 0.15 * _h(i, 101)
@@ -409,8 +410,9 @@ func _draw_rain(view: Rect2, zoom: float) -> void:
 		return
 	var slant := 0.25 + 0.5 * _wind
 	var fall := Vector2(slant * _wind_dir, 1.0).normalized()
-	var length := (10.0 + 14.0 * _rain) / zoom
+	var length := (10.0 + 14.0 * _rain) / zoom * (.7 if miniature else 1.)
 	var color := Color(RAIN_COLOR.r, RAIN_COLOR.g, RAIN_COLOR.b, 0.30 + 0.25 * _rain)
+	if miniature: color.a*=.68
 	for i in int(MAX_DROPS * _rain):
 		var speed := 1.3 + 0.9 * _h(i, 111)
 		var y := fposmod(_h(i, 112) + _t * speed, 1.0)

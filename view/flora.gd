@@ -115,6 +115,12 @@ render_mode skip_vertex_transform, unshaded, cull_disabled, depth_draw_opaque;
 uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D bark : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 bark_base = vec3(0.45, 0.38, 0.32);
+uniform float plant_clock=-1.;
+uniform float plant_sway=1.;
+uniform vec3 plant_tone=vec3(1.);
+uniform bool plant_debug=false;
+uniform bool miniature=false;
+uniform bool date_palm=false;
 uniform vec3 bark_tone = vec3(1.0);
 uniform float bark_grain = 5.0;
 uniform vec3 sway = vec3(0.1, 0.07, 0.016);
@@ -125,6 +131,7 @@ uniform vec3 lit_color = vec3(1.20, 1.00, 0.80);
 uniform vec3 shade_color = vec3(0.40, 0.44, 0.54);
 varying float cloud_v;
 varying float leafy;
+varying float canopy;
 varying float gust_v;
 varying float rnd;
 varying vec2 quad;
@@ -147,7 +154,7 @@ void vertex() {
 	gust_v = gust * wind_power;
 	// Сила, с которой ветер давит на дерево сейчас: ровный напор и порывы.
 	float push = wind_power * (0.30 + 1.0 * gust);
-	float t = TIME;
+	float t = plant_clock<0. ? TIME : plant_clock;
 	float rock = sin(t * (1.3 + seed) + seed * 40.0) * 0.5 + sin(t * (2.9 + seed * 1.7) + seed * 17.0) * 0.25;
 	vec3 along = vec3(wind_dir.x, 0.0, wind_dir.y);
 	vec3 across = vec3(-wind_dir.y, 0.0, wind_dir.x);
@@ -160,9 +167,26 @@ void vertex() {
 	// Листья дрожат мелко и часто.
 	float fl = COLOR.a;
 	off += vec3(sin(t * 9.1 + ph * 3.1), cos(t * 7.7 + ph * 2.3) * 0.6, sin(t * 8.3 + ph * 1.7)) * fl * (0.04 + push) * sway.z * size * 1.2;
+	if(miniature){
+		// The crown lags the grass. Nearby tips move together while the
+		// petioles and the base of each trunk stay attached.
+		float wave=meadow_wave(foot.xz+wind_dir*(.45+.56*h));
+		float load=wind_power*(.46+.62*gust+.39*wave);
+		float flex=h*h*(1.52-.52*h);
+		float limb=sin(t*2.12+seed*10.+dot(VERTEX.xz,vec2(3.7,2.9)));
+		float ripple=sin(t*5.9+ph*.91+.72*sin(t*2.42+ph*.52));
+		float tipFlex=max(0.,fl-.013);
+		off=along*sway.x*flex*load*(.98+.24*rock);
+		off+=across*sway.x*flex*wind_power*(wave*.36+rock*.23);
+		off+=(along*.49+across*.37+vec3(0.,.57,0.))*sway.y*arm*load*limb*min(1.,h*5.);
+		off+=(across*ripple+vec3(0.,.62*sin(t*4.7+ph),0.))*sway.z*tipFlex*wind_power*(1.7+gust);
+		off*=size;
+		wn=normalize(wn+tipFlex*wind_power*(along*.41*ripple+across*.37*limb));
+	}
 	off.y -= length(off.xz) * 0.3 * h;
-	wpos += off;
+	wpos += off*plant_sway;
 	vec4 vp = VIEW_MATRIX * vec4(wpos, 1.0);
+	canopy=smoothstep(.2,1.06,h);
 	leafy = step(0.001, fl);
 	quad = sign(UV2);
 	rnd = fract(ph * 0.173);
@@ -171,7 +195,7 @@ void vertex() {
 		float turn = ph * 1.7 + sin(t * 5.3 + ph) * 0.20 * push;
 		mat2 spin = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn)));
 		quad = spin * quad;
-		vp.xy += spin * UV2 * size;
+		vp.xy += spin * UV2 * size * (miniature ? 1.125 : 1.);
 	}
 	VERTEX = vp.xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
@@ -191,20 +215,75 @@ void fragment() {
 		float mine = dot(COLOR.rgb, vec3(0.333));
 		float own = max(smoothstep(0.10, 0.22, distance(COLOR.rgb / max(mine, 0.001), bark_base / base)), smoothstep(1.35, 1.60, mine / base));
 		col = mix(skin * bark_tone * clamp(mine / base, 0.6, 1.3), col, own);
+		if(miniature && UV.x>0. && UV.x<.07){
+			float along=UV.y;
+			float width=smoothstep(.003,.022,UV.x);
+			float angle=atan(grain_n.z,grain_n.x);
+			float scale=date_palm ? 37. : 10.;
+			float warp=.43*sin(23.*along+angle*3.)+.25*sin(51.*along);
+			float phase=angle*11.+warp;
+			float crack=pow(max(0.,cos(phase)),5.);
+			float lip=pow(max(0.,cos(phase-.83)),4.);
+			float ring=along*scale+sin(6.*angle+along*4.)*.088+.14*sin(43.*along+angle*2.)+.059*sin(17.*angle-7.*along);
+			float grooves=1.-smoothstep(.012,.132,abs(fract(ring)-.5));
+			float rings=1.-smoothstep(.22,.83,fwidth(ring));
+			float lines=1.-smoothstep(.65,3.15,fwidth(phase));
+			float fleck=texture(wind_noise,grain.xy*2.7+grain.z*1.6).r;
+			float grainLight=1.+lines*(lip*.18-crack*.37)+.28*(fleck-.5);
+			if(date_palm) grainLight=mix(1.,grainLight,.36)+rings*(.078*sin(6.283*ring)-.29*grooves);
+			vec3 wood=mix(vec3(.286,.202,.145),vec3(.587,.447,.313),clamp(.16+skin.r*.76+grain.y*.53,0.,1.));
+			col=mix(col,wood,.39*width)*mix(1.,grainLight,width);
+			col*=.89+.16*smoothstep(.0,.21,grain.y);
+		}
 	} else {
-		vec4 px = texture(leaves, UV);
-		if (px.a < 0.40) {
+		if(UV.x<0.){
+			// Solid blades carry their colour and a bent normal per vertex.
+			vec2 blade=vec2(UV.x+2.,UV.y);
+			float span=abs(blade.x);
+			float px=max(.001,fwidth(blade.x));
+			float rib=1.-smoothstep(.007,.042+.39*px,span);
+			float side=blade.y*6.2-span*(1.04-.34*blade.y);
+			float vein=(1.-smoothstep(.015,.124,abs(fract(side)-.5)))*(1.-smoothstep(.23,.83,fwidth(side)));
+			float detail=1.-smoothstep(.28,1.33,px);
+			float curl=.081*blade.x+.052*sin(4.7*blade.y);
+			col*=1.+curl+.069*gust_v*sin(5.*rnd+plant_clock*3.1);
+			col*=mix(vec3(.89,.945,.995),vec3(1.07,1.03,.89),blade.y);
+			col+=vec3(.078,.087,.038)*detail*(rib+.37*vein)*(1.-.76*span);
+			col*=1.-.09*smoothstep(.76,.99,span);
+		}else{
+		vec4 px = texture(leaves, UV, miniature ? .95 : 0.);
+		if (px.a < (miniature ? .325 : .40)) {
 			discard;
 		}
 		col *= px.rgb;
 		// Каждый клуб сам круглится: его край отвёрнут от середины.
 		n = normalize(n + (INV_VIEW_MATRIX * vec4(quad * 0.55, 0.25, 0.0)).xyz);
 		// В порыв листья показывают светлую изнанку.
-		float turned = smoothstep(0.60, 0.85, texture(wind_noise, UV * 9.0 + vec2(TIME * 0.5 + rnd, rnd * 7.0)).r);
+		float turned = smoothstep(0.60, 0.85, texture(wind_noise, UV * 9.0 + vec2((plant_clock<0. ? TIME : plant_clock) * 0.5 + rnd, rnd * 7.0)).r);
 		col = mix(col, silver * (0.55 + 0.6 * dot(px.rgb, vec3(0.4, 0.5, 0.1))), turned * clamp(gust_v * 2.0, 0.0, 1.0) * flip * 0.75);
+		}
 	}
 	float lit = smoothstep(-0.55, 0.85, dot(n, normalize(sun)));
-	ALBEDO = col * mix(shade_color, lit_color, lit) * cloud_v;
+	if(miniature){
+		// Preserve coloured flowers and bark. Give the leafy masses a sage shadow.
+		float leaf=leafy*smoothstep(-.03,.07,col.g-col.r*.80);
+		float mass=clamp(.59*canopy+.41*lit,0.,1.);
+		vec3 sage=mix(vec3(.125,.222,.139),vec3(.446,.593,.23),mass);
+		float value=dot(col,vec3(.22,.63,.15));
+		sage*=.79+.39*smoothstep(.1,.58,value);
+		col=mix(col*vec3(.99,1.08,1.08),sage,(UV.x<0. ? .1 : .49)*leaf);
+		lit=mix(lit,.34+.59*mass,.58*leaf);
+		if(UV.x<0.){
+			float soft=smoothstep(-.64,.94,dot(n,normalize(sun)));
+			float glow=pow(max(0.,dot(normalize(-VERTEX),-normalize((VIEW_MATRIX*vec4(sun,0.)).xyz))),3.);
+			col*=vec3(.98,.966,1.16)*(.82+.235*canopy);
+			col+=vec3(.13,.135,.039)*glow*canopy;
+			lit=mix(lit,.32+.64*soft,.42);
+		}
+		col*=mix(vec3(.88,1.,1.12),vec3(1.08,1.05,.94),mass);
+	}
+	ALBEDO = col * mix(shade_color, lit_color, lit) * cloud_v * mix(vec3(1.),plant_tone,leafy);
+	if(plant_debug) ALBEDO=mix(vec3(.32,.16,.1),vec3(.1,.82,.47),leafy);
 }
 "
 
@@ -304,6 +383,7 @@ static func material(species: String, wind: RefCounted) -> ShaderMaterial:
 	var spec: Dictionary = SPECIES[species]
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
+	mat.set_shader_parameter("date_palm",species=="palm")
 	mat.set_shader_parameter("leaves", atlas())
 	var skin := bark(species)
 	if skin != null:

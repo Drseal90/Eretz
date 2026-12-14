@@ -65,6 +65,47 @@ var _orbiting := false
 var _viewing := false
 var _view_hint: CanvasLayer
 var _view_label: Label
+var engine_panel
+func pause_nature():
+	world3d.nature_paused=not world3d.nature_paused
+	world3d.sea_paused=world3d.nature_paused
+	weather.set_process(not world3d.nature_paused)
+	_view_refresh()
+
+func bird_camera(kind:int=0):
+	_edge_armed=false
+	if not world3d.nature_mode: world3d.flip_nature()
+	if not world3d.wildlife: world3d.switch_layer(KEY_J)
+	_set_classic(false,true)
+	world3d.follow_bird=true
+	world3d.sky_focus=kind
+	var o=world3d.orbit
+	o.goal_dist=[4.7,4.7,14.6,6.6][kind]
+	o.goal_tilt=deg_to_rad([30.,39.,55.,40.][kind])
+	o.goal_yaw=deg_to_rad(-45.)
+	o.goal_target=world3d.motion.path(world3d.motion.phase+.38,2,world3d._sea_level) if kind==0 else world3d.motion._route(kind,0,world3d.motion.time,world.month>=6)
+	o.snap()
+	_view_refresh()
+
+func animal_camera():
+	_edge_armed=false
+	world3d.follow_bird=false
+	if not world3d.nature_mode: world3d.flip_nature()
+	if not world3d.wildlife: world3d.switch_layer(KEY_J)
+	var target=Vector2(32,30)
+	for a in world3d._herds.animals:
+		if a.show>.4 and (a.kind==8 or world3d.ridges):
+			target=a.pos
+			if a.kind==8: break
+	_set_classic(false,true)
+	world3d.focus(Vector2i(target),true)
+	world3d.orbit.goal_target.x=target.x
+	world3d.orbit.goal_target.z=target.y
+	world3d.orbit.goal_dist=5.6
+	world3d.orbit.goal_tilt=deg_to_rad(23.)
+	world3d.orbit.snap()
+	_view_refresh()
+
 var _orbit_moved := 0.0
 ## Клавиши поворота или наклона были нажаты в прошлом кадре (для остановок камеры).
 var _key_turning := false
@@ -75,6 +116,36 @@ var _painting := false
 var _panning := false
 var _hover := Iso.NO_CELL
 var _mouse := Vector2.ZERO
+var mouse_mode_index:=1
+var wind_mode_index:=0
+var _saved_wind:=NAN
+var _edge_armed:=false
+
+func _notification(what:int):
+	if what==NOTIFICATION_WM_MOUSE_EXIT or what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_edge_armed=false
+		_panning=false
+		_orbiting=false
+
+func _mouse_camera()->bool:
+	return _viewing and _mode3d and world3d.nature_available and mouse_mode_index<2 and not (_panning or _orbiting or _painting) and (engine_panel==null or not engine_panel.visible)
+
+func _scroll_edge(delta:float):
+	var edge:=_edge_motion(_mouse,get_viewport().get_visible_rect().size)
+	if edge.is_zero_approx(): return
+	world3d.follow_bird=false
+	var step:float=world3d.orbit.goal_dist*.49*minf(delta,.05)
+	world3d.orbit.pan(edge.x*step,-edge.y*step)
+
+func _edge_motion(at:Vector2,view:Vector2)->Vector2:
+	if not Rect2(Vector2.ZERO,view).has_point(at): return Vector2.ZERO
+	var margin:=clampf(view.y*.036,16.,42.)
+	var left:=1.-smoothstep(0.,margin,at.x)
+	var right:=1.-smoothstep(0.,margin,view.x-at.x)
+	var top:=1.-smoothstep(0.,margin,at.y)
+	var bottom:=1.-smoothstep(0.,margin,view.y-at.y)
+	return Vector2(right-left,bottom-top).limit_length(1.)
+
 ## Включён ли редактор карт и какой стороной кисть.
 var _editor := false
 var _brush := 1
@@ -155,7 +226,7 @@ func _process(delta: float) -> void:
 	# Под дождём люди на улицах спешат.
 	walkers.speed = clock.multiplier() * (1.0 + 0.5 * weather.rain())
 	# На паузе рябь моря стоит; на любой скорости игры идёт как в жизни.
-	world3d.sea_paused = clock.speed == 0
+	world3d.sea_paused = world3d.nature_paused if _viewing and world3d.nature_available else clock.speed == 0
 
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -168,8 +239,11 @@ func _process(delta: float) -> void:
 		move.y += 1
 	if _mode3d and not hud.is_typing():
 		var orbit: RefCounted = world3d.orbit
+		if _edge_armed and _mouse_camera() and get_window().has_focus() and move==Vector2.ZERO:
+			_scroll_edge(delta)
 		if move != Vector2.ZERO:
 			move = move.normalized() * orbit.goal_dist * 0.75 * delta
+			world3d.follow_bird=false
 			orbit.pan(move.x, -move.y)
 		# В классическом виде Q и E поворачивают сразу на четверть оборота (по нажатию).
 		if Input.is_key_pressed(KEY_Q) and not orbit.is_classic():
@@ -211,6 +285,10 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_mouse = event.position
+		_edge_armed=false
+		if event is InputEventMouseButton and not event.pressed:
+			if event.button_index==MOUSE_BUTTON_MIDDLE: _panning=false
+			if event.button_index==MOUSE_BUTTON_RIGHT: _orbiting=false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -236,25 +314,91 @@ func _unhandled_input(event: InputEvent) -> void:
 						world3d.orbit.settle()
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
-			MOUSE_BUTTON_WHEEL_UP:
-				_zoom(ZOOM_STEP)
-			MOUSE_BUTTON_WHEEL_DOWN:
-				_zoom(1.0 / ZOOM_STEP)
+			MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed and not (_viewing and engine_panel!=null and engine_panel.visible):
+					var ticks:=clampf(absf(event.factor),.01,5.) if event.factor!=0 else 1.
+					_zoom(pow(ZOOM_STEP,ticks if event.button_index==MOUSE_BUTTON_WHEEL_UP else -ticks))
 	elif event is InputEventMouseMotion and _orbiting and _mode3d:
 		_orbit_moved += event.relative.length()
 		world3d.orbit.turn(event.relative.x * ORBIT_PER_PIXEL)
 		world3d.orbit.tip(event.relative.y * ORBIT_PER_PIXEL)
 	elif event is InputEventMouseMotion and _panning and _mode3d:
+		world3d.follow_bird=false
 		world3d.orbit.drag(event.relative, get_viewport().get_visible_rect().size.y)
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
+	elif event is InputEventMouseMotion and _mouse_camera() and event.button_mask==0:
+		var viewport_size:=get_viewport().get_visible_rect().size
+		if event.relative.is_zero_approx() or not Rect2(Vector2.ZERO,viewport_size).has_point(event.position): return
+		_edge_armed=true
+
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if _viewing and world3d.nature_available:
 			match event.keycode:
+				KEY_X:
+					world3d.relief.strata.set_preset("mixed")
+					world3d.configure_engine(0,"refresh")
+					_nature_camera(2)
+					return
+				KEY_O:
+					world3d.toggle_red()
+					_view_refresh()
+					return
+				KEY_Z:
+					bird_camera(1+world3d.sky_focus%3 if world3d.follow_bird else 1)
+					return
+				KEY_Y:
+					bird_camera()
+					return
+				KEY_T:
+					if wind_mode_index==0: _saved_wind=wind.fixed_power
+					wind_mode_index=(wind_mode_index+1)%4
+					wind.fixed_power=[_saved_wind,0.,.36,.82][wind_mode_index]
+					_view_refresh()
+					return
+				KEY_C:
+					mouse_mode_index=3-mouse_mode_index
+					_edge_armed=false
+					_view_refresh()
+					return
+				KEY_I:
+					_nature_camera(13)
+					return
+				KEY_U:
+					_nature_camera(12)
+					return
+				KEY_N:
+					_nature_camera(10)
+					return
+				KEY_K:
+					_nature_camera(11)
+					return
+				KEY_B:
+					_nature_camera(9)
+					return
 				KEY_L:
 					world3d.daylight=(world3d.daylight+1)%3
 					return
+				KEY_F1:
+					engine_panel.visible=not engine_panel.visible
+					engine_panel.refresh()
+					return
+				KEY_F2,KEY_F3,KEY_F4:
+					engine_panel.change(event.keycode-KEY_F2,"debug" if event.ctrl_pressed else ("quality" if event.shift_pressed else ("off" if event.alt_pressed else "preset")))
+					return
+				KEY_0:
+					animal_camera()
+					return
+				KEY_SPACE:
+					pause_nature()
+					return
+				KEY_M,KEY_V,KEY_J:
+					if event.keycode==KEY_J: world3d.follow_bird=false
+					world3d.switch_layer(event.keycode)
+					_view_refresh()
+					return
 				KEY_TAB:
+					world3d.follow_bird=false
 					world3d.flip_nature()
 					_view_refresh()
 					return
@@ -265,6 +409,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_tree().quit()
 					return
 		if event.keycode == KEY_F10:
+			world3d.follow_bird=false
 			_set_classic(not world3d.orbit.is_classic())
 			return
 		if event.keycode == KEY_F12 and event.ctrl_pressed and event.shift_pressed:
@@ -348,7 +493,11 @@ func _sea_switch(what: String) -> void:
 const VIEW_WEATHERS := ["", "calm", "rain", "storm", "dust"]
 
 func _view_weather() -> void:
-	weather.force = VIEW_WEATHERS[(VIEW_WEATHERS.find(weather.force) + 1) % VIEW_WEATHERS.size()]
+	var modes=VIEW_WEATHERS+["heat"] if world3d.nature_available else VIEW_WEATHERS
+	weather.force=modes[(modes.find(weather.force)+1)%modes.size()]
+	if weather.force=="heat":
+		_view_label.text="Жара\n"+_nature_hint()
+		return
 	_view_label.text = tr("VIEW_WEATHER") % tr("VIEW_WEATHER_" + ("AUTO" if weather.force == "" else weather.force.to_upper()))
 	if world3d.nature_available: _view_label.text += "\n" + _nature_hint()
 
@@ -420,7 +569,7 @@ func _set_classic(on: bool, quiet: bool = false) -> void:
 func _lab_args()->PackedStringArray:
 	var args=OS.get_cmdline_user_args()
 	if args.is_empty():
-		return PackedStringArray(["--sea-stand","--nature","--view","--cam=33,20","--dist=26","--yaw=-45","--tilt=26","--wind=30,35"])
+		return PackedStringArray(["--sea-stand","--nature","--view","--cam=12,10","--dist=19","--yaw=-33","--tilt=31"])
 	return args
 
 func _restore_view() -> void:
@@ -434,7 +583,9 @@ func _restore_view() -> void:
 
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
 func _nature_camera(i:int):
-	var views=[[33,20,26,-45,26],[12,10,19,-33,31],[41,12,23,-45,23],[44,44,25,-14,34],[22,28,24,16,32],[32,32,54,15,28],[28,19,10,12,33],[36,18,9,-58,25],[30,22,10,-50,42]]
+	world3d.follow_bird=false
+	_edge_armed=false
+	var views=[[33,20,26,-45,26],[12,10,19,-33,31],[41,9,36,-45,30],[44,44,25,-14,34],[22,28,24,16,32],[32,32,54,15,28],[28,19,10,12,33],[36,18,9,-58,25],[30,22,10,-50,42],[42,8,15,-18,29],[10,10,13,-29,25],[33,15,13,-39,26],[14,13,7,18,33],[16,11,6,35,29]]
 	var p=views[i]
 	_set_classic(false,true)
 	world3d.focus(Vector2i(p[0],p[1]),true)
@@ -448,9 +599,15 @@ func _nature_hint()->String:
 	if not world3d.nature_available:
 		return tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
 	var title="ЗНАКОМСТВО    /    ПРИРОДА" if world3d.nature_mode else "ЗНАКОМСТВО    /    ИСХОДНЫЙ ВИД"
-	return title+"      ·      1 Берег    2 Оазис    3 Горы    4 Остров    5 Мыс    6 Панорама    7 Русло    8 Песок    9 Прибой\nTab  Сравнить       L  Свет     P  Погода       F10  Проекция       H  Подсказка       Esc  Выход"
+	if world3d.nature_mode:
+		title+="    M Горы %s    V Зелень %s    J Жизнь %s" % ["+" if world3d.ridges else "−","+" if world3d.gardens else "−","+" if world3d.wildlife else "−"]
+	title+="    X Хребты    O  "+preload("res://view/engine_panel.gd").NAMES[world3d.relief.strata.preset]
+	title+="    T  "+["Ветер по погоде","Штиль","Бриз","Порывы"][wind_mode_index]
+	title+="     Колесо  Масштаб    C  "+["У краёв","Вручную"][mouse_mode_index-1]
+	return title+"\n1 Берег    2 Оазис    3 Горы    4 Остров    5 Мыс    6 Панорама    7 Русло    8 Песок    9 Прибой\nI Листья  N Пальмы  K Роща  U Трава  B Скалы  F1 Движки    0 Звери   Y Чайки   Z Стаи    Пробел  Пауза    Tab  Сравнить       L  Свет     P  Погода       F10  Проекция       H  Подсказка       Esc  Выход"
 
 func _view_refresh() -> void:
+	if engine_panel!=null: engine_panel.refresh()
 	if _view_label != null:
 		_view_label.text = _nature_hint()
 
@@ -486,6 +643,15 @@ func _view_only() -> void:
 	_view_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_view_label)
 	_view_hint.add_child(panel)
+	if world3d.nature_available:
+		clock.set_speed(0)
+		engine_panel=preload("res://view/engine_panel.gd").new()
+		var layer=CanvasLayer.new()
+		layer.layer=12
+		add_child(layer)
+		layer.add_child(engine_panel)
+		engine_panel.setup(self)
+		engine_panel.hide()
 
 
 ## Поворачивает карту на четверть оборота (step: 1 — по часовой, -1 — против).
@@ -513,7 +679,6 @@ func _set_3d(on: bool) -> void:
 		if seen != Iso.NO_CELL:
 			world3d.focus(seen, true)
 	elif world.in_bounds(world3d.seen_cell()):
-		# Compute the flat map center without the 3D projection.
 		relief.lens = null
 		camera.position = relief.center(world3d.seen_cell())
 	_mode3d = on
@@ -538,7 +703,10 @@ func _move_camera(offset: Vector2) -> void:
 
 func _zoom(factor: float) -> void:
 	if _mode3d:
-		world3d.orbit.zoom(factor, world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT)
+		if _viewing and world3d.nature_available:
+			world3d.orbit.zoom(factor,world3d.ground_under(_mouse),4.5)
+		else:
+			world3d.orbit.zoom(factor, world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT)
 		return
 	var z := clampf(camera.zoom.x * factor, ZOOM_MIN, ZOOM_MAX)
 	camera.zoom = Vector2(z, z)

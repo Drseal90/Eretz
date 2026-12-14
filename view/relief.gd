@@ -80,6 +80,9 @@ var _up := PackedFloat32Array()
 var _low := PackedFloat32Array()
 var _old_levels := PackedByteArray()
 ## Номер каменной клетки -> высоты горы над землёй в узлах её мелкой сетки.
+# 0 normal, 1 miniature coast, 2 bare stand. The simulation is unchanged.
+var coast_style := 0
+var strata=preload("res://view/strata_engine.gd").new()
 var _rock := {}
 var _rock_mask := PackedByteArray()
 var _rock_w := 0
@@ -119,7 +122,7 @@ func _init() -> void:
 ## Пересчитывает высоты, если изменились уровни клеток или камень на карте.
 ## Возвращает true, если пересчитал.
 func update(world: RefCounted) -> bool:
-	var key := hash([world.width, world.height, world.levels, world.ground, world.cell_size])
+	var key := hash([world.width, world.height, world.levels, world.ground, world.cell_size, coast_style, strata.revision if coast_style==1 else 0])
 	var terrain_key := hash(world.terrain)
 	if _built and key == _key and terrain_key == _terrain_key:
 		return false
@@ -133,18 +136,19 @@ func update(world: RefCounted) -> bool:
 	var mask := PackedByteArray()
 	mask.resize(_w * _h)
 	for i in _w * _h:
-		mask[i] = 1 if world.terrain[i] == Terrain.ROCK else 0
+		mask[i] = 1 if coast_style!=2 and world.terrain[i] == Terrain.ROCK else 0
 	if not levels_changed and mask == _rock_mask:
 		return false
 	if levels_changed:
 		_build_base(world)
-	var same_grid := _rock_w == _w and _rock_mask.size() == mask.size() and _old_levels.size() == mask.size()
+	var same_grid := not levels_changed and _rock_w == _w and _rock_mask.size() == mask.size() and _old_levels.size() == mask.size()
 	var old_mask := _rock_mask if same_grid else PackedByteArray()
 	var old_levels := _old_levels
 	_rock_mask = mask
 	_rock_w = _w
 	_old_levels = world.levels.duplicate()
 	_build_rock(old_mask, old_levels)
+	_build_apron(world)
 	_corners = _base.duplicate()
 	_top = 0.0
 	var n := ROCK_SUB + 1
@@ -326,10 +330,12 @@ func rock_rise(g: Vector2, d: float) -> float:
 	if d <= 0.0:
 		return 0.0
 	# Контур горы не повторяет клетки: глубина в камне «гуляет» плавной волной.
-	d *= 1.0 + ROCK_WARP * _massif.get_noise_2d(g.x * 1.7 + 31.0, g.y * 1.7 - 17.0)
+	d *= 1.0 + (.135 if coast_style==1 else ROCK_WARP) * _massif.get_noise_2d(g.x * 1.7 + 31.0, g.y * 1.7 - 17.0)
 	# Осыпь: пологий откос из щебня у самого подножия.
 	var talus := ROCK_TALUS_RISE * smoothstep(0.0, ROCK_TALUS, d)
 	var inner := maxf(d - ROCK_TALUS * 0.6, 0.0)
+	if coast_style==1:
+		return strata.height_at(g,inner,talus,_massif,_crags)
 	var body := ROCK_WALL * (1.0 - exp(-inner * ROCK_WALL_RATE)) + ROCK_SLOPE * minf(inner, ROCK_REACH)
 	var massif := 0.50 + 0.66 * (_massif.get_noise_2d(g.x, g.y) * 0.5 + 0.5)
 	# Гребни: острые хребты и седловины между ними.
@@ -409,7 +415,46 @@ func corner(x: int, y: int) -> float:
 
 
 ## Высота земли в произвольной точке карты (в клетках), вместе с горой.
+# A half-cell field shared by terrain, plants, fallen blocks and picking.
+var _apron := PackedFloat32Array()
+func _build_apron(world: RefCounted):
+	_apron.clear()
+	if coast_style!=1: return
+	var stride:=2*_w+1
+	_apron.resize(stride*(2*_h+1))
+	for y in _h:
+		for x in _w:
+			if _rock_mask[y*_w+x]==0: continue
+			var p:=Vector2(x+.5,y+.5)
+			var reach:=3.4+.64*sin(x*1.71+y*.97)+.44*sin(y*2.2-x*.83)
+			for j in range(maxi(0,2*y-8),mini(2*_h+1,2*y+11)):
+				for i in range(maxi(0,2*x-8),mini(2*_w+1,2*x+11)):
+					var idx:=j*stride+i
+					var dist:=p.distance_to(Vector2(i,j)*.5)
+					_apron[idx]=maxf(_apron[idx],1.-smoothstep(.42,reach,dist))
+	# Keep water and the entire shoreline at their original heights.
+	for y in _h:
+		for x in _w:
+			if world.terrain[y*_w+x] not in [Terrain.SEA,Terrain.WATER,Terrain.WADI]: continue
+			for j in 3:
+				for i in 3: _apron[(2*y+j)*stride+2*x+i]=0.
+
+func apron(g:Vector2)->float:
+	if _apron.is_empty(): return 0.
+	var p:Vector2=(g*2.).clamp(Vector2.ZERO,Vector2(_w*2,_h*2))
+	var x:=mini(int(p.x),2*_w-1)
+	var y:=mini(int(p.y),2*_h-1)
+	var stride:=2*_w+1
+	var k:=y*stride+x
+	return lerpf(lerpf(_apron[k],_apron[k+1],p.x-x),lerpf(_apron[k+stride],_apron[k+stride+1],p.x-x),p.y-y)
+
 func height_at(g: Vector2) -> float:
+	var h:=bedrock_at(g)
+	if _apron.is_empty(): return h
+	var fan:=apron(g)
+	return h+.64*fan*fan*(1.-smoothstep(.0,.85,h))
+
+func bedrock_at(g: Vector2) -> float:
 	var x := clampi(floori(g.x), 0, _w - 1)
 	var y := clampi(floori(g.y), 0, _h - 1)
 	var tx := clampf(g.x - x, 0.0, 1.0)

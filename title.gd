@@ -23,7 +23,7 @@ func _ready():
 	panel.anchor_right=.08
 	panel.grow_vertical=Control.GROW_DIRECTION_BOTH
 	panel.add_theme_constant_override("separation",16)
-	for line in [["E R E T Z     /     05",21,"edd09a"],["Знакомство",62,"fff6e2"],["Берег   ·   Оазис   ·   Горы",23,"e4eee5"]]:
+	for line in [["E R E T Z     /     20",21,"edd09a"],["Знакомство",62,"fff6e2"],["Два хребта",23,"e4eee5"]]:
 		var label=Label.new()
 		label.text=line[0]
 		label.add_theme_font_size_override("font_size",line[1])

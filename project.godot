@@ -6,7 +6,7 @@ config_version=5
 
 [application]
 
-config/name="ERETZ_NATURE_05"
+config/name="ERETZ_NATURE_20"
 run/main_scene="res://title.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
@@ -22,6 +22,9 @@ locale/fallback="ru"
 
 [rendering]
 
+anti_aliasing/quality/msaa_3d=3
+
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.13, 0.15, 0.18, 1)
+

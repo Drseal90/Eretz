@@ -336,7 +336,7 @@ static func _distance(open: PackedByteArray, w: int, h: int) -> PackedFloat32Arr
 ## Поле моря карты. shore — расстояние до берега в клетках: в воде больше нуля, на суше
 ## меньше, на самой кромке ноль. depth — глубина в метрах (на суше 0). rock — доля скал
 ## среди суши рядом (0 — песок, 1 — скала). cells — сколько клеток моря; 0 — моря нет.
-static func field(world: RefCounted) -> Dictionary:
+static func field(world: RefCounted, sandy:=false) -> Dictionary:
 	var w: int = world.width
 	var h: int = world.height
 	var sea := PackedByteArray()
@@ -377,7 +377,7 @@ static func field(world: RefCounted) -> Dictionary:
 						if nx < 0 or ny < 0 or nx >= w or ny >= h or sea[ny * w + nx] == 1:
 							continue
 						dry += 1
-						if world.terrain[ny * w + nx] == Terrain.ROCK:
+						if not sandy and world.terrain[ny * w + nx] == Terrain.ROCK:
 							stone += 1
 				rock[i] = float(stone) / dry if dry > 0 else 0.0
 			if sea[i] == 1:

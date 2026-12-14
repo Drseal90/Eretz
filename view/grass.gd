@@ -35,10 +35,16 @@ const SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled, world_vertex_coords;
 " + Wind.GLSL + Env.CLOUD_GLSL + "
+uniform float plant_clock=-1.;
+uniform float plant_sway=1.;
+uniform vec3 plant_tone=vec3(1.);
+uniform bool plant_debug=false;
+uniform bool miniature=false;
 uniform vec3 low_color = vec3(0.14, 0.24, 0.04);
 uniform vec3 tip_color = vec3(0.42, 0.56, 0.12);
 varying float up;
 varying float bend;
+varying float dampness;
 varying float cloud_v;
 
 void vertex() {
@@ -46,27 +52,53 @@ void vertex() {
 	cloud_v = eretz_cloud_shade(g, 0.62);
 	// Чем выше точка травинки, тем сильнее её клонит: корень стоит на месте.
 	float k = UV.y * UV.y;
+	if(miniature){
+		float turn=UV.x*6.283;
+		VERTEX.xz+=vec2(sin(turn),cos(turn))*.084*INSTANCE_CUSTOM.b*k;
+		VERTEX.y-=.055*INSTANCE_CUSTOM.b*k*UV.x;
+	}
 	float gust = wind_gust(g);
 	float push = wind_power * (0.30 + 1.10 * gust);
 	// Своё покачивание: у каждого пучка свой такт.
-	float beat = sin(TIME * (1.9 + INSTANCE_CUSTOM.r * 1.6) + INSTANCE_CUSTOM.g * 6.283);
-	float flutter = sin(TIME * 5.3 + INSTANCE_CUSTOM.g * 17.0 + UV.x * 9.0) * 0.25;
+	float now=plant_clock<0. ? TIME : plant_clock;
+	float beat = sin(now * (1.9 + INSTANCE_CUSTOM.r * 1.6) + INSTANCE_CUSTOM.g * 6.283);
+	float flutter = sin(now * 5.3 + INSTANCE_CUSTOM.g * 17.0 + UV.x * 9.0) * 0.25;
 	vec2 lean = wind_dir * (push * 0.85 + (beat + flutter) * 0.10 * (0.35 + wind_power));
 	lean += vec2(-wind_dir.y, wind_dir.x) * beat * 0.04;
 	float reach = INSTANCE_CUSTOM.b;
+	if(miniature){
+		float front=meadow_wave(g);
+		float force=wind_power*(.48+.58*gust+.38*front);
+		float tremor=sin(4.2*now+UV.x*7.+dot(g,vec2(2.3,-1.9)));
+		vec2 lateral=vec2(-wind_dir.y,wind_dir.x);
+		lean=wind_dir*(.93*force+.095*push*tremor)+lateral*(.29*push*front+.16*beat*wind_power);
+		lean=lean*inversesqrt(1.+dot(lean,lean)*1.5);
+		k=UV.y*UV.y*(1.42-.42*UV.y);
+		push=force;
+	}
+	lean*=plant_sway;
 	VERTEX.xz += lean * k * reach;
 	VERTEX.y -= dot(lean, lean) * k * reach * 0.45;
 	// Свет на траве — как на земле под ней: травинки не мерцают при повороте карты.
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	up = UV.y;
 	bend = push;
+	dampness=INSTANCE_CUSTOM.a;
 }
 
 void fragment() {
 	vec3 col = mix(low_color, tip_color, smoothstep(0.0, 1.0, up)) * COLOR.rgb;
 	// Под порывом трава ложится и светлеет — по лугу идут светлые волны.
 	col *= 1.0 + 0.22 * bend * up;
-	ALBEDO = col * cloud_v;
+	if(miniature){
+		float fresh=clamp(dampness+.17*(UV.x-.5),0.,1.);
+		vec3 root=mix(vec3(.607,.432,.202),vec3(.246,.347,.112),fresh);
+		vec3 tip=mix(vec3(.855,.705,.398),vec3(.62,.747,.267),fresh);
+		col=mix(root,tip,smoothstep(.01,.76,up))*COLOR.rgb*(.885+.16*UV.x+.23*bend*up);
+		EMISSION=col*(.59+.205*up)*cloud_v*plant_tone;
+		col*=.66;
+	}
+	ALBEDO = plant_debug ? vec3(.89,.84,.12) : col * cloud_v * plant_tone;
 	ROUGHNESS = 1.0;
 }
 "

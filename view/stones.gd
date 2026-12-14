@@ -63,6 +63,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 " + Env.CLOUD_GLSL + "
 uniform sampler2DArray skins : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool miniature=false;
 uniform vec3 tone = vec3(1.0);
 uniform vec3 dust = vec3(0.8, 0.7, 0.5);
 varying vec3 at;
@@ -96,6 +97,11 @@ void fragment() {
 	float clear = smoothstep(0.0, 0.16, at.y);
 	col = mix(dust * 0.86, col, 0.20 + 0.80 * clear);
 	col = mix(col, dust, 0.18 * smoothstep(0.75, 1.0, normalize(facing).y));
+	if(miniature){
+		float crown=smoothstep(-.3,.88,normalize(facing).y);
+		vec3 glaze=mix(vec3(.32,.18,.105),vec3(.67,.436,.245),crown);
+		col=mix(col,glaze,.32);
+	}
 	ALBEDO = col * cloud_v;
 	ROUGHNESS = 1.0;
 }
@@ -208,7 +214,8 @@ static func _lump(parts: Dictionary, spec: Dictionary, rng: RandomNumberGenerato
 				var p := placed[turned[t + k]]
 				parts["order"].append(parts["verts"].size())
 				parts["verts"].append(p)
-				parts["normals"].append(n)
+				var radial:Vector3=(p-middle).normalized()
+				parts["normals"].append(n.lerp(radial,.24*smoothstep(.18,.83,n.dot(radial))).normalized())
 				parts["colors"].append(_shade((p.y - at.y) / (high * size)))
 		return
 	var normals := PackedVector3Array()
