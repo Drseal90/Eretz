@@ -249,6 +249,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _panning:
 		_move_camera(-event.relative / camera.zoom.x)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if _viewing and "--quarter" in OS.get_cmdline_user_args():
+			match event.keycode:
+				KEY_TAB:
+					world3d.switch_quarter()
+					_view_refresh()
+					return
+				KEY_G:
+					world3d.show_channels = not world3d.show_channels
+					_view_refresh()
+					return
+				KEY_M:
+					world3d.focus(Vector2i(48,50), true)
+					world3d.orbit.goal_dist = 10.0
+					world3d.orbit.goal_yaw = 0.0
+					world3d.orbit.goal_tilt = PI/6
+					world3d.orbit.snap()
+					return
+				KEY_SPACE:
+					world3d.paused_street = not world3d.paused_street
+					_view_refresh()
+					return
+				KEY_ESCAPE:
+					get_tree().quit()
+					return
 		if event.keycode == KEY_F10:
 			_set_classic(not world3d.orbit.is_classic())
 			return
@@ -403,7 +427,7 @@ func _set_classic(on: bool, quiet: bool = false) -> void:
 ## там вид задают ключи запуска.
 func _restore_view() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shot=") or arg.begins_with("--model=") or arg == "--classic":
+		if arg.begins_with("--shot=") or arg.begins_with("--model=") or arg == "--classic" or arg == "--quarter":
 			return
 	var settings := ConfigFile.new()
 	if settings.load(SETTINGS_PATH) == OK and settings.get_value("view", "classic", false):
@@ -411,9 +435,16 @@ func _restore_view() -> void:
 
 
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
+func _quarter_hint() -> String:
+	if "--quarter" not in OS.get_cmdline_user_args():
+		return tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+	var title := "МЕГИДДО    /    ДОРОГА К РЫНКУ" if world3d.quarter else "МЕГИДДО    /    ИСХОДНЫЙ ВИД"
+	var lines := "показаны" if world3d.show_channels or not world3d.quarter else "скрыты"
+	return title + "       •       Желоба " + lines + ("       •       Пауза" if world3d.paused_street else "") + "\nTab  Сравнить     G  Желоба     F10  Проекция     M  К рынку     H  Подсказка     Esc  Выход"
+
 func _view_refresh() -> void:
 	if _view_label != null:
-		_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+		_view_label.text = _quarter_hint()
 
 
 ## Строка «что сейчас включено» для переключателей вида.
@@ -442,11 +473,13 @@ func _view_only() -> void:
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	panel.offset_bottom = -14.0
 	_view_label = Label.new()
-	_view_label.text = tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
+	_view_label.text = _quarter_hint()
 	_view_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_view_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_view_label)
 	_view_hint.add_child(panel)
+	if "--quarter" in OS.get_cmdline_user_args():
+		clock.set_speed(0)
 
 
 ## Поворачивает карту на четверть оборота (step: 1 — по часовой, -1 — против).

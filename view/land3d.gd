@@ -88,7 +88,7 @@ uniform sampler2D sand_tufts : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D shallow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D shore : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
-uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
+uniform bool market_street = false; uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
 uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
 uniform vec3 ledge_tone = vec3(0.9, 0.9, 0.9);
 uniform vec3 grass_tone = vec3(0.45, 0.76, 0.80);
@@ -142,6 +142,11 @@ void fragment() {
 	trod *= road_tone;
 	float rim = smoothstep(0.30, 0.44, e.r + (n3 - 0.5) * 0.16) * (1.0 - smoothstep(0.48, 0.62, e.r + (n3 - 0.5) * 0.16));
 	col = mix(col, col * vec3(0.80, 0.74, 0.66), rim * 0.55);
+	if (market_street) {
+		vec3 clay = vec3(0.48,0.322,0.192) * (0.92+0.16*n2);
+		trod = mix(trod,clay,0.58);
+		way = smoothstep(0.24,0.70,e.r+0.20*(n3-0.5));
+	}
 	col = mix(col, trod, way);
 
 	// Щебень: на голой земле пятнами лежит мелкий камень — земля не бывает пустой.
@@ -455,7 +460,68 @@ func _art(path: String) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+const Quarter = preload("res://view/megiddo_quarter.gd")
+var quarter := false
+var show_channels := false
+var paused_street := false
+var verge: MeshInstance3D
+
+func switch_quarter() -> void:
+	quarter = not quarter
+	if is_instance_valid(verge): verge.visible=quarter
+	for key in _standing:
+		_standing[key][0].queue_free()
+	_standing.clear()
+	for person in visitors:
+		person.queue_free()
+	visitors.clear()
+	_dirty = true
+var visitors: Array[Node3D] = []
+var walk_seconds := 0.0
+
+func _market_walk(delta: float) -> void:
+	if not is_instance_valid(verge):
+		verge=MeshInstance3D.new()
+		verge.mesh=Quarter.street_edge(relief, RISE)
+		verge.material_override=_build_mat
+		_town.add_child(verge)
+	verge.visible=true
+	if visitors.is_empty():
+		var shoe=Quarter.feet()
+		for i in 10:
+			var node := MeshInstance3D.new()
+			node.mesh = Quarter.visitor(i)
+			node.material_override = _build_mat
+			_town.add_child(node)
+			visitors.append(node)
+			for side in [-1,1]:
+				var limb=MeshInstance3D.new()
+				limb.mesh=shoe
+				limb.material_override=_build_mat
+				limb.position=Vector3(.012*side,.046,0)
+				node.add_child(limb)
+	walk_seconds += delta
+	for i in visitors.size():
+		var u := walk_seconds * (0.44 + .041 * (i%4)) + i * 2.53
+		var pos := Vector2(49.5 + .135 * (1 if i%2 else -1), 44.6+pingpong(u,8.7))
+		var heading := 0.0 if fposmod(u,17.4) < 8.7 else PI
+		if i>=7:
+			pos = Vector2(44.5+pingpong(u,9.0),47.52+.13*(i-8))
+			heading = PI*.5 if fposmod(u,18.0)<9 else -PI*.5
+		visitors[i].position=Vector3(pos.x,relief.height_at(pos)*RISE+.006*absf(sin(u*22)),pos.y)
+		visitors[i].rotation=Vector3(0,heading,.043*sin(u*22))
+
+		visitors[i].get_child(0).rotation.x=sin(u*22)*.51
+		visitors[i].get_child(1).rotation.x=-sin(u*22)*.51
+
 func set_world(new_world: RefCounted) -> void:
+	if is_instance_valid(verge):
+		verge.queue_free()
+		verge=null
+	for person in visitors:
+		person.queue_free()
+	visitors.clear()
+	quarter = new_world.map_name == "megiddo" and "--quarter" in OS.get_cmdline_user_args()
 	if world != null and world.changed.is_connected(_mark_dirty):
 		world.changed.disconnect(_mark_dirty)
 	world = new_world
@@ -513,6 +579,9 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_sync()
 	_sync_people()
+	if quarter:
+		_market_walk(0.0 if paused_street else delta)
+	_works.visible = not quarter or show_channels
 	_sync_herds(delta)
 	# Ветер шагает вместе с погодой (view/weather_view.gd); без неё — сам.
 	if weather == null:
@@ -643,6 +712,7 @@ func _sync() -> void:
 		_build_stones()
 		_build_grass()
 		_build_fauna()
+	_land_mat.set_shader_parameter("market_street", quarter)
 	_sync_town()
 	_sync_works()
 	var blocks_key := hash(world.roads)
@@ -1319,7 +1389,9 @@ func _sync_town() -> void:
 	for at: int in world.houses:
 		var hs: Dictionary = world.houses[at]
 		var c := Vector2i(at % world.width, at / world.width)
-		if hs["people"] > 0:
+		if quarter:
+			wanted["h%d" % at] = ["house", 1, c, 3 + (at % 2), 1.0]
+		elif hs["people"] > 0:
 			wanted["h%d" % at] = ["house", 1, c, hs["level"], 1.0, (1 if hs["thirst"] > 0 else 0) + (2 if hs["hunger"] > 0 else 0)]
 		else:
 			wanted["h%d" % at] = ["plot", 1, c, 0, 1.0]
@@ -1337,9 +1409,9 @@ func _sync_town() -> void:
 		var size: int = want[1]
 		var origin: Vector2i = want[2]
 		var pick: int = map_view._cell_hash(origin) % 5
-		var mesh_key := [type, size, pick, want[3], want[4], 0]
+		var mesh_key := [type, size, pick, want[3], want[4], int(quarter)]
 		if not _meshes.has(mesh_key):
-			var kit = Build3D.parts(type, size, pick, want[3], want[4])
+			var kit = Quarter.parts(type, size, pick, want[3], want[4]) if quarter else Build3D.parts(type, size, pick, want[3], want[4])
 			_meshes[mesh_key] = [kit.mesh(), Water3D.mesh(Water3D.from_pools(kit.pools)), kit.plants]
 		var node := MeshInstance3D.new()
 		node.mesh = _meshes[mesh_key][0]
@@ -1383,6 +1455,21 @@ func _sync_town() -> void:
 				_podium_mat.albedo_color = Build3D.STONE.darkened(0.12)
 				_podium_mat.roughness = 1.0
 			podium.material_override = _podium_mat
+			if quarter:
+				if not _meshes.has(["earth",size]):
+					var base := Build3D.Kit.new()
+					base.box(Vector3(0,-.04,0),Vector3(size-.069,.039,size-.069),Build3D.MUD)
+					_meshes[["earth",size]]=base.mesh()
+				var ground := MeshInstance3D.new()
+				ground.mesh = _meshes[["earth",size]]
+				ground.material_override = _build_mat
+				node.add_child(ground)
+				box.size.x -= .036
+				box.size.z -= .036
+				var course := MeshInstance3D.new()
+				course.mesh = Quarter.terrace(size,deep)
+				course.material_override = _build_mat
+				node.add_child(course)
 			node.add_child(podium)
 		if want.size() > 5 and want[5] > 0:
 			var sign_key := ["alarm", want[5]]
@@ -1485,7 +1572,7 @@ func _sync_people() -> void:
 			_meshes[key] = Build3D.figure(kind, cloth).mesh()
 		node.mesh = _meshes[key]
 		var bob := absf(sin(walker["at"] * TAU)) * 0.015
-		node.transform = Transform3D(Basis(Vector3.UP, atan2(b.x - a.x, b.y - a.y)).scaled(Vector3.ONE * PERSON), Vector3(g.x, relief.height_at(g) * RISE + bob, g.y))
+		node.transform = Transform3D(Basis(Vector3.UP, atan2(b.x - a.x, b.y - a.y)).scaled(Vector3.ONE * (0.625 if quarter else PERSON)), Vector3(g.x, relief.height_at(g) * RISE + bob, g.y))
 		node.visible = true
 
 
