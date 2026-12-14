@@ -4671,7 +4671,7 @@ func _test_hybrid() -> void:
 	land._sync_reach()
 	_check(full.visible and light.visible and full.visibility_range_end == 46.0 and light.visibility_range_begin == 46.0,
 		"гибрид: с перспективой копии снова меняются по расстоянию до камеры")
-	for group: Node3D in [land._plants, land._stones, land._fauna]:
+	for group: Node3D in [land._plants, land._stones, land._grass, land._fauna]:
 		group.free()
 	land.free()
 

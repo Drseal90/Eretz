@@ -474,6 +474,8 @@ func _set_3d(on: bool) -> void:
 		if seen != Iso.NO_CELL:
 			world3d.focus(seen, true)
 	elif world.in_bounds(world3d.seen_cell()):
+		# Compute the flat map center without the 3D projection.
+		relief.lens = null
 		camera.position = relief.center(world3d.seen_cell())
 	_mode3d = on
 	_orbiting = false
