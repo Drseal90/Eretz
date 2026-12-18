@@ -188,15 +188,15 @@ func audience_hall():
 	match plan:
 		0:
 			# Central royal textile canopy above the reception room.
-			shade62(0,-1.568,2.544,1.293,1.996,.641,RED)
+			shade62(0,-1.568,2.852,1.504,1.996,1.121,RED)
 			for s in [-1,1]: banner(s*1.702,.946,-.274,.413,.942)
 		1:
 			for s in [-1,1]:
 				var x=1.762*s
-				arbor59(x,-.987,1.012,2.401,2.39,.506,false)
-				for end in [-1,1]: box(x,2.973,-.987+end*.777,1.019,.057,.099,WOOD)
-				box(x,2.766,.209,.967,.154,.061,WOOD)
-				drape(x,2.58,.237,.806,.491,WOOL,1)
+				arbor59(x,-.987,1.012,2.401,2.39,.692,false)
+				for end in [-1,1]: box(x,3.102,-.987+end*.777,1.019,.057,.099,WOOD)
+				box(x,2.964,.209,.967,.154,.061,WOOD)
+				drape(x,2.729,.237,.806,.574,WOOL,1)
 		2:
 			# Long open sun screen above the outer portico.
 			for j in 6: post((j-2.5)*.754,2.169,1.783,2.226,NATIVE,.069)

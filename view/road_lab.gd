@@ -5,7 +5,7 @@ var homes=preload("res://view/housing_lab.gd").new()
 var port=preload("res://view/harbor.gd").new()
 var quarter="--quarter" in OS.get_cmdline_user_args()
 var shot_index=0
-var slot="user://quarter76.dat" if quarter else "user://homes76.dat"
+var slot="user://quarter77.dat" if quarter else "user://homes77.dat"
 var m=Trails.new()
 var game
 var land
@@ -295,7 +295,7 @@ func save():
 
 func restore():
 	var source=slot
-	if slot=="user://homes76.dat" and not FileAccess.file_exists(slot):
+	if slot=="user://homes77.dat" and not FileAccess.file_exists(slot):
 		var prior="user://../ERETZ_HOUSING_54/homes54.dat"
 		if FileAccess.file_exists(prior): source=prior
 		for version in [43,42,41,40]:

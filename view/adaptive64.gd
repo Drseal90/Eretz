@@ -1,7 +1,8 @@
 extends "res://view/skyline63.gd"
-const Reduced=preload("res://view/range76.gd")
+const Reduced=preload("res://view/range77.gd")
 const Plan75=preload("res://view/plan75.gd")
 const Manor=preload("res://view/estate76.gd")
+const Royal=preload("res://view/royal77.gd")
 static var map_dense
 static var map_material
 var lod=-1
@@ -11,7 +12,7 @@ func build(l,n,land=null,variant=0):
 	super.build(l,n,land,variant)
 	if not land: return
 	original=get_children()
-	for ch in original: ch.scale.y=[1.,1.,1.,.83,1.075,1.16,1.22,1.][l]
+	for ch in original: ch.scale.y=Royal.HEIGHT[plan] if l==7 else [1.,1.,1.,.83,1.075,1.16,1.22,1.][l]
 	for ch in original:
 		ch.visibility_range_end=0.
 		if l==4:
@@ -165,3 +166,13 @@ func mineral(mat):
 	if rank==5 and mat in [LIME,ROOF]: return color.lerp(Color("fff1d8"),.59)
 	if rank==3 and mat==ROOF: return color.lerp(Color("eed4a5"),.38)
 	return color
+
+
+func audience_hall():
+	super.audience_hall()
+	for p in Royal.parts(plan):
+		part=1 if p[4]>1.91 else 0
+		var y=(p[4]+p[5])*.5
+		box(p[0],y,p[1],p[2],p[5]-p[4],p[3],[CUT,LIME,WOOD,SHADE,RED,FLAX,REED][p[6]])
+		if p[6]==Royal.DARK: timber_screen(p[0],y,-2.365,p[2],p[5]-p[4])
+	part=0

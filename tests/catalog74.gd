@@ -64,9 +64,9 @@ func run():
 			var r=t.size(l)*.5
 			print("MODEL ",key," ",names[k]," ",bounds," ",m.tris," ",signature)
 			if bounds.position.x<-r-.001 or bounds.end.x>r+.001 or bounds.position.z<-r-.001 or bounds.end.z>r+.001: push_error("OVERFLOW "+key+" "+str(bounds))
-			for side in (3 if l in [5,6] else 1):
-				var span=[0.,2.64,2.95,3.99,4.55,4.93,5.78,7.04][l]
-				var aim=[0.,.429,.316,.474,.737,1.023,1.077,1.182][l]
+			for side in (3 if l in [6,7] else 1):
+				var span=[0.,2.64,2.95,3.99,4.55,4.93,5.96,7.94][l]
+				var aim=[0.,.429,.316,.474,.737,1.023,1.35,1.87][l]
 				var at=origin+Vector3(0,aim,0)
 				if l in [4,5]: aim+=.137
 				var a=deg_to_rad(-19. if l==4 else 20.)
@@ -75,7 +75,7 @@ func run():
 				if side==1:
 					b=deg_to_rad(73.)
 					a=0.
-					span=t.size(l)*1.23
+					span=t.size(l)*1.32
 				cam.set_orthogonal(span,.1,110)
 				cam.global_position=at+27*Vector3(sin(a)*cos(b),sin(b),cos(a)*cos(b))
 				cam.look_at(at)

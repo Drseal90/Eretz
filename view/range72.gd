@@ -41,7 +41,7 @@ func palace():
 		0:
 			# Central raised chamber, recessed side rooms, open processional approach.
 			hall(0,-1.563,2.736,1.472,1.994,SLIP,EARTH,4)
-			span68(0,-1.566,2.643,1.397,1.994,2.698,MADDER,true)
+			span68(0,-1.566,2.862,1.511,1.994,3.109,MADDER,true)
 			runner(0,1.428,1.142,1.529,.06,MADDER)
 			mass(0,-.589,4.319,.888,1.486,1.676,WOOD,BASKET)
 			for s in [-1,1]:
@@ -59,13 +59,13 @@ func palace():
 				var x=1.777*s
 				hall(x,-.977,1.098,2.645,2.414,STONE,EARTH,2)
 				mass(x,-.977,1.113,2.66,1.106,1.223,WOOD)
-				span68(x,-.988,1.092,2.573,2.414,2.935,BASKET)
+				span68(x,-.988,1.092,2.573,2.414,3.077,BASKET)
 				for t in [-1,1]:
-					mass(x,-.991+t*.817,1.094,.143,2.973,3.013,WOOD)
+					mass(x,-.991+t*.817,1.094,.143,3.102,3.126,WOOD)
 					pier(x+t*.337,.652,.049,1.174)
 				mass(x,.533,1.141,.609,1.159,1.288,WOOD,EARTH)
 				mass(x,.784,.659,.135,.708,1.403,MADDER)
-				mass(x,.307,.838,.14,2.321,2.964,FLEECE)
+				mass(x,.307,.838,.14,2.321,3.091,FLEECE)
 				pier(.735*s,-.644,h,1.455)
 				mass(2.189*s,1.288,.196,1.86,floor_y,.784,TAN,STONE)
 				mass(1.896*s,1.427,.332,.859,.048,.294,WOOD)
@@ -91,4 +91,3 @@ func palace():
 				mass(s*1.308,1.605,.49,.112,.678,1.607,MADDER)
 				mass(s*2.112,-1.646,.214,1.198,2.058,2.381,CHALK)
 				mass(s*1.196,1.243,.426,.464,.031,.478,VINE)
-
