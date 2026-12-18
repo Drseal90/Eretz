@@ -1,6 +1,6 @@
 extends "res://view/porch.gd"
 
-func hull82(side):
+func hull82(side,city=false):
 	begin()
 	# Cross-sections taper and rise towards both stems.
 	for j in 22:
@@ -21,6 +21,7 @@ func hull82(side):
 			box(.234*s,.455,side*(.42+.224*j),.208,.18,.199,WOOD,0.,1.28)
 			box(.234*s,.55,side*(.42+.224*j),.033,.015,.206,FLAX)
 	if side>0:
+		part=1
 		pole(0,1.52,.049,.057,2.44,WOOD)
 		for y in [.96,2.48]:
 			rod(Vector3(-1.19,y,.119),Vector3(1.19,y,.119),.061,WOOD)
@@ -29,6 +30,7 @@ func hull82(side):
 			rod(Vector3(0,2.64,.05),Vector3(s*.434,.41,.32),.017,REED)
 		rod(Vector3(0,2.67,.05),Vector3(0,.69,1.59),.017,REED)
 		# Woven panels with a convex, reefed lower edge.
+		part=2
 		for j in 18:
 			var x=(j-8.5)*.121
 			for k in 14:
@@ -37,11 +39,35 @@ func hull82(side):
 				var arch=.311-.096*x*x
 				var z=.133+arch*sin(PI*v)+.013*cos(j*2.)
 				var dye=RED if j in [0,2,8,9,15,17] or k in [0,13] else FLAX
-				shape(Vector3(x,y,z),Vector3(.124,.125,.033),dye,Vector3(atan(arch*PI*cos(PI*v)/1.49),0,0),0,.96+.05*(j%2))
+				shape(Vector3(x,y,z),Vector3(.124,.125,.033),ASH if city and dye==RED else dye,Vector3(atan(arch*PI*cos(PI*v)/1.49),0,0),0,.96+.05*(j%2))
 	else:
 		rod(Vector3(.42,.83,-.71),Vector3(.42,-.17,-1.74),.049,WOOD)
 		shape(Vector3(.42,.014,-1.57),Vector3(.084,.51,.154),WOOD,Vector3(.8,0,0))
 	complete()
+
+func signal_post():
+	begin()
+	for side in [-1,1]:
+		for z in [-.92,.0,.92]:
+			post(side*.43,z,-.35,.72,WOOD,.085)
+		rod(Vector3(side*.41,.42,-1.14),Vector3(side*.41,.42,1.14),.1,WOOD)
+	for j in 19: box(0,.49,(j-9)*.12,1.08,.095,.112,REED)
+	for z in [-.85,.85]:
+		for side in [-1,1]:
+			post(side*.47,z,.52,1.55,WOOD,.056)
+			rod(Vector3(side*.47,1.51,z),Vector3(0,1.91,z),.084,WOOD)
+	for j in 17:
+		for side in [-1,1]:
+			box(.306*side,1.71,(j-8)*.128,.81,.06,.132,RED if j%4==0 else FLAX,-side*.62)
+	pole(0,1.52,-1.21,.064,2.22,WOOD)
+	for j in 5: pole(0,2.49+j*.061,-1.21,.16+.027*j,.058,WOOD)
+	for j in 7: pole(.09*cos(j*2.),2.84+.039*(j%3),-1.21+.09*sin(j*2.),.061,.23+.066*(j%3),REED if j%2 else RED,36)
+	complete()
+	var light=OmniLight3D.new()
+	light.position=Vector3(0,2.97,-1.21)
+	light.light_color=Color("ffad50")
+	light.omni_range=3.3
+	add_child(light)
 
 func debris(loaded):
 	begin()

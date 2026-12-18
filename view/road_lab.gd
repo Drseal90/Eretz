@@ -41,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter82.dat" if quarter else "user://homes82.dat"
+var slot="user://quarter83.dat" if quarter else "user://homes83.dat"
 var m=Trails.new()
 var game
 var land
@@ -147,6 +147,7 @@ func setup(host):
 		for entry in [["Ветер · T","power"],["↶","left"],["↷","right"],["Песок · G","sand"],["Шторм · Shift+T","sea"],["Авто","reset"]]:
 			button(controls81,entry[0],weather81.bind(entry[1]))
 		if "--squall81" in OS.get_cmdline_user_args(): weather81("sea")
+		if "--beach83" in OS.get_cmdline_user_args(): game.wind.fixed_angle=-PI*.5
 		if "--sand81" in OS.get_cmdline_user_args(): weather81("sand")
 		conditions81()
 		box.hide()
@@ -224,8 +225,7 @@ func visit_plan(step):
 
 func handle(e):
 	if not ready_map or not visible: return false
-	if quarter and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
-		if fleet.collect(self,e.position): return true
+	if quarter and fleet.input83(self,e): return true
 	if quarter and e is InputEventKey and e.pressed and e.ctrl_pressed and e.keycode==KEY_J:
 		fleet.focus(self)
 		return true

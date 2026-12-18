@@ -61,8 +61,11 @@ func run():
 	h.game.wind.fixed_power=0.
 	for i in 250: advance(.1)
 	assert(not shelter.active and shelter.folded==0. and stall.get_node("Furnishings").visible)
-	var own=fleet.spawn(h,"Город",{},s.angle-2.1)
+	var own=fleet.ships[1]
 	var foreign=fleet.spawn(h,"Сидон",{"wood":4,"oil":5},s.angle+2.1)
+	for pair in [[s,Vector2(66,80)],[own,Vector2(38,87)],[foreign,Vector2(86,80)]]:
+		pair[0].auto=false
+		fleet.pilot.place(pair[0],pair[1])
 	var ages=port.ages.duplicate()
 	var trips=port.trips.duplicate()
 	h.weather81("sea")
