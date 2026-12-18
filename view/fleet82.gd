@@ -3,11 +3,8 @@ const Cutter=preload("res://view/cutter82.gd")
 var ships=[]
 var visuals=[]
 var label
-var trails={}
-var mesh=ImmediateMesh.new()
-var foam=StandardMaterial3D.new()
+var wake84=preload("res://view/wake84.gd").new()
 var age=0.
-var sample=0.
 var message=""
 var following=-1
 var last_target=Vector3.ZERO
@@ -22,15 +19,7 @@ func setup(h,body):
 	label=Label.new()
 	row.add_child(label)
 	label.add_theme_color_override("font_color",Color("ffe0a6"))
-	var water=MeshInstance3D.new()
-	h.land.add_child(water)
-	water.mesh=mesh
-	water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	foam.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	foam.vertex_color_use_as_albedo=true
-	foam.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	foam.cull_mode=BaseMaterial3D.CULL_DISABLED
-	foam.render_priority=4
+	wake84.setup(h)
 	spawn(h,"Тир",{"money":75,"stone":6})
 	start83(h,body,row)
 
@@ -65,8 +54,7 @@ func restore(h,data):
 	chosen=-1
 	notice=""
 	following=-1
-	trails.clear()
-	mesh.clear_surfaces()
+	wake84.clear(h)
 	message=""
 	for s in data: add_ship(h,s.duplicate(true))
 
@@ -163,16 +151,12 @@ func redeem(h,selected):
 func step(h,dt):
 	var sea=h.land.sea
 	age+=dt
-	sample-=dt
-	var record=sample<=0. and dt>0.
-	if record: sample=.11
 	var report=""
 	for i in ships.size():
 		var s=ships[i]
 		if s.phase=="taken": continue
 		var danger=sea.amp>=1.38 and (h.game.weather.sea_event or h.game.weather.force=="storm" or h.game.weather.rain()>.25)
 		pilot.move_ship(h,s,dt,danger)
-		if record and s.phase=="sail": track(i,s.pos,.46)
 		pose(h,s,visuals[i])
 		if i==chosen or chosen<0 and (report=="" or s.phase in ["shoal","beach","wreck"]):
 			report=s.origin+"  ·  "+STATES[s.phase]+"  ·  %d / 100"%ceili(s.hp)
@@ -187,55 +171,9 @@ func step(h,dt):
 	h.land.track_ship82=following>=0
 	button.text="Отпустить" if following>=0 else "К судну"
 	button.disabled=ships.all(func(item):return item.phase=="taken")
-	if record:
-		for j in h.port.hulls.size():
-			track(-1-j,h.port.hulls[j][0].position,.32)
-	if dt>0.: wakes(h)
+	wake84.step(h,ships,dt)
 	panel(h)
 	label.text=report+("   ·   Укрытие" if h.shelter.active else "")
-
-# World-space samples keep the two arms of the wake on the actual turn.
-func track(key,p,width):
-	if not trails.has(key): trails[key]=[]
-	var path=trails[key]
-	var pos=Vector3(p.x,0,p.z)
-	if path.size()>0 and path.back()[0].distance_to(pos)<.012: return
-	path.append([pos,age,width])
-
-func wakes(h):
-	mesh.clear_surfaces()
-	var started=false
-	for path in trails.values():
-		while path.size()>0 and age-path[0][1]>3.1: path.pop_front()
-		for side in [-1.,1.]:
-			var prev=[]
-			for j in range(1,path.size()):
-				var a=path[j-1]
-				var b=path[j]
-				var dir=b[0]-a[0]
-				var speed=dir.length()/maxf(.001,b[1]-a[1])
-				if speed>9. or b[1]-a[1]>.36:
-					prev=[]
-					continue
-				var t=age-b[1]
-				var across=Vector3(dir.z,0,-dir.x).normalized()*side
-				var center=b[0]+across*(b[2]+.32*t+.041*sin(9.*t+b[1]*4.))
-				center.y=h.land._sea_level+h.land.wave_height80(center)+.042
-				var alpha=clampf(speed,.0,1.)*(1.-t/3.1)*(.54+.19*sin(12.*b[1]))
-				var strip=[]
-				for k in [-1.,0.,1.]:
-					strip.append([center+across*k*(.09+.042*t),Color(.85,.99,1.,alpha if k==0. else 0.)])
-				if not prev.is_empty():
-					if not started:
-						mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,foam)
-						started=true
-					for k in 2:
-						for v in [prev[k],strip[k],strip[k+1],prev[k],strip[k+1],prev[k+1]]:
-							mesh.surface_set_color(v[1])
-							mesh.surface_add_vertex(v[0])
-				prev=strip
-	if started: mesh.surface_end()
-
 
 var pilot=preload("res://view/pilot83.gd").new()
 var chosen=-1
@@ -273,6 +211,13 @@ func start83(h,body,row):
 	ink.no_depth_test=true
 	var args=OS.get_cmdline_user_args()
 	var trader=ships[0]
+	if "--wake84" in args:
+		pilot.place(trader,Vector2(39.5,69.5))
+		pilot.route(trader,Vector2(69.5,69.5))
+		h.game.wind.fixed_power=.29
+	if "--raft84" in args:
+		h.port.step(h,16.3)
+		h.game.wind.fixed_power=.25
 	if "--beach83" in args:
 		trader.auto=false
 		pilot.place(trader,Vector2(44.5,68.5))
@@ -288,6 +233,7 @@ func start83(h,body,row):
 		chosen=1
 	elif "--ship82" in args: chosen=0
 	if chosen>=0: focus(h)
+	if "--wake84" in args: h.land.orbit.goal_dist=18.
 
 func tell(txt):
 	notice=txt

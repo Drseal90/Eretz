@@ -47,7 +47,7 @@ func run():
 	port.step(h,20.)
 	t.tick()
 	for i in 30: advance(.1)
-	assert(fleet.mesh.get_surface_count()==1 and s.hp==100.)
+	assert(fleet.wake84.active and s.hp==100.)
 	await shot("ship",s.pos+Vector3.UP,7.)
 	var stall=t.life.cached[["stall",0]]
 	await shot("market",stall.position+Vector3.UP*.72,6.)

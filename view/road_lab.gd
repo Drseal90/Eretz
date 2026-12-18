@@ -41,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter83.dat" if quarter else "user://homes83.dat"
+var slot="user://quarter84.dat" if quarter else "user://homes84.dat"
 var m=Trails.new()
 var game
 var land
@@ -759,3 +759,4 @@ func build_input(e):
 		held=false
 		if drag or i!=start: finish_build(c)
 	return true
+

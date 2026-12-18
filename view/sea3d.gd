@@ -11,7 +11,7 @@ extends RefCounted
 ##  - на дне играют солнечные блики (каустики) — привязаны к дну, а не к камере, гаснут
 ##    с глубиной, в дождь и в пыльную бурю;
 ##  - небо отражается тем сильнее, чем положе взгляд; на гребнях ряби — искры солнца;
-##  - пена — только у берега: у скал заметная, на песке редкая, в открытой воде её нет;
+##  - пена прибоя и следы судов с деформацией поверхности;
 ##  - кромка воды тихо набегает на берег и отходит (накат), за ней остаётся мокрый песок
 ##    (его рисует шейдер земли — общий кусок GLSL ниже).
 ## Что рисовать и когда — решает view/sea.gd (время, профиль, качество); здесь только
@@ -130,6 +130,12 @@ uniform sampler2D sea_depth_tex : hint_depth_texture, filter_nearest, repeat_dis
 uniform float sea_turn_a = 0.0;
 uniform float sea_turn_b = 0.0;
 uniform float sea_turn_mix = 0.0;
+uniform sampler2D wake_map84 : filter_linear, repeat_disable;
+uniform bool wake_live84 = false;
+float wakeHeight84(vec2 uv){
+	vec2 h84=textureLod(wake_map84,uv,0.).rg;
+	return (h84.r-h84.g)*.071;
+}
 uniform sampler2D sea_foam_tex : filter_linear_mipmap, repeat_enable;
 uniform float sea_tile = 1.6;
 uniform float sea_amp = 0.85;
@@ -173,6 +179,7 @@ void vertex() {
 		// The coarse horizon skirt and the map meet at a common zero-height seam.
 		vec2 to_rim=min(g,sea_map_size-g);
 		dy*=smoothstep(0.,1.6,min(to_rim.x,to_rim.y));
+		if(wake_live84) dy+=wakeHeight84(g/sea_map_size)*smoothstep(.12,.74,d);
 		VERTEX.y+=dy;
 		wp.y+=dy;
 	}
@@ -329,6 +336,16 @@ void fragment() {
 		vec2 gradwind81=-.096*mix(dirs81.xy*sw81.x,dirs81.zw*sw81.y,state81.y);
 		slope-=ocean80*state81.z*mix(gradwind81,toward80*exposure81(g)*(.67*sin(front80)+.32*sin(2.*front80)),inner80);
 	}
+	vec3 wake84=vec3(0.);
+	if(wake_live84 && side<.5){
+		vec2 pos84=g/sea_map_size;
+		vec2 dx84=vec2(.061,0.)/sea_map_size;
+		vec2 dy84=dx84.yx;
+		wake84=textureLod(wake_map84,pos84,0.).rgb;
+		vec2 grad84=vec2(wakeHeight84(pos84+dx84)-wakeHeight84(pos84-dx84),
+			wakeHeight84(pos84+dy84)-wakeHeight84(pos84-dy84))/.122;
+		slope+=grad84*.69*smoothstep(.04,.55,depth);
+	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// Путь взгляда в воде: преломлённый луч идёт до дна.
@@ -463,12 +480,23 @@ void fragment() {
 		float white80=curl80*(1.-smoothstep(.56,4.8,edge))*(.68+.25*hard80);
 		white80+=spill80*(.16+.75*hit80)*(.42+.58*fizz80);
 		white80+=hard80*(1.-smoothstep(.25,1.58,edge))*fizz80*(.35*rebound80+.45*hit80);
-		white80+=smoothstep(.865-.14*state81.w,.999,open80)*(1.-inner80)*smoothstep(.42,.74,cloud80)*fizz80*(.39+.51*state81.w);
+		float whitecaps84=smoothstep(.54,1.43,state81.z);
+		white80+=whitecaps84*smoothstep(.865-.14*state81.w,.999,open80+.14*(cloud80-.5))*(1.-inner80)*smoothstep(.42,.74,cloud80)*fizz80*(.39+.51*state81.w);
 		float strength81=smoothstep(.025,.89,state81.z);
 		foam*=strength81;
 		foam+=white80*ocean80*strength81*(.58+.65*sea_foam)*mix(1.,exposure81(g),inner80);
 		col=mix(col,col*vec3(.42,.57,.65)+vec3(.016,.039,.054),state81.w*ocean80);
-		col+=vec3(.049,.145,.153)*ocean80*strength81*(.5+.5*mix(open80,ridge80,inner80))*smoothstep(.0,.68,edge);
+		col+=vec3(.049,.145,.153)*ocean80*strength81*(.5+.5*mix(open80*(.48+.52*cloud80),ridge80,inner80))*smoothstep(.0,.68,edge);
+	}
+	if(wake_live84 && side<.5){
+		float ridge84=wake84.r-wake84.g;
+		vec2 foamUV84=g*.365+drift.yx*2.4;
+		float patches84=texture(sea_foam_tex,foamUV84).g;
+		float broken84=smoothstep(.16,.58,lace*.76+patches84*.52);
+		float water84=smoothstep(.025,.48,depth);
+		float white84=(.084+.83*broken84)*wake84.b+.165*max(0.,ridge84)*broken84;
+		col+=water84*(vec3(.065,.181,.198)*ridge84+vec3(.016,.085,.102)*wake84.b);
+		foam+=white84*water84;
 	}
 	foam = clamp(foam, 0.0, 1.0);
 	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));
@@ -662,7 +690,7 @@ static func build(fld: Dictionary, level: float, chunk: int) -> Array[ArrayMesh]
 					var b := Vector3(i + 1, y, j)
 					var c := Vector3(i + 1, y, j + 1)
 					var d := Vector3(i, y, j + 1)
-					var divs:=2 if w==96 else 1
+					var divs:=4 if w==96 else 1
 					var step:=1.0/divs
 					for iz in divs:
 						for ix in divs:
