@@ -6,6 +6,15 @@ const COST=8
 const TIME=8.
 const LEG=12.
 var closed81=false
+var blocked89=[false,false]
+func navigable89(h,k):
+	if endpoints.size()!=4 or h.w.shore89.is_empty(): return true
+	var depth=h.fleet.pilot.field.depth
+	for j in 17:
+		var p=endpoints[k].lerp(endpoints[k+2],j/16.)
+		var i=floori(p.z)*96+floori(p.x)
+		if i<0 or i>=9216 or depth[i]<.18: return false
+	return true
 var count=0
 var remaining=0.
 var queued=0
@@ -53,9 +62,10 @@ func order(h):
 func status(h):
 	button.disabled=count+queued>=4 or h.w.goods_total("wood")<COST
 	label.text="Верфь · "+("ещё %d с · " % ceili(remaining) if queued else "")+"Плоты %d/4 · Рейсы %d / %d" % [count,trips[0],trips[1]]
+	if not closed81 and blocked89.has(true): label.text+=" · Мель на переправе"
 func connect_ports(h,map):
 	for k in 2:
-		if trips[k]==0 or closed81: continue
+		if trips[k]==0 or closed81 or blocked89[k]: continue
 		var a=h.w.index_of(DOCKS[k])
 		var b=h.w.index_of(DOCKS[k+2])
 		if not a in map or not b in map or map[a]==map[b]: continue
@@ -94,7 +104,10 @@ func step(h,dt):
 	if closed81:
 		status(h)
 		return
+	for k in 2:
+		blocked89[k]=not navigable89(h,k)
 	for j in count:
+		if blocked89[j%2]: continue
 		var old=floori(ages[j]/LEG)
 		ages[j]+=dt*clampf(1.-.38*sea.gust81-.28*dust,.44,1.)
 		for n in range(old+1,floori(ages[j]/LEG)+1): deliver(h,j%2,n%2==1)

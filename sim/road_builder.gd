@@ -29,6 +29,9 @@ func quote(m,a,b,target,vertical=false,auto_path=false):
 			return q
 		prev=i
 		if i in m.bridges: continue
+		if target>0 and m.w.unusable89(i):
+			q.error=m.w.refusal89(m.w.cell_of(i))
+			return q
 		var old=m.level(i)
 		if (target==0 and old>=3) or (target>old):
 			q.changes.append(i)
@@ -40,6 +43,9 @@ func quote(m,a,b,target,vertical=false,auto_path=false):
 
 func apply(m,q):
 	if q.error!="" or q.cost>m.stock or not m.jobs.is_empty(): return false
+	if q.target>0:
+		for i in q.changes:
+			if m.w.unusable89(i): return false
 	var before={}
 	for i in q.changes:
 		var s=m.state(i)

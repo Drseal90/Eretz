@@ -114,7 +114,7 @@ func check(c,l,old):
 		var y=h.ground(i).y
 		low=minf(low,y)
 		q.height=maxf(q.height,y)
-		if h.w.beach_blocks(p): q.error=h.w.BEACH_REFUSAL
+		if h.w.beach_blocks(p): q.error=h.w.refusal89(p)
 		elif h.quarter and h.port.inside(p): q.error="Здесь работает верфь"
 		elif i in life.reserved and life.reserved[i]!=old: q.error="Место для будущего двора"
 		elif i in taken and taken[i]!=old: q.error="Здесь уже есть дом"
@@ -124,6 +124,10 @@ func check(c,l,old):
 			if i in line.path: q.error="Участок пересекает маршрут"
 		for job in h.m.jobs:
 			if job[0]==i: q.error="Идёт укладка дороги"
+	for i in ids:
+		if h.w.unusable89(i):
+			q.error=h.w.refusal89(h.w.cell_of(i))
+			return q
 	if q.height-low>.65: q.error="Слишком крутой склон"
 	return q
 
@@ -210,6 +214,9 @@ func restore(data,state={}):
 func apply(q):
 	if q.error!="": return
 	var h=host.get_ref()
+	if q.rank:
+		for i in q.ids:
+			if h.w.beach_blocks(h.w.cell_of(i)): return
 	life.remember()
 	var inherited=life.families.get(q.old,{}).duplicate(true)
 	if h.builder.history.size()>32: h.builder.history.pop_front()

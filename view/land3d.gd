@@ -755,6 +755,7 @@ var _water_mat: ShaderMaterial
 ## Море (view/sea.gd — время, профиль, качество; view/sea3d.gd — картинка).
 var sea: RefCounted = Sea.new()
 ## Игра на паузе — рябь стоит.
+var coast_paused89 := false
 var sea_paused := false
 var _sea: Node3D
 ## Горы из фотографий (ERETZ Mountain Engine): состояние и выключатель — view/mountain.gd,
@@ -1004,7 +1005,7 @@ func _process(delta: float) -> void:
 	_land_mat.set_shader_parameter("wet_film",saturation)
 	if _stone_mat: _stone_mat.set_shader_parameter("wet_film",rock_wet)
 	if gravel_material: gravel_material.set_shader_parameter("wet_film",rock_wet)
-	_sync_sea(delta, rain)
+	_sync_sea(0. if coast_paused89 else delta, rain)
 	_sync_mountains(delta, rain)
 	for species in _flora_mats:
 		if not nature_mode or not nature_paused: wind.apply(_flora_mats[species])

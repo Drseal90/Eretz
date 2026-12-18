@@ -448,7 +448,16 @@ func apron(g:Vector2)->float:
 	var k:=y*stride+x
 	return lerpf(lerpf(_apron[k],_apron[k+1],p.x-x),lerpf(_apron[k+stride],_apron[k+stride+1],p.x-x),p.y-y)
 
+var offsets89=PackedFloat32Array()
 func height_at(g: Vector2) -> float:
+	var baseline=original89(g)
+	if offsets89.is_empty(): return baseline
+	var x=clampf(g.x-.5,0.,94.99999)
+	var y=clampf(g.y-.5,0.,94.99999)
+	var j=int(y)*96+int(x)
+	return baseline+lerpf(lerpf(offsets89[j],offsets89[j+1],x-int(x)),lerpf(offsets89[j+96],offsets89[j+97],x-int(x)),y-int(y))/.41
+
+func original89(g:Vector2)->float:
 	var h:=bedrock_at(g)
 	if _apron.is_empty(): return h
 	var fan:=apron(g)

@@ -143,6 +143,7 @@ func plan(path):
 	var total=0
 	for i in path:
 		if i in bridges: continue
+		if w.unusable89(i): return false
 		var target=clampi(level(i)+1,4,6)
 		if level(i)==6 and cells[i].hp>=99.: continue
 		total+=COST[target]
@@ -155,6 +156,7 @@ func plan(path):
 
 func work():
 	if jobs.is_empty(): return
+	if w.unusable89(jobs[0][0]): return
 	var job=jobs.pop_front()
 	var s=state(job[0])
 	s.built=job[1]
@@ -163,7 +165,7 @@ func work():
 	refresh(job[0])
 	dirty=true
 
-func bridge(c):
+func bridge(c,restoring=false):
 	if not w.in_bounds(c) or c.x<61 or w.terrain_at(c)!=T.WATER: return false
 	var a=c
 	var b=c
@@ -172,6 +174,7 @@ func bridge(c):
 	if not w.in_bounds(a) or not w.in_bounds(b) or b.x-a.x>7: return false
 	var start=w.index_of(a)
 	var end=w.index_of(b)
+	if not restoring and (w.unusable89(start) or w.unusable89(end)): return false
 	if not net.has_point(start) or not net.has_point(end) or net.has_point(start+1) or stock<6*(end-start-1): return false
 	stock-=6*(end-start-1)
 	for i in range(start+1,end):

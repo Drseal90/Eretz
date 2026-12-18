@@ -410,6 +410,8 @@ var decor87=[]
 var prior87={}
 func refresh87():
 	if decor87.is_empty(): return
+	# The next ocean upload and a new house mesh should not occupy the same frame.
+	if h.quarter and h.rate>0 and h.fleet.hydro.ocean.elapsed+h.get_process_delta_time()>=.05: return
 	var item=decor87.pop_back()
 	var old=item[0]
 	var key=item[1]

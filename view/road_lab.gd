@@ -40,8 +40,13 @@ func conditions81():
 	var target="авто" if is_nan(air.fixed_power) else str(roundi(air.fixed_power*100.))+"%"
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
+	if not w.change89.is_empty() and w.in_bounds(game._hover):
+		var i=w.index_of(game._hover)
+		if w.unusable89(i): weather_label.text+="   ·   "+("Размыв" if w.change89[i]>1. else "Затопление")
+		elif w.shore89[i]>0.:
+			weather_label.text+="   ·   Глубина %.2f м"%fleet.pilot.field.depth[i]
 var shot_index=0
-var slot="user://quarter88.dat" if quarter else "user://homes88.dat"
+var slot="user://quarter89.dat" if quarter else "user://homes89.dat"
 var m=Trails.new()
 var game
 var land
@@ -60,7 +65,10 @@ func update_resources():
 var box=VBoxContainer.new()
 var start=-1
 var mode=0
-var rate=1
+var rate=1:
+	set(value):
+		rate=value
+		if quarter and land: land.coast_paused89=value==0
 var elapsed=0.
 var redraw=0.
 var worker=0.
@@ -347,10 +355,21 @@ func demo():
 
 func save():
 	if not ready_map: return
-	var file=FileAccess.open(slot,FileAccess.WRITE)
+	var marine={}
+	if quarter:
+		marine=fleet.hydro.ocean.snapshot89(self)
+		if marine.is_empty():
+			hint.text="Не удалось записать состояние моря"
+			return
+	var file=FileAccess.open(slot+".tmp",FileAccess.WRITE)
 	if not file: return
-	file.store_var([m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot(),w.treasury,fleet.ships])
+	file.store_var([m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot(),w.treasury,fleet.ships,marine])
+	file.flush()
+	var status=file.get_error()
 	file.close()
+	if status!=OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))!=OK:
+		hint.text="Ошибка записи карты"
+		return
 	hint.text="Карта и ресурсы сохранены"
 
 func restore():
@@ -361,15 +380,29 @@ func restore():
 	var file=FileAccess.open(source,FileAccess.READ)
 	if not file: return
 	var data=file.get_var()
-	if not data is Array or data.size()!=17: return
+	file.close()
+	if not data is Array or data.size() not in [17,18]: return
+	var state89=null
+	if quarter and data.size()==18:
+		state89=fleet.hydro.ocean.decode89(data[17])
+		if state89==null:
+			hint.text="Повреждена запись моря"
+			return
 	for c in data[12]:
 		for i in homes.area(c,data[12][c]):
-			if w.beach_blocks(w.cell_of(i)):
+			if data.size()==17 and w.beach_cell(w.cell_of(i),true):
 				hint.text=w.BEACH_REFUSAL
 				return
 	if not w.load_harvest(data[10]): return
 	w.treasury=data[15]
-	if quarter: fleet.restore(self,data[16])
+	if quarter:
+		fleet.restore(self,data[16])
+		if state89!=null and not fleet.hydro.ocean.restore89(self,data[17],state89):
+			hint.text="Рельеф сохранения несовместим с картой"
+			return
+		advance88=false
+		homes.life.daily88=false
+		homes.life.stage88=-1
 	builder.history.clear()
 	homes.restore({})
 	for i in m.cells:
@@ -390,7 +423,7 @@ func restore():
 		port.status(self)
 	m.stock=100000
 	for i in data[5]:
-		if not m.net.has_point(i): m.bridge(w.cell_of(i))
+		if not m.net.has_point(i): m.bridge(w.cell_of(i),true)
 	m.cells=data[0]
 	m.lines=data[1]
 	m.jobs=data[2]
@@ -402,7 +435,7 @@ func restore():
 	for i in m.cells:
 		if m.net.has_point(i): m.refresh(i)
 	draw_map()
-	hint.text="Карта и ресурсы загружены"
+	hint.text="Карта, ресурсы и берег загружены"
 
 func ground(i):
 	var p=Vector2(w.cell_of(i))+Vector2(.5,.5)

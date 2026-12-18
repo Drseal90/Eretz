@@ -4,10 +4,55 @@ const T=preload("res://sim/terrain.gd")
 var grid=AStarGrid2D.new()
 var field
 var coast=[]
+var fair89=PackedFloat32Array()
+var docks89=[]
+var mask89=PackedFloat32Array()
+var coast_dirty89=false
+func update89(h,depths,distances,water,open):
+	field.depth=depths
+	field.shore=distances
+	if mask89!=water:
+		mask89=water
+		coast_dirty89=true
+	if fair89==open: return
+	var first=fair89.is_empty()
+	for i in 9216:
+		if not first and fair89[i]==open[i]: continue
+		var c=h.w.cell_of(i)
+		if c.x<2 or c.y<2 or c.x>=94 or c.y>=94: continue
+		if h.w.terrain[i]==T.SEA: grid.set_point_solid(c,open[i]<.5)
+	fair89=open
+	for s in h.fleet.ships:
+		if s.phase!="sail" or s.course.is_empty(): continue
+		for q in s.course:
+			if not valid(Vector2i(q.floor())):
+				var dest=s.course.back()
+				s.course.clear()
+				s.auto=false
+				if not route(s,dest): h.hint.text="Фарватер обмелел · выберите новый курс"
+				break
+
+func refresh_coast89():
+	coast_dirty89=false
+	coast.clear()
+	for i in field.shore.size():
+		if field.shore[i]<=0. or field.shore[i]>.6: continue
+		var c=Vector2i(i%96,i/96)
+		if c in docks89: continue
+		for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var q=c+d
+			if q.x<0 or q.x>=96 or q.y<0 or q.y>=96 or q in docks89: continue
+			var b=q.y*96+q.x
+			if field.shore[b]<0. and field.rock[b]<.75:
+				coast.append(Vector2(c)+Vector2(.5,.5)+Vector2(d)*.5)
 var size=Vector2i.ZERO
 
 func build(h):
-	field=h.land._sea_field
+	field=h.land._sea_field.duplicate()
+	fair89=PackedFloat32Array()
+	mask89=PackedFloat32Array()
+	docks89=h.port.DOCKS
+	coast_dirty89=false
 	size=Vector2i(h.w.width,h.w.height)
 	grid.region=Rect2i(Vector2i.ZERO,size)
 	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -38,6 +83,7 @@ func normal(p):
 	var z=Vector2(0,.85)
 	return Vector2(Sea.at(field,p+x)[0]-Sea.at(field,p-x)[0],Sea.at(field,p+z)[0]-Sea.at(field,p-z)[0]).normalized()
 func beach(p,wind):
+	if coast_dirty89: refresh_coast89()
 	var best=INF
 	var target=p
 	for q in coast:
@@ -126,6 +172,13 @@ func move_ship(h,s,dt,danger):
 			if not s.own: route(s,Vector2(69.5,91.5))
 		return
 	if s.phase!="sail": return
+	if not fair89.is_empty() and depth[1]<1.19:
+		s.phase="shoal"
+		s.waited=0.
+		s.course.clear()
+		s.auto=false
+		s.serviced=false
+		return
 	var velocity=Vector2.ZERO
 	if s.auto and not danger:
 		s.angle+=dt*.18*(1.-.46*sea.gust81)

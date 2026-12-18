@@ -257,6 +257,7 @@ func check_road(c: Vector2i) -> String:
 		return REFUSE_OUT
 	if not is_free(c):
 		return REFUSE_OCCUPIED
+	if unusable89(index_of(c)): return refusal89(c)
 	if not Terrain.can_road(terrain_at(c)):
 		return REFUSE_TERRAIN
 	return ""
@@ -276,6 +277,7 @@ func place_road(c: Vector2i) -> String:
 func check_gate(c: Vector2i) -> String:
 	if not in_bounds(c):
 		return REFUSE_OUT
+	if unusable89(index_of(c)): return refusal89(c)
 	if not Terrain.can_road(terrain_at(c)):
 		return REFUSE_TERRAIN
 	return ""
@@ -322,23 +324,37 @@ func place_roadblock(c: Vector2i) -> String:
 
 const SHORE_ONLY = ["shipyard", "ferry", "fishing_pier", "dock", "sea_export_warehouse"]
 const BEACH_REFUSAL = "Пляж · оставьте одну клетку между зданием и водой"
-func beach_cell(c: Vector2i) -> bool:
+var shore89=PackedFloat32Array()
+var change89=PackedFloat32Array()
+const FLOODED89="Затоплено · дождитесь спада воды"
+const LOST89="Размытый берег · грунт ниже уровня моря"
+func unusable89(i:int)->bool:
+	return not change89.is_empty() and change89[i]>0.
+func refusal89(c:Vector2i)->String:
+	if in_bounds(c) and unusable89(index_of(c)):
+		return LOST89 if change89[index_of(c)]==2. else FLOODED89
+	return BEACH_REFUSAL
+
+func beach_cell(c: Vector2i,original=false) -> bool:
 	if map_name != "more_stend" or width != 96: return false
 	for dx in range(-1,2):
 		for dy in range(-1,2):
 			var p := c + Vector2i(dx,dy)
-			if in_bounds(p) and terrain_at(p) in [Terrain.SEA,Terrain.WATER,Terrain.SPRING]: return true
+			if not in_bounds(p): continue
+			if original or shore89.is_empty():
+				if terrain_at(p) in [Terrain.SEA,Terrain.WATER,Terrain.SPRING]: return true
+			elif shore89[index_of(p)]>0 or terrain_at(p)==Terrain.SPRING: return true
 	return false
 
 func beach_blocks(c: Vector2i, kind: String = "house") -> bool:
-	return kind not in SHORE_ONLY and beach_cell(c)
+	return (in_bounds(c) and unusable89(index_of(c))) or (kind not in SHORE_ONLY and beach_cell(c))
 
 func check_house(c: Vector2i) -> String:
 	if not in_bounds(c):
 		return REFUSE_OUT
 	if not is_free(c):
 		return REFUSE_OCCUPIED
-	if beach_blocks(c): return BEACH_REFUSAL
+	if beach_blocks(c): return refusal89(c)
 	if not Terrain.can_build(terrain_at(c)):
 		return REFUSE_TERRAIN
 	return ""
@@ -399,7 +415,7 @@ func check_building(type: String, origin: Vector2i) -> String:
 	for c in cells:
 		if not is_free(c):
 			return REFUSE_OCCUPIED
-		if beach_blocks(c,type): return BEACH_REFUSAL
+		if beach_blocks(c,type): return refusal89(c)
 		if not Terrain.can_build(terrain_at(c)):
 			return REFUSE_TERRAIN
 		if level_at(c) != lv:

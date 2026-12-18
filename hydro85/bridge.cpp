@@ -23,8 +23,13 @@ static void solve(void*,void*,const GDExtensionConstVariantPtr* args,GDExtension
     FN(GetVariantToTypeConstructor,"get_variant_to_type_constructor")(floats)(values,const_cast<void*>(args[0]));
     auto data=FN(PackedFloat32ArrayOperatorIndex,"packed_float32_array_operator_index")(values,0);
     if(data[0]==-86.f)surf86::update(basin,data);
+    else if(data[0]==-89.f||data[0]==-90.f){
+        FN(VariantGetIndexed,"variant_get_indexed")(args[0],Ocean87::SAVE-1,check,&valid,&oob);
+        destroy(check);
+        if(valid&&!oob)ocean.state89(basin,data,data[0]==-90.f);
+    }
     else if(data[0]==-88.f){
-        FN(VariantGetIndexed,"variant_get_indexed")(args[0],Ocean87::META+31,check,&valid,&oob);
+        FN(VariantGetIndexed,"variant_get_indexed")(args[0],Ocean87::PACK-1,check,&valid,&oob);
         destroy(check);
         if(valid&&!oob)ocean.exchange(basin,data);
     }

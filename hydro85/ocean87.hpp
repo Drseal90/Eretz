@@ -23,7 +23,7 @@ struct Ocean87 {
     std::array<int,S> layers{};
     std::vector<int> water,wet;
     #include "environment88.inc"
-    std::array<float,META+32> out{},published{};
+    #include "coast89.inc"
     Force inbox{},input{};
     std::mutex lock;
     std::condition_variable cv;
@@ -60,6 +60,11 @@ struct Ocean87 {
             inv[i]=1.f/((inv[i-1]>0)+(inv[i+1]>0)+(inv[i-N]>0)+(inv[i+N]>0)+1+(inv[i+S]>0));
         }
         setup88(map);
+        std::copy_n(map,A,baseShore.begin());std::copy_n(map+A,A,baseDepth.begin());
+        draft.fill(0);shore89();published=out;
+        start89();
+    }
+    void start89(){
         worker=std::thread([this]{
             std::unique_lock<std::mutex> l(lock);
             for(;;){
@@ -156,7 +161,7 @@ struct Ocean87 {
             out[a]=v[b].x;out[a+1]=v[b].z;out[a+2]=v[b].y;out[a+3]=v[b].c;
             peak=std::max(peak,std::abs(height[j]));deep=std::max(deep,std::abs(v[b].y));
         }
-        weather88(f);
+        weather88(f);advance89();
         for(int j:water){out[4*j+2]=height[j];out[4*j+3]=foam[j];}
         out[META]=++steps;out[META+1]=water.size();out[META+2]=wet.size();
         out[META+4]=peak;out[META+5]=deep;
