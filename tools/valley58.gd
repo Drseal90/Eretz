@@ -55,4 +55,4 @@ static func expand(old):
 			if w.terrain[y*w.width+x]==T.SEA:
 				w.terrain[y*w.width+x]=T.SAND
 				break
-	return w
+	return preload("res://tools/coast79.gd").grow(w)

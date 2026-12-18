@@ -37,9 +37,9 @@ static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdr
 				if not water:
 					var source=high[roundi(edge.y*sub)*stride+roundi(edge.x*sub)]
 					var height=noise.get_noise_2d(p.x,p.y)
-					var coast=(22.5+5.0*sin(p.x/9.0))*(2.27 if size==87 else 1.)
+					var coast=(22.5+5.0*sin(p.x/9.0))*(2.56 if size==96 else 1.)
 					var margin=coast-p.y
-					if size==87 and p.x>75.: margin=minf(margin,82.-p.x-.108*p.y)
+					if size==96 and p.x>75.: margin=minf(margin,90.-p.x-.108*p.y)
 					var ridge=smoothstep(4.,24.,margin)*(1.0+smoothstep(16.,56.,d))
 					var ranges=pow(1.0-absf(height),2)*(.5+.5*sin(.36*p.y+.08*p.x+height*3.0))
 					var valley=.38+.62*smoothstep(-.8,.75,sin(p.x*.173+p.y*.085)+height*.54)
@@ -69,7 +69,3 @@ static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdr
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return mesh
-
-
-
-

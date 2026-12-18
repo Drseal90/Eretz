@@ -11,9 +11,9 @@ const LOTS=[
 	# Two pairs, opposite entrances on rows 32 and 39, joined along z=36.
 	[10,36,4,2],[13,36,5,2],[10,39,5,0],[13,39,4,0],
 	[5,31,2,1],[4,35,3,1],[4,39,4,0],
-	[8,43,3,2],[12,42,2,2],[16,42,1,2],[18,44,2,1],
+	[8,43,3,2],[11,42,2,2],[16,42,1,2],[18,44,2,1],
 	[18,36,2,1],[22,31,3,0],[27,31,2,0],[30,30,3,0],
-	[23,35,3,0],[27,34,2,2],[22,40,1,2]]
+	[23,35,3,0],[27,34,2,2],[18,42,1,1]]
 const STREETS=[
 	[3,16,31,16,4],[15,16,25,16,5],
 	[2,21,8,21,3],[8,21,8,22,3],[8,22,25,22,3],
@@ -77,6 +77,10 @@ static func plant_district(t,h):
 			push_error("Plot "+str(c)+" "+q.error)
 			continue
 		q.turn=address[3]
+		if c in t.Plans.SHOWCASE:
+			var code=t.Plans.SHOWCASE[c]
+			assert(q.rank==code/100)
+			q.plan=code%100-1
 		t.put(q)
 		var f=t.life.families[c]
 		f.age=7+j%8

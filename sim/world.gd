@@ -320,11 +320,25 @@ func place_roadblock(c: Vector2i) -> String:
 
 # --- Жильё ---
 
+const SHORE_ONLY = ["shipyard", "ferry", "fishing_pier", "dock", "sea_export_warehouse"]
+const BEACH_REFUSAL = "Пляж · оставьте одну клетку между зданием и водой"
+func beach_cell(c: Vector2i) -> bool:
+	if map_name != "more_stend" or width != 96: return false
+	for dx in range(-1,2):
+		for dy in range(-1,2):
+			var p := c + Vector2i(dx,dy)
+			if in_bounds(p) and terrain_at(p) in [Terrain.SEA,Terrain.WATER,Terrain.SPRING]: return true
+	return false
+
+func beach_blocks(c: Vector2i, kind: String = "house") -> bool:
+	return kind not in SHORE_ONLY and beach_cell(c)
+
 func check_house(c: Vector2i) -> String:
 	if not in_bounds(c):
 		return REFUSE_OUT
 	if not is_free(c):
 		return REFUSE_OCCUPIED
+	if beach_blocks(c): return BEACH_REFUSAL
 	if not Terrain.can_build(terrain_at(c)):
 		return REFUSE_TERRAIN
 	return ""
@@ -385,6 +399,7 @@ func check_building(type: String, origin: Vector2i) -> String:
 	for c in cells:
 		if not is_free(c):
 			return REFUSE_OCCUPIED
+		if beach_blocks(c,type): return BEACH_REFUSAL
 		if not Terrain.can_build(terrain_at(c)):
 			return REFUSE_TERRAIN
 		if level_at(c) != lv:

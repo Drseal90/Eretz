@@ -1,6 +1,6 @@
 extends RefCounted
 # East valley. Positive signed distances indicate water, in map cells.
-const SIZE=87
+const SIZE=96
 const SPRING=Vector2(69.5,5.5)
 static func axis(z:float)->float:
 	return 67.4+2.25*cos((z-5.)*.42)+.47*sin(.87*z)
@@ -19,4 +19,3 @@ static func shore(p:Vector2)->float:
 	return maxf(pool,channel)-.49*maxf(b,0.)+.09*maxf(-b,0.)+irregular
 static func weight(p:Vector2)->float:
 	return (1.-smoothstep(22.7,29.,p.y))*(1.-smoothstep(3.,5.4,absf(p.x-axis(p.y))))
-

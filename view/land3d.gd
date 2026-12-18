@@ -390,8 +390,8 @@ void fragment() {
 			gloss=.43*film*(1.-smoothstep(-.02,.14,sf.r));
 			relief_mm*=1.-film;
 			// Soft sunlit band of dry sand just above the wash.
-			float beach=smoothstep(-1.8,-.66,sf.r+.2*(n1-.5))*(1.-smoothstep(-.56,-.12,sf.r));
-			col*=1.+vec3(.033,.078,.112)*beach*soft*(1.-lagoon);
+			float beach=smoothstep(-2.35,-.84,sf.r+.2*(n1-.5))*(1.-smoothstep(-.56,-.12,sf.r));
+			col*=1.+vec3(.13,.21,.27)*beach*soft*(1.-.38*lagoon);
 			vec3 shallows=dryCoast*vec3(.96,.94,.91);
 			col=mix(col,shallows,soft*smoothstep(-.82,-.14,sf.r)*.49);
 			col*=1.-.05*wash*soft;
@@ -892,7 +892,7 @@ func set_world(new_world: RefCounted) -> void:
 	if world != null and world.changed.is_connected(_mark_dirty):
 		world.changed.disconnect(_mark_dirty)
 	world = new_world
-	nature_available = world.map_name == "more_stend" and world.width in [64,76,87] and world.height==world.width and ("--nature" in OS.get_cmdline_user_args() or OS.get_cmdline_user_args().is_empty())
+	nature_available = world.map_name == "more_stend" and world.width in [64,76,87,96] and world.height==world.width and ("--nature" in OS.get_cmdline_user_args() or OS.get_cmdline_user_args().is_empty())
 	nature_mode = nature_available
 	world.changed.connect(_mark_dirty)
 	_dirty = true
@@ -1211,7 +1211,7 @@ func _build_land() -> void:
 				var here: Array = Sea.at(_sea_field, Vector2(float(i) / SUB, float(j) / SUB))
 				if here[0] > -0.5 and high[at] < _sea_level + 0.05:
 					high[at] = minf(high[at], _sea_level - 0.002 * smoothstep(-0.5, 0.0, here[0])) - Sea.bed_drop(here[1])
-	if nature_mode and w==87 and not _sea_field.is_empty():
+	if nature_mode and w==96 and not _sea_field.is_empty():
 		preload("res://view/riverbanks.gd").sculpt(_land,high,nx,SUB,_sea_field,_sea_level)
 		gravel_material=null
 		for rocks in _land.get_children():
@@ -1311,7 +1311,7 @@ func _build_land() -> void:
 func _prepare_sea() -> void:
 	_sea_field = {}
 	sea_problems = []
-	var fld: Dictionary = Sea.field(world,nature_mode and not ridges,nature_mode and world.width==87) if sea.enabled else {"cells": 0}
+	var fld: Dictionary = Sea.field(world,nature_mode and not ridges,nature_mode and world.width==96) if sea.enabled else {"cells": 0}
 	if fld["cells"] > 0:
 		var assets: Dictionary = SeaAssets.load_set()
 		if not assets["ok"]:
@@ -1709,7 +1709,7 @@ func _build_stones() -> void:
 		var at: Vector2 = spot[3]
 		if nature_mode and relief.apron(at)>.38: continue
 		# Leave the sculpted bank to the sorted river gravel.
-		if nature_mode and world.width==87 and (at.x>60. and at.y<25. or at.distance_to(Vector2(12.5,9.5))<5.) and Sea.at(_sea_field,at)[0]>-.54-spot[4]*.38: continue
+		if nature_mode and world.width==96 and (at.x>60. and at.y<25. or at.distance_to(Vector2(12.5,9.5))<5.) and Sea.at(_sea_field,at)[0]>-.54-spot[4]*.38: continue
 		if nature_mode and spot[4]>=.40 and hash(at)%100<38: continue
 		if nature_mode and spot[4]<.40:
 			var cluster=sin(at.x*.86+sin(at.y))+cos(at.y*1.38-at.x*.31)
@@ -2396,10 +2396,3 @@ func _spring(stone: RefCounted, water: Dictionary, c: Vector2i) -> void:
 			best = way
 	var path := _path(g, g + best * SPRING_BROOK, 0.30, 0.0, 0.3, 0.025)
 	Water3D.ribbon(water, path, 0.16, Water3D.FRESH, Water3D.FLOW, 0.6, true)
-
-
-
-
-
-
-

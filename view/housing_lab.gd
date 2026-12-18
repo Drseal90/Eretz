@@ -114,7 +114,8 @@ func check(c,l,old):
 		var y=h.ground(i).y
 		low=minf(low,y)
 		q.height=maxf(q.height,y)
-		if h.quarter and h.port.inside(p): q.error="Здесь работает верфь"
+		if h.w.beach_blocks(p): q.error=h.w.BEACH_REFUSAL
+		elif h.quarter and h.port.inside(p): q.error="Здесь работает верфь"
 		elif i in life.reserved and life.reserved[i]!=old: q.error="Место для будущего двора"
 		elif i in taken and taken[i]!=old: q.error="Здесь уже есть дом"
 		elif h.w.terrain[i] in [T.SEA,T.WATER,T.SPRING,T.ROCK] or not h.w.is_free(p): q.error="Нужна свободная суша"

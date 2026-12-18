@@ -5,7 +5,7 @@ var homes=preload("res://view/housing_lab.gd").new()
 var port=preload("res://view/harbor.gd").new()
 var quarter="--quarter" in OS.get_cmdline_user_args()
 var shot_index=0
-var slot="user://quarter78.dat" if quarter else "user://homes78.dat"
+var slot="user://quarter79.dat" if quarter else "user://homes79.dat"
 var m=Trails.new()
 var game
 var land
@@ -295,22 +295,19 @@ func save():
 
 func restore():
 	var source=slot
-	if slot=="user://homes78.dat" and not FileAccess.file_exists(slot):
-		var prior="user://../ERETZ_HOUSING_54/homes54.dat"
-		if FileAccess.file_exists(prior): source=prior
-		for version in [43,42,41,40]:
-			if source!=slot: break
-			var previous_slot="user://../ERETZ_CLEARING_%d/roads%d.dat" % [version,version]
-			if FileAccess.file_exists(previous_slot):
-				source=previous_slot
-				break
 	if not ready_map or not FileAccess.file_exists(source):
 		hint.text="Сначала сохраните сеть"
 		return
 	var file=FileAccess.open(source,FileAccess.READ)
 	if not file: return
 	var data=file.get_var()
-	if not data is Array or data.size() not in [11,12,13,14,15] or not w.load_harvest(data[10]): return
+	if not data is Array or data.size()!=15: return
+	for c in data[12]:
+		for i in homes.area(c,data[12][c]):
+			if w.beach_blocks(w.cell_of(i)):
+				hint.text=w.BEACH_REFUSAL
+				return
+	if not w.load_harvest(data[10]): return
 	builder.history.clear()
 	homes.restore({})
 	for i in m.cells:

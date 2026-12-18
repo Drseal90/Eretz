@@ -68,8 +68,8 @@ vec4 sea_field(vec2 g) {
 	if (!nature_lab) return original;
 	vec2 off = max(abs(g-sea_map_size*.5)-sea_map_size*.5,vec2(0.0));
 	float outside = max(off.x,off.y);
-	float coast = g.y - (22.5 + 5.0*sin(g.x/9.0))*(sea_map_size.x==87.0?2.27:1.0) + w.x*0.6;
-	if (sea_map_size.x==87.0 && g.x>75.0) coast=max(coast,g.x-82.0+.108*g.y);
+	float coast = g.y - (22.5 + 5.0*sin(g.x/9.0))*(sea_map_size.x==96.0?2.56:1.0) + w.x*0.6;
+	if (sea_map_size.x==96.0 && g.x>75.0) coast=max(coast,g.x-90.0+.108*g.y);
 	return mix(original,vec4(coast, clamp(coast*.77,0.0,22.0),0.0,0.0),smoothstep(0.0,5.0,outside));
 }
 
@@ -605,7 +605,3 @@ static func build(fld: Dictionary, level: float, chunk: int) -> Array[ArrayMesh]
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			result.append(mesh)
 	return result
-
-
-
-

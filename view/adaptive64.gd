@@ -1,5 +1,5 @@
 extends "res://view/skyline63.gd"
-const Reduced=preload("res://view/range78.gd")
+const Reduced=preload("res://view/range79.gd")
 const Plan75=preload("res://view/plan75.gd")
 const Manor=preload("res://view/estate76.gd")
 const Royal=preload("res://view/royal77.gd")
@@ -92,6 +92,10 @@ func pillared_house():
 		part=0
 func cottage():
 	super.cottage()
+	if plan==2:
+		part=1
+		shade62(-.447,-.436,.896,.916,.586,.512,RED)
+		box(.392,.957,-.709,.901,.196,.168,BRICK)
 	part=0
 	for s in [-1,1]:
 		box(.84*s,.086,-.074,.141,.223,1.654,BRICK)
@@ -142,12 +146,20 @@ func roof_point(i,j):
 		2: p.y+=.103*ridge*pow(cos(TAU*2.*u),2.)
 		3: p.y+=.091*j/16.
 		4: p.y+=ridge*(.124*pow(sin(TAU*u),2.)-.092*pow(cos(TAU*u),2.))
-		5: p.y+=.169*ridge*(1.-u)
+		5: p.y+=ridge*(.253*(1.-u)+.129*pow(sin(PI*u),2.))
 	return p
 
 
 func stair_house():
 	super.stair_house()
+	part=1
+	if plan==2:
+		shade62(-.226,-.837,2.124,.977,1.66,.425,RED)
+		box(-.228,2.132,-.837,.466,.034,.988,FLAX)
+		box(1.219,.894,-.217,.095,.177,.626,WOOD)
+	if plan==6:
+		shade62(-.771,-.431,1.096,1.736,1.834,.447,WOOL)
+		shade62(.327,-.602,1.054,1.384,1.552,.437,REED)
 	if plan==1:
 		part=1
 		box(-1.182,1.951,-.435,.186,.379,1.672,BRICK)

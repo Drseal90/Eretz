@@ -38,8 +38,8 @@ func panel(a,b,c,d,mat,tone=1.):
 				mat=WOOL if x<0. else REED
 				if absf(x)<.055: mat=ASH
 			5:
-				mat=REED if z<-.131 else WOOL
-				if absf(z+.071)<.079: mat=FLAX
+				mat=WOOL if z<-.467 or z>.052 else FLAX
+				if absf(z+.19)<.061: mat=REED
 	super.panel(a,b,c,d,mat,tone)
 func camp():
 	super.camp()
