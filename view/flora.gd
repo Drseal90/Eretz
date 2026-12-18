@@ -190,7 +190,7 @@ void vertex() {
 		// The crown lags the grass. Nearby tips move together while the
 		// petioles and the base of each trunk stay attached.
 		float wave=meadow_wave(foot.xz+wind_dir*(.45+.56*h));
-		float load=wind_power*(.46+.62*gust+.39*wave);
+		float load=wind_power*(.46+.62*gust+.39*wave)*(1.+.52*wind_power*wind_power);
 		float flex=h*h*(1.52-.52*h);
 		float limb=sin(t*2.12+seed*10.+dot(VERTEX.xz,vec2(3.7,2.9)));
 		float ripple=sin(t*5.9+ph*.91+.72*sin(t*2.42+ph*.52));

@@ -63,6 +63,7 @@ func connect_ports(h,map):
 		for i in map:
 			if map[i]==old: map[i]=map[a]
 func deliver(h,k,outbound):
+	if closed81: return
 	# Only consume a cargo if a receiving family has room.
 	var life=h.homes.life
 	var src=DOCKS[k if outbound else k+2]
@@ -88,13 +89,14 @@ func deliver(h,k,outbound):
 func step(h,dt):
 	var sea=h.land.sea
 	var dust=h.game.weather.dust()
-	if sea.amp>=1.38 or dust>.68: closed81=true
+	if sea.amp>=1.38 or dust>.68 or h.game.weather.sea_event or h.game.weather.force=="storm": closed81=true
 	elif sea.amp<1.05 and dust<.38: closed81=false
+	if closed81:
+		status(h)
+		return
 	for j in count:
 		var old=floori(ages[j]/LEG)
-		if closed81 and is_zero_approx(fposmod(ages[j],LEG)): continue
 		ages[j]+=dt*clampf(1.-.38*sea.gust81-.28*dust,.44,1.)
-		if closed81: ages[j]=minf(ages[j],(old+1)*LEG)
 		for n in range(old+1,floori(ages[j]/LEG)+1): deliver(h,j%2,n%2==1)
 	if queued>0:
 		remaining-=dt
@@ -130,8 +132,7 @@ func layout(life):
 		var craft=life.prop(["boat",j],"ferry",[life.Props.RED if j%2==0 else life.Props.WOOL],endpoints[j%2])
 		var pilot=life.prop(["pilot",j],"visitor",[life.Props.FLAX,false],craft.position)
 		var oar=life.prop(["oar",j],"sweep",[],craft.position)
-		var foam=life.prop(["wake",j],"ripples",[],craft.position)
-		hulls.append([craft,pilot,oar,foam])
+		hulls.append([craft,pilot,oar])
 	# Keep the two crossings and their approaches legible on the overview.
 	for key in life.used:
 		if (key is Array and key[0] in ["dock","bridge","boat","pilot","oar"]) or (key is String and key=="wharf"):
@@ -161,8 +162,3 @@ func animate(h):
 		var oar=hulls[j][2]
 		oar.position=ship.position+ship.basis*Vector3(.397,.471,.328)
 		oar.rotation=Vector3(.19*sin(ages[j]*3.8),yaw+.35*cos(ages[j]*3.8),0.)
-		var foam=hulls[j][3]
-		foam.visible=v>.04 and v<.96
-		foam.position=Vector3(ship.position.x,h.land._sea_level+.014+wave,ship.position.z)
-		foam.rotation.y=yaw+(PI if u>1. else 0.)
-		foam.scale.z=.83+.12*cos(ages[j]*5.)

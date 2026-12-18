@@ -772,6 +772,7 @@ func wave_height80(pos:Vector3)->float:
 	if not is_instance_valid(surf80): return 0.
 	return Surf80.height(Vector2(pos.x,pos.z),_sea_field,sea)
 ## Материалы моря: простое качество и полное.
+var track_ship82 := false
 var _sea_mats := {}
 var _sea_low := false
 var _noise_tex: ImageTexture
@@ -1029,7 +1030,7 @@ func _process(delta: float) -> void:
 		var lead=flock.get_child(2 if motion.quality>0 else 0)
 		orbit.goal_target=lead.position
 		orbit.target=lead.position
-	else:
+	elif not track_ship82:
 		orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
 	orbit.step(delta)
 	_sync_camera()

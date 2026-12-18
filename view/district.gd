@@ -339,7 +339,7 @@ func advance():
 		f.stock=maxi(0,f.stock-1)
 		if f.job<5 and not f.closed and f.age>=2:
 			union58.produce(self,c,3 if t.plots[c]==5 else 2)
-			if c in access: sellers.append(c)
+			if c in access and not h.shelter.active: sellers.append(c)
 	for c in families:
 		var f=families[c]
 		var best=null
@@ -392,6 +392,7 @@ func prop(key,method,args,pos):
 		result.begin()
 		result.callv(method,args)
 		result.finish_prop()
+		result.set_meta("role82",method)
 		if method=="well_square":
 			for ch in result.get_children(): ch.visibility_range_end=0.
 		cached[key]=result

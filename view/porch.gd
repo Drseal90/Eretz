@@ -237,6 +237,7 @@ func stall(dye):
 		for z in [-.31,.31]: post(s*.476,z,.024,.897,WOOD,.026)
 		rod(Vector3(s*.476,.89,-.38),Vector3(s*.476,.89,.38),.046,WOOD)
 		box(s*.336,.105,.171,.071,.181,.336,WOOD)
+	part=1
 	for j in 13:
 		var x=(j-6)*.086
 		var y=.909-.073*cos(x*3.)
@@ -247,8 +248,10 @@ func stall(dye):
 		drop_len=.145
 		box(x,y-.062,.417,.086,.136+.022*cos(j*2.),.027,cloth)
 		motion=0.
+	part=0
 	box(0,.199,.18,.902,.05,.364,WOOD)
 	box(0,.114,.35,.87,.159,.03,dye)
+	part=2
 	for i in 3:
 		var x=(i-1)*.273
 		pole(x,.253,.186,.123,.079,REED,106)

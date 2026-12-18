@@ -49,27 +49,22 @@ void vertex(){
 		float phase=dot(pos,wind_dir)*3.4-t*2.85;
 		float energy=wind_power*(.47+.64*wind_gust(pos)+.22*meadow_wave(pos));
 		float wave=sin(phase+1.7*p.y)+.37*sin(phase*1.82+4.2*p.x+3.*p.y);
-		float bend=energy*k;
+		vec3 breeze82=vec3(wind_dir.x,0.,wind_dir.y);
+		vec2 local82=vec2(dot(breeze82,normalize(MODEL_MATRIX[0].xyz)),dot(breeze82,normalize(MODEL_MATRIX[2].xyz)));
+		float bend=energy*k*(1.+.46*wind_power*wind_power);
 		if(kind==2. || kind==3. || kind>=7.){
 			float scale=kind==3.?1.35:1.04;
 			float lift=scale*bend*(.069+.047*wave);
-			float along=scale*bend*(.034*wind_dir.x+.047*wave);
-			if(kind>=7.){
-				VERTEX.x+=(kind==7.?1.:-1.)*lift;
-				VERTEX.z+=along;
-			}else{
-				VERTEX.z+=lift;
-				VERTEX.x+=along;
-			}
+			VERTEX.xz+=local82*lift+vec2(-local82.y,local82.x)*(.023*bend*wave);
 			VERTEX.y+=lift*k*.36;
 			NORMAL=normalize(NORMAL+vec3(.17*wave,-.32,0.)*bend*sign(NORMAL.z));
 		}else if(kind==4. || kind==5.){
 			float scale=kind==4.?.047:.082;
 			VERTEX.y+=scale*bend*wave;
-			VERTEX.xz+=wind_dir*(.02*bend);
+			VERTEX.xz+=local82*(.02*bend);
 			NORMAL=normalize(NORMAL+vec3(.08*wave,0.,.13*cos(phase))*bend);
 		}else{
-			VERTEX.xz+=wind_dir*(bend*(.058+.052*wave));
+			VERTEX.xz+=local82*(bend*(.058+.052*wave));
 			VERTEX.y+=bend*.047*sin(phase+7.*p.z);
 		}
 	}

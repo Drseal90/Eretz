@@ -4,6 +4,8 @@ const SCALE=16
 var homes=preload("res://view/housing_lab.gd").new()
 var port=preload("res://view/harbor.gd").new()
 var quarter="--quarter" in OS.get_cmdline_user_args()
+var fleet=preload("res://view/fleet82.gd").new()
+var shelter=preload("res://view/shelter82.gd").new()
 var weather_label=Label.new()
 func weather81(mode):
 	var air=game.wind
@@ -39,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter81.dat" if quarter else "user://homes81.dat"
+var slot="user://quarter82.dat" if quarter else "user://homes82.dat"
 var m=Trails.new()
 var game
 var land
@@ -53,6 +55,7 @@ var resources=Label.new()
 
 func update_resources():
 	resources.text="Дерево   %d      ·      Камень   %d" % [w.goods_total("wood"),w.goods_total("stone")]
+	if quarter: resources.text+="      ·      Казна   %d"%w.treasury
 
 var box=VBoxContainer.new()
 var start=-1
@@ -136,6 +139,7 @@ func setup(host):
 	if quarter:
 		preload("res://view/quayside.gd").plant_district(homes,self)
 		port.start(self,body)
+		fleet.setup(self,body)
 		body.add_child(weather_label)
 		weather_label.add_theme_color_override("font_color",Color("b8e4ec"))
 		var controls81=HBoxContainer.new()
@@ -220,6 +224,11 @@ func visit_plan(step):
 
 func handle(e):
 	if not ready_map or not visible: return false
+	if quarter and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+		if fleet.collect(self,e.position): return true
+	if quarter and e is InputEventKey and e.pressed and e.ctrl_pressed and e.keycode==KEY_J:
+		fleet.focus(self)
+		return true
 	if quarter and e is InputEventKey and e.pressed and not e.echo:
 		if not e.ctrl_pressed and not e.alt_pressed:
 			var actions={KEY_T:"sea" if e.shift_pressed else "power",KEY_BRACKETLEFT:"left",KEY_BRACKETRIGHT:"right",KEY_BACKSLASH:"reset"}
@@ -338,7 +347,7 @@ func save():
 	if not ready_map: return
 	var file=FileAccess.open(slot,FileAccess.WRITE)
 	if not file: return
-	file.store_var([m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot()])
+	file.store_var([m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot(),w.treasury,fleet.ships])
 	file.close()
 	hint.text="Карта и ресурсы сохранены"
 
@@ -350,13 +359,15 @@ func restore():
 	var file=FileAccess.open(source,FileAccess.READ)
 	if not file: return
 	var data=file.get_var()
-	if not data is Array or data.size()!=15: return
+	if not data is Array or data.size()!=17: return
 	for c in data[12]:
 		for i in homes.area(c,data[12][c]):
 			if w.beach_blocks(w.cell_of(i)):
 				hint.text=w.BEACH_REFUSAL
 				return
 	if not w.load_harvest(data[10]): return
+	w.treasury=data[15]
+	if quarter: fleet.restore(self,data[16])
 	builder.history.clear()
 	homes.restore({})
 	for i in m.cells:
@@ -529,9 +540,12 @@ func _process(delta):
 	for node in spans.values(): node.visible=land.nature_mode
 	pin.visible=start>=0 and visible and box.visible
 	var dt=0. if land.nature_paused or not land.nature_mode else delta*rate
+	var real_dt=delta if dt>0. else 0.
+	if quarter and dt>0.: shelter.warning(self,real_dt)
 	if dt>0.:
 		if quarter: port.step(self,dt)
-		for line in m.lines: m.move(line,dt)
+		if not shelter.active and not shelter.returning:
+			for line in m.lines: m.move(line,dt)
 		elapsed+=dt
 		worker+=dt
 		while worker>=.45:
@@ -548,6 +562,9 @@ func _process(delta):
 		if held and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and get_viewport().gui_get_hovered_control()!=null: choose(5)
 		preview(game._hover)
 	homes.tick()
+	if quarter:
+		shelter.update(self,real_dt)
+		fleet.step(self,real_dt)
 	redraw-=delta
 	if redraw>0.: return
 	redraw=.15

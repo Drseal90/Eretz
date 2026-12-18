@@ -502,8 +502,9 @@ static func wanted_goods(level: int) -> Array:
 ## Сколько товара лежит на всех складах.
 func load_harvest(data) -> bool:
 	if not data is Dictionary or not _has_numbers(data, ["wood","stone"]): return false
-	if data.wood < 0 or data.stone < 0: return false
-	harvested = {"wood": int(data.wood), "stone": int(data.stone)}
+	var inventory = _read_goods(data)
+	if inventory == null: return false
+	harvested = inventory
 	return true
 
 func goods_total(good: String) -> int:
