@@ -1,0 +1,26 @@
+Water columns 18195 wet voxels 173340
+5s RMS 0.00328587 max V 0.0196084 mean H 0.0049899 max H 0.0195356 deep W 0.00380245 deep curl L1 8.72836 regions 11
+10s RMS 0.110087 max V 0.425982 mean H 0.016119 max H 0.189872 deep W 0.0686023 deep curl L1 222.16 regions 14
+15s RMS 0.120811 max V 0.426189 mean H 0.0231601 max H 0.199895 deep W 0.073904 deep curl L1 353.043 regions 14
+20s RMS 0.123995 max V 0.429689 mean H 0.0239207 max H 0.183429 deep W 0.0765766 deep curl L1 416.241 regions 14
+25s RMS 0.125527 max V 0.424463 mean H 0.0177977 max H 0.163018 deep W 0.0749814 deep curl L1 453.29 regions 14
+30s RMS 0.126559 max V 0.424298 mean H 0.00725967 max H 0.137572 deep W 0.0752211 deep curl L1 481.209 regions 14
+35s RMS 0.127572 max V 0.429154 mean H -0.00425971 max H 0.148826 deep W 0.0778121 deep curl L1 503.554 regions 14
+40s RMS 0.106516 max V 0.413021 mean H -0.0231842 max H 0.163062 deep W 0.0679459 deep curl L1 458.575 regions 14
+45s RMS 0.132611 max V 0.500952 mean H -0.038734 max H 0.176024 deep W 0.0682576 deep curl L1 419 regions 14
+50s RMS 0.135926 max V 0.496764 mean H -0.0438159 max H 0.22981 deep W 0.0716337 deep curl L1 434.668 regions 14
+55s RMS 0.136709 max V 0.490891 mean H -0.0374531 max H 0.243142 deep W 0.0681693 deep curl L1 474.632 regions 14
+60s RMS 0.137411 max V 0.493803 mean H -0.0262517 max H 0.241012 deep W 0.0692781 deep curl L1 533.245 regions 14
+65s RMS 0.138079 max V 0.487923 mean H -0.016682 max H 0.219822 deep W 0.0708981 deep curl L1 586.159 regions 14
+70s RMS 0.138343 max V 0.497629 mean H -0.0127918 max H 0.208635 deep W 0.0675418 deep curl L1 617.085 regions 14
+75s RMS 0.138282 max V 0.488477 mean H -0.0160053 max H 0.207334 deep W 0.070405 deep curl L1 618.106 regions 14
+80s RMS 0.138216 max V 0.483121 mean H -0.0251824 max H 0.183634 deep W 0.0702042 deep curl L1 599.502 regions 14
+85s RMS 0.138257 max V 0.478354 mean H -0.0367104 max H 0.18522 deep W 0.0675682 deep curl L1 575.095 regions 14
+90s RMS 0.138128 max V 0.479707 mean H -0.0458368 max H 0.190665 deep W 0.0709681 deep curl L1 551.226 regions 14
+95s RMS 0.137868 max V 0.481995 mean H -0.0491366 max H 0.194864 deep W 0.0695008 deep curl L1 541.783 regions 14
+100s RMS 0.137447 max V 0.4844 mean H -0.0456113 max H 0.214526 deep W 0.0678695 deep curl L1 543.917 regions 14
+105s RMS 0.137223 max V 0.4982 mean H -0.0366076 max H 0.216718 deep W 0.0713024 deep curl L1 556.663 regions 14
+110s RMS 0.137366 max V 0.487547 mean H -0.0252383 max H 0.209131 deep W 0.0688022 deep curl L1 583.729 regions 14
+115s RMS 0.137705 max V 0.49993 mean H -0.0154659 max H 0.21549 deep W 0.068387 deep curl L1 609.511 regions 14
+120s RMS 0.137896 max V 0.487057 mean H -0.0110012 max H 0.203419 deep W 0.0713879 deep curl L1 623.476 regions 14
+PASS 2400 steps, wind reversal, no flux through solid faces
