@@ -41,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter86.dat" if quarter else "user://homes86.dat"
+var slot="user://quarter87.dat" if quarter else "user://homes87.dat"
 var m=Trails.new()
 var game
 var land
@@ -73,6 +73,7 @@ var trees={}
 var clearing=preload("res://view/clear_land.gd").new()
 
 func _exit_tree():
+	if road_job87.is_started(): road_job87.wait_to_finish()
 	if is_instance_valid(tour_caption) and not tour_caption.is_inside_tree(): tour_caption.free()
 	clearing.set_cursor(false)
 
@@ -466,13 +467,39 @@ func street_center(i):
 		p+=Vector2(dx,dy)
 	return p
 
-func draw_map():
+var roads_bound87=false
+var road_job87=Thread.new()
+
+static func paint87(target:Image,strokes:Array)->Image:
+	target.fill(Color.BLACK)
+	for entry in strokes:
+		var curves=entry[0]
+		var center:Vector2=entry[1]
+		var radius:float=entry[2]
+		var tone:Color=entry[3]
+		for curve in curves:
+			var steps=maxi(1,ceili(curve[0].distance_to(curve[1])*SCALE*1.4))
+			for n in steps+1:
+				var t=float(n)/steps
+				var at=curve[0].bezier_interpolate(curve[0].lerp(center,.57),curve[1].lerp(center,.57),curve[1],t)*SCALE
+				var r=radius*SCALE
+				for y in range(floori(at.y-r-1),ceili(at.y+r+1)):
+					for x in range(floori(at.x-r-1),ceili(at.x+r+1)):
+						if x<0 or x>=target.get_width() or y<0 or y>=target.get_height(): continue
+						var alpha=clampf(r+.65-Vector2(x+.5,y+.5).distance_to(at),0.,1.)*tone.r
+						if alpha>target.get_pixel(x,y).r: target.set_pixel(x,y,Color(alpha,tone.g,tone.b))
+	return target
+
+func draw_map(background=false):
+	if background and road_job87.is_started(): return
+	if road_job87.is_started(): road_job87.wait_to_finish()
+	var strokes=[]
+	var before87=Time.get_ticks_usec()
 	for i in spans.keys():
 		if i not in m.bridges:
 			spans[i].queue_free()
 			spans.erase(i)
 	m.dirty=false
-	img.fill(Color.BLACK)
 	for i in m.bridges:
 		if not quarter and not spans.has(i):
 			var deck=piece(land,Vector3(1.04,.09,.65),"956236",ground(i)-Vector3.UP*.045)
@@ -501,18 +528,14 @@ func draw_map():
 		else:
 			if ends.is_empty(): ends.append(center)
 			for end in ends: curves.append([center,end])
-		for curve in curves:
-			var steps=maxi(1,ceili(curve[0].distance_to(curve[1])*SCALE*1.4))
-			for n in steps+1:
-				var t=float(n)/steps
-				var at=curve[0].bezier_interpolate(curve[0].lerp(center,.57),curve[1].lerp(center,.57),curve[1],t)*SCALE
-				var r=radius*SCALE
-				for y in range(floori(at.y-r-1),ceili(at.y+r+1)):
-					for x in range(floori(at.x-r-1),ceili(at.x+r+1)):
-						if x<0 or x>=img.get_width() or y<0 or y>=img.get_height(): continue
-						var alpha=clampf(r+.65-Vector2(x+.5,y+.5).distance_to(at),0.,1.)*tone.r
-						if alpha>img.get_pixel(x,y).r: img.set_pixel(x,y,Color(alpha,tone.g,tone.b))
+		strokes.append([curves,center,radius,tone])
+	if background and roads_bound87:
+		# Worker owns the Image. Texture and scene tree stay on the main thread.
+		if road_job87.start(paint87.bind(img,strokes))==OK: return
+	paint87(img,strokes)
 	tex.update(img)
+	if "--profile87" in OS.get_cmdline_user_args(): print("road ",(Time.get_ticks_usec()-before87)*.001)
+	roads_bound87=true
 	var mats=[land._land_mat,land._grass_mat,land._stone_mat]
 	for species in land._flora_mats:
 		if preload("res://view/flora.gd").is_bush(species): mats.append(land._flora_mats[species])
@@ -535,6 +558,9 @@ func animals():
 
 func _process(delta):
 	if not ready_map: return
+	if road_job87.is_started() and not road_job87.is_alive():
+		img=road_job87.wait_to_finish()
+		tex.update(img)
 	if quarter: conditions81()
 	visible=land.visible and land.nature_mode and not game.engine_panel.visible
 	for node in actors: node.visible=land.nature_mode
@@ -570,9 +596,9 @@ func _process(delta):
 	if redraw>0.: return
 	redraw=.15
 	if dt>0.: animals()
-	if m.dirty:
+	if m.dirty and not road_job87.is_started():
 		homes.life.pending=true
-		draw_map()
+		draw_map(quarter and ClassDB.class_exists("EretzBasin85"))
 	stats.text="ЗЕМЛЯ    День %d   ×%d    Рейсы %d    Запас %d" % [m.day+1,rate,m.lines.size(),m.stock]
 	if mode in [6,7] or (mode==5 and not estimate.is_empty()): return
 	var c=game._hover

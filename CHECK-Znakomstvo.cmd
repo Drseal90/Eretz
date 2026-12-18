@@ -10,7 +10,7 @@ for %%T in (coast80 audit80 isolated80 angles80 weather81 controls82 city80 sett
  findstr /c:"ERROR:" "%APPDATA%\%%T.log" && goto failed
  findstr /c:"SHORE AND ROUTES VERIFIED" /c:"DONE" /c:"VERIFIED" "%APPDATA%\%%T.log" || goto failed
 )
-echo %APPDATA%\Godot\app_userdata\ERETZ_HOUSING_86
+echo %APPDATA%\Godot\app_userdata\ERETZ_HOUSING_87
 pause
 exit /b 0
 :failed

@@ -31,6 +31,7 @@ var movers=[]
 var links=[]
 var handoffs=[]
 var hot=false
+var lamps87=[]
 var cached={}
 var used={}
 var bazaar=preload("res://view/bazaar.gd").new()
@@ -403,11 +404,29 @@ func prop(key,method,args,pos):
 func walk(key,from,to,color,cargo=false):
 	var n=prop(key,"visitor",[color,cargo],from)
 	movers.append([n,from,to])
+# Keep the previous furnishings visible while daily stock changes are built.
+# A new rebuild invalidates the queue, including any demolished lots.
+var decor87=[]
+var prior87={}
+func refresh87():
+	if decor87.is_empty(): return
+	var item=decor87.pop_back()
+	var old=item[0]
+	var key=item[1]
+	if not cached.has(old) or not t.nodes.has(key[0]): return
+	var n=t.nodes[key[0]]
+	var fresh=prop(key,"family",item[2],n.position)
+	fresh.rotation.y=n.rotation.y
+	cached[old].queue_free()
+	cached.erase(old)
+	used.erase(old)
+
 func tick():
 	var night=h.elapsed>=10.5
 	if hot!=night:
 		hot=night
-		pending=true
+		for light in lamps87:
+			if is_instance_valid(light): light.visible=hot
 	if Props.silk:
 		h.land.wind.apply(Props.silk)
 		Props.silk.set_shader_parameter("clock_s",h.land.rain_clock)
@@ -415,8 +434,11 @@ func tick():
 		Props.silk.set_shader_parameter("evening",smoothstep(9.,12.,h.elapsed)*(1.-smoothstep(14.,15.,h.elapsed)))
 	if Props.warm: Props.warm.set_shader_parameter("evening",smoothstep(9.,12.,h.elapsed)*(1.-smoothstep(14.,15.,h.elapsed)))
 	if pending:
+		var before87=Time.get_ticks_usec()
 		rebuild()
+		if "--profile87" in OS.get_cmdline_user_args(): print("district ",(Time.get_ticks_usec()-before87)*.001)
 		pending=false
+	else: refresh87()
 	if h.quarter:
 		bazaar.animate(self)
 		h.port.animate(h)
@@ -428,6 +450,12 @@ func tick():
 		a[0].rotation.y=atan2(direction.x,direction.z)+(PI if u>.5 and not a[0].has_meta("parade") else 0.)
 		a[0].position=a[1].lerp(a[2],v)+Vector3.UP*(.021*absf(sin(u*62.8)))
 func rebuild():
+	decor87.clear()
+	prior87.clear()
+	for key in cached:
+		if key is Array and cached[key].get_meta("role82","")=="family":
+			prior87[key[0]]=key
+	lamps87.clear()
 	movers.clear()
 	used.clear()
 	links.clear()
@@ -452,7 +480,18 @@ func rebuild():
 			if f.age==3: prop([c,"gate"],"gate",[],pos).rotation.y=n.rotation.y
 		else:
 			var work=n.workshop if n.get("workshop")!=null else Vector2.ZERO
-			prop([c,l,n.style,n.get_meta("variant",0),work,f.job,mini(f.age,3),f.stock/2,f.stock>0,f.scar,str(f.pots),hot],"family",[l,n.style,f,hot,work,n.get_meta("variant",0)],pos).rotation.y=n.rotation.y
+			var key87=[c,l,n.style,n.get_meta("variant",0),work,f.job,mini(f.age,3),f.stock/2,f.stock>0,f.scar,str(f.pots)]
+			var old87=prior87.get(c)
+			if h.quarter and old87!=null and old87!=key87 and old87.slice(0,6)==key87.slice(0,6):
+				used[old87]=true
+				decor87.append([old87,key87,[l,n.style,f.duplicate(true),false,work,n.get_meta("variant",0)]])
+			else:
+				prop(key87,"family",[l,n.style,f,false,work,n.get_meta("variant",0)],pos).rotation.y=n.rotation.y
+			if f.age>=3 and f.stock:
+				var light=prop([c,"lamps87",l,n.style],"lamps87",[l,n.style],pos)
+				light.rotation.y=n.rotation.y
+				light.visible=hot
+				lamps87.append(light)
 		if l!=7 and f.age<2:
 			var door=pos+n.basis*Vector3(0,0,t.size(l)*.5)
 			walk([c,"arrival"],door+n.basis*Vector3(0,0,.8),door+n.basis*Vector3(0,0,-.11),Props.REED,true)

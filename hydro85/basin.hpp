@@ -10,7 +10,7 @@ struct Basin {
     static constexpr int R=6,N=96*R,count=N*N;
     static constexpr float dt=1.f/48,dx=1.f/R,k=dt/dx,g=2.55f;
     using Field=std::array<float,count>;
-    Field bed{},eta{},drag{},u{},v{},un{},vn{},qx{},qz{},mx{},mz{};
+    Field bed{},eta{},drag{},u{},v{},un{},vn{},qx{},qz{},mx{},mz{},cx{},cz{};
     std::vector<std::pair<int,int>> runs;
     double credit=0;
     static float sq(float a){return a*a;}
@@ -21,7 +21,7 @@ struct Basin {
     }
     void reset(const float* map){
         credit=0;runs.clear();
-        for(Field* f:{&eta,&bed,&u,&v,&un,&vn,&qx,&qz,&mx,&mz})f->fill(0);
+        for(Field* f:{&eta,&bed,&u,&v,&un,&vn,&qx,&qz,&mx,&mz,&cx,&cz})f->fill(0);
         for(int z=1;z<N-1;z++){
             int begin=-1;
             for(int x=1;x<N;x++){
@@ -71,14 +71,16 @@ struct Basin {
             float X=u[i],Z=v[i];
             float vz=.25f*(Z+v[i+1]+v[i-N]+v[i-N+1]);
             float ux=.25f*(X+u[i-1]+u[i+N]+u[i+N-1]);
-            float U=X-k*(g*(eta[i+1]-eta[i])+advect(u.data(),i,X,vz));
-            float V=Z-k*(g*(eta[i+N]-eta[i])+advect(v.data(),i,ux,Z));
+            // Advection by the slowly varying background current from the volume.
+            float ax=cx[i],az=cz[i];
+            float U=X-k*(g*(eta[i+1]-eta[i])+advect(u.data(),i,X+ax,vz+az));
+            float V=Z-k*(g*(eta[i+N]-eta[i])+advect(v.data(),i,ux+ax,Z+az));
             U=un[i]=mx[i]*std::clamp(U,-.85f,.85f);
             V=vn[i]=mz[i]*std::clamp(V,-.85f,.85f);
             // Shared face fluxes. A dry neighbour has zero normal flux.
             float H=bed[i]+eta[i];
-            qx[i]=U*.5f*(H+bed[i+1]+eta[i+1])+.021f*mx[i]*(eta[i]-eta[i+1]);
-            qz[i]=V*.5f*(H+bed[i+N]+eta[i+N])+.021f*mz[i]*(eta[i]-eta[i+N]);
+            qx[i]=U*.5f*(H+bed[i+1]+eta[i+1])+mx[i]*ax*eta[ax>0?i:i+1]+.021f*mx[i]*(eta[i]-eta[i+1]);
+            qz[i]=V*.5f*(H+bed[i+N]+eta[i+N])+mz[i]*az*eta[az>0?i:i+N]+.021f*mz[i]*(eta[i]-eta[i+N]);
         }
         for(auto [a,b]:runs)for(int i=a;i<b;i++){
             float h=eta[i]-k*(qx[i]-qx[i-1]+qz[i]-qz[i-N]);
@@ -88,7 +90,8 @@ struct Basin {
     }
     void run(float* data){
         // Header: duration (negative resets), number of 6-float path segments.
-        if(data[0]<0){reset(data+2);}
+        if(data[0]==-2.f){eta.fill(0);u.fill(0);v.fill(0);credit=0;}
+        else if(data[0]<0){reset(data+2);}
         else if(std::isfinite(data[0])&&std::isfinite(data[1])){
             credit+=std::min(.5f,data[0]);
             int steps=int((credit+1e-7)*48);

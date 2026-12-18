@@ -14,6 +14,7 @@ var quiet=0.
 var impacts=[]
 var pending=0.
 var available=false
+var ocean=preload("res://view/ocean87.gd").new()
 
 func setup(h):
 	if not ClassDB.class_exists("EretzBasin85"):
@@ -48,6 +49,11 @@ func reset(h):
 		buffer[9218+j]=grid.depth[j]
 		buffer[18434+j]=rock[j]
 	field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
+	if "--dump87" in OS.get_cmdline_user_args():
+		var file=FileAccess.open("user://bed87.bin",FileAccess.WRITE)
+		file.store_buffer(buffer.slice(2,27650).to_byte_array())
+		file.close()
+	ocean.reset(h)
 	var img=Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array())
 	texture=ImageTexture.create_from_image(img)
 	live=false
@@ -56,6 +62,9 @@ func reset(h):
 		mat.set_shader_parameter("use85",true)
 
 func height(p:Vector2)->float:
+	return local_height(p)+ocean.value(p,2)
+
+func local_height(p:Vector2)->float:
 	if not live: return 0.
 	var q=p*6.-Vector2(.5,.5)
 	var x=clampi(floori(q.x),0,N-2)
@@ -110,6 +119,7 @@ func step(h,ships,dt):
 	if not available: return
 	if terrain!=h.land._sea_map: reset(h)
 	if dt<=0.: return
+	ocean.step(h,dt)
 	elapsed+=dt
 	pending+=dt
 	var ticks=floori(elapsed*HZ+.000001)
@@ -137,7 +147,11 @@ func step(h,ships,dt):
 		if live:
 			field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
 			texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))
-			if quiet>30.: reset(h)
+			if quiet>30.:
+				buffer[0]=-2.
+				field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
+				texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))
+				live=false
 	for j in ships.size():
 		var s=ships[j]
 		if s.phase in ["sail","split","wreck"] and not s.landed:

@@ -112,6 +112,10 @@ func reset(h):
 func launch(h,key,point,dir,strength,rock):
 	var slot=zones.find(null)
 	if slot<0: return
+	var volume=h.fleet.hydro.ocean
+	var current=volume.flow(point)
+	strength=clampf(strength*(1.+volume.value(point,2)*.84-current.dot(dir)*.23),.05,1.12)
+	dir=(dir+current*.27).normalized()
 	serial=serial%900000+1
 	var zone={id=serial,key=key,at=point,n=dir,age=0.,force=strength,rock=rock,hit=false,seen={},foam=0.}
 	zones[slot]=zone

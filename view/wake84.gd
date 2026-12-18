@@ -111,7 +111,7 @@ func step(h,ships,dt):
 	for i in packets.size():
 		var a=packets[i]
 		var v=a[1]
-		a[0]+=drift*dt*minf(1.,a[2])
+		a[0]+=(drift+h.fleet.hydro.ocean.flow(a[0])*.58)*dt*minf(1.,a[2])
 		var p=a[0]
 		instances.set_instance_transform_2d(i,Transform2D(Vector2(v.y,-v.x)*SCALE*4.45,v*SCALE*4.45,p*SCALE))
 		instances.set_instance_custom_data(i,Color(a[2],a[3],a[4],a[5]))

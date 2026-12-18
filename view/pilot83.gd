@@ -106,7 +106,7 @@ func move_ship(h,s,dt,danger):
 		if s.phase=="wreck" and not s.landed:
 			if s.end==Vector2.ZERO: s.end=beach(p,wind)
 			var toward=(s.end-p).normalized()
-			var flow=(toward+wind*.35*toward.distance_to(-wind)*.5).normalized()
+			var flow=(toward+h.fleet.hydro.ocean.flow(p)*.58+wind*.35*toward.distance_to(-wind)*.5).normalized()
 			var speed=(.49+.48*sea.amp)*(.84+.26*sin(sea.cycles81*TAU))
 			var next=p+flow*minf(p.distance_to(s.end),speed*dt)
 			if Sea.at(field,next)[0]<.08 or p.distance_to(s.end)<.13:
@@ -144,6 +144,7 @@ func move_ship(h,s,dt,danger):
 			s.course.clear()
 			return
 	var drift=wind*surge*1.49
+	if danger or velocity.length()>.01: drift+=h.fleet.hydro.ocean.flow(p)*.65
 	var next=p+dt*(velocity*(1.-.71*power)+drift)
 	next=next.clamp(Vector2(1.65,1.65),Vector2(size)-Vector2(1.65,1.65))
 	var sample=Sea.at(field,next)

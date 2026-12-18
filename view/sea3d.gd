@@ -135,6 +135,15 @@ uniform bool wake_live84 = false;
 uniform sampler2D basin85 : filter_linear, repeat_disable;
 uniform bool use85=false;
 uniform bool contours85=false;
+uniform sampler2D ocean87 : filter_linear,repeat_disable;
+uniform bool active87=false;
+uniform int view87=0;
+uniform float blend87=0.;
+vec4 oceanSample87(vec2 p,float layer){
+	vec2 uv=clamp(p/sea_map_size,vec2(.00261),vec2(.99739));
+	uv.y=(uv.y+layer)*.25;
+	return mix(textureLod(ocean87,uv,0.),textureLod(ocean87,uv+vec2(0.,.5),0.),blend87);
+}
 uniform bool breaking86=false;
 uniform vec4 centers86[8];
 uniform sampler2D boil86 : filter_linear,repeat_disable;
@@ -152,6 +161,7 @@ uniform vec3 bay_horizon : source_color = vec3(.86,.81,.72);
 uniform float bay_glimmer=0.;
 uniform sampler2D reflection_view : filter_linear, repeat_disable;
 uniform bool reflect_world=false;
+uniform float mirror87=1.;
 uniform vec3 bay_light=vec3(1.);
 uniform float sea_sun_share = 1.0;
 uniform float sea_layers = 1.0;
@@ -186,6 +196,7 @@ void vertex() {
 		// The coarse horizon skirt and the map meet at a common zero-height seam.
 		vec2 to_rim=min(g,sea_map_size-g);
 		dy*=smoothstep(0.,1.6,min(to_rim.x,to_rim.y));
+		if(active87) dy+=oceanSample87(g,0.).b*smoothstep(.12,.74,d);
 		if(wake_live84 || use85) dy+=wakeHeight84(g/sea_map_size)*smoothstep(.12,.74,d);
 		VERTEX.y+=dy;
 		wp.y+=dy;
@@ -365,6 +376,12 @@ void fragment() {
 		}
 		slope+=plume86.xy*.087;
 	}
+	vec4 flow87=vec4(0.);
+	if(active87 && side<.5){
+		flow87=oceanSample87(g,0.);
+		slope+=vec2(oceanSample87(g+vec2(.5,0.),0.).b-oceanSample87(g-vec2(.5,0.),0.).b,
+			oceanSample87(g+vec2(0.,.5),0.).b-oceanSample87(g-vec2(0.,.5),0.).b)*smoothstep(.04,.55,depth);
+	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// Путь взгляда в воде: преломлённый луч идёт до дна.
@@ -524,7 +541,7 @@ void fragment() {
 		col=mix(col,vec3(.22,.61,.65)*light,clamp(oxygen86*.62+abs(plume86.z)*.1,0.,.78));
 		foam+=oxygen86*(.23+.89*smoothstep(.18,.75,lace86+.23*lace));
 	}
-	foam = clamp(foam, 0.0, 1.0);
+	foam = clamp(foam+flow87.a*(.22+.52*texture(sea_wob,g*.25-flow87.xy*.42).r), 0.0, 1.0);
 	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));
 	if(fresh>.001){
 		float density=dot(waters,vec3(.53,.55,.62))*smoothstep(.015,.58,depth);
@@ -547,7 +564,7 @@ void fragment() {
 		float weight=mix(.24,.39,fresh)+.34*grazing;
 		weight*=mix(1.-smoothstep(1.3,5.4,edge),1.,clamp(fresh,0.,1.));
 		vec3 tint=mix(vec3(.69,.87,.99),vec3(.79,.94,.84),fresh);
-		col=mix(col,reflected.rgb*tint+col*.14,weight*rim*reflected.a*smoothstep(.01,.21,depth)*(1.-foam*.78));
+		col=mix(col,reflected.rgb*tint+col*.14,weight*mirror87*rim*reflected.a*smoothstep(.01,.21,depth)*(1.-foam*.78));
 	}
 	if(nature_lab && rt_on && side<.5 && depth<10.){
 		float direct=rt_visibility(wp+vec3(0.,.035,0.),rt_sun);
@@ -579,6 +596,20 @@ void fragment() {
 		float contrast85=1.-exp(-abs(surface85)*56.);
 		vec3 tint85=surface85>0.?vec3(.62,1.,.92):vec3(.013,.062,.235);
 		col=mix(col,tint85,contrast85*smoothstep(.0,.22,depth));
+	}
+	if(active87 && view87>0 && side<.5){
+		float layer=view87==2?1.:0.;
+		vec2 cell=floor(g*.5);
+		vec4 vel=oceanSample87(cell*2.+1.,layer);
+		float speed=length(vel.xy);
+		vec2 axis=vel.xy/max(.00001,speed);
+		vec2 rel=fract(g*.5)-.5;
+		float u=dot(rel,axis),w=abs(dot(rel,vec2(-axis.y,axis.x)));
+		float shape=min(max(abs(u+.065)-.24,w-.024),max(abs(u-.185)-.115,w-.64*(.30-u)));
+		float arrow=(1.-smoothstep(-.007,.018,shape))*smoothstep(.0003,.005,speed);
+		vec3 ink=mix(vec3(.009,.045,.115),vec3(.02,.59,.54),smoothstep(0.,.32/(1.+3.*layer),speed));
+		ink=mix(ink,vec3(.98,.37,.14),smoothstep(.015,.16,abs(vel.b)));
+		col=mix(mix(col,ink,.77),vec3(.94,1.,.87),arrow);
 	}
 	if (sea_debug == 1) {
 		col = vec3(depth / 20.0, depth / 5.0, depth / 1.5);

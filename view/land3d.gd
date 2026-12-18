@@ -1040,7 +1040,9 @@ func _process(delta: float) -> void:
 			add_child(water_reflection)
 		rtx.update(self)
 		live.update(self,delta)
-		water_reflection.sync(camera,_sea_level+Sea3D.LIFT,sea.quality)
+		var near_water=orbit.dist<46.
+		if near_water: water_reflection.sync(camera,_sea_level+Sea3D.LIFT,sea.quality)
+		else: water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		var water_mat=_sea_mats[_sea_low]
 		water_mat.set_shader_parameter("rain_event",Vector2(rain_clock,rain))
 		for target in [_land_mat,water_mat]:
@@ -1050,7 +1052,8 @@ func _process(delta: float) -> void:
 		for species in _flora_mats: rtx.bind(_flora_mats[species],sun_from(),trace_enabled)
 		for kind in _fauna_mats: rtx.bind(_fauna_mats[kind],sun_from(),trace_enabled)
 		water_mat.set_shader_parameter("reflection_view",water_reflection.get_texture())
-		water_mat.set_shader_parameter("reflect_world",true)
+		water_mat.set_shader_parameter("reflect_world",near_water)
+		water_mat.set_shader_parameter("mirror87",1.-smoothstep(35.,46.,orbit.dist))
 	elif water_reflection:
 		if live.display: live.display.hide()
 		water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED

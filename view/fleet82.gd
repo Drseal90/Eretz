@@ -192,6 +192,7 @@ func step(h,dt):
 var pilot=preload("res://view/pilot83.gd").new()
 var chosen=-1
 var contours=false
+var currents
 var contour_button
 func toggle85(h):
 	contours=not contours
@@ -214,6 +215,9 @@ func start83(h,body,row):
 	h.button(row,"Далее",cycle.bind(h))
 	contour_button=h.button(row,"Высота волн",toggle85.bind(h))
 	contour_button.tooltip_text="Светлые гребни и тёмные впадины волн от судов"
+	currents=h.button(row,"Течения",func():hydro.ocean.cycle(h,currents))
+	if "--flow87" in OS.get_cmdline_user_args(): currents.pressed.emit()
+	currents.tooltip_text="Сравнить течения на поверхности и на глубине ¾ водной толщи. Третий щелчок вернёт обычный вид."
 	note=Label.new()
 	body.add_child(note)
 	note.add_theme_color_override("font_color",Color("bfe4da"))

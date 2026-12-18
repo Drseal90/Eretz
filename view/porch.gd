@@ -85,6 +85,12 @@ func family(l,variant,f,evening,work=Vector2.ZERO,plan_id=0):
 	if evening and f.age>=3 and f.stock:
 		lamp(sign_x*.234,front,.01)
 		if l>2: lamp(-sign_x*.221,front,.01)
+func lamps87(l,variant):
+	var front=[0,2,2,3,3,3,4,5][l]*.5-.085
+	var sign_x=-1. if variant==2 and l in [2,3,4,5,6] else 1.
+	lamp(sign_x*.234,front,.01)
+	if l>2: lamp(-sign_x*.221,front,.01)
+
 func bench_site():
 	base(0,0,.914,.864,.016)
 	for side_sign in [-1,1]:

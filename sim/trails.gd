@@ -87,7 +87,9 @@ func visit(i,amount,prev=-1):
 			var links=state(pair[0]).links
 			if not pair[1] in links:
 				links.append(pair[1])
-				dirty=true
+				# A latent connection has no pixels until both ends are visible.
+				# Crossing the trail threshold below will repaint it then.
+				if level(i)>0 and level(prev)>0: dirty=true
 	if old!=level(i): dirty=true
 	refresh(i)
 
@@ -117,6 +119,7 @@ func next_day(wet):
 	for i in cells.keys():
 		var s=cells[i]
 		var l=level(i)
+		var previous_mud=s.mud
 		s.mud=clampf(.55*s.mud+.64*rain,0.,1.)
 		if day-s.last>2: s.hits=maxf(0.,s.hits-(5.+rain*4.)*(.45 if w.terrain[i]==T.SAND else 1.))
 		if s.built>0:
@@ -126,7 +129,7 @@ func next_day(wet):
 				s.hp=100.
 		s.flow=0
 		refresh(i)
-		if l!=level(i) or l>0: dirty=true
+		if l!=level(i) or (l>0 and previous_mud!=s.mud): dirty=true
 		if level(i)==0 and s.hits==0 and day-s.last>4 and jobs.is_empty():
 			for j in s.links:
 				if j in cells: cells[j].links.erase(i)
