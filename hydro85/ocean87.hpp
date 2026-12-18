@@ -15,14 +15,15 @@ struct Ocean87 {
         Vec operator+(Vec b)const{return {x+b.x,z+b.z,y+b.y,c+b.c};}
         Vec operator*(float f)const{return {x*f,z*f,y*f,c*f};}
     };
-    struct Force {float x,z,amp,time; std::array<Vec,S> wake;};
+    struct Force {float x,z,amp,time,rain=0,sun=.65f; std::array<Vec,S> wake;};
     using Grid=std::array<float,M>;
     Grid pressure{},temp{},rhs{},inv{};
     std::array<Vec,M> v{},adv{};
     std::array<float,S> height{},foam{},edge{},stone{},spring{};
     std::array<int,S> layers{};
     std::vector<int> water,wet;
-    std::array<float,8*S+8> out{},published{};
+    #include "environment88.inc"
+    std::array<float,META+32> out{},published{};
     Force inbox{},input{};
     std::mutex lock;
     std::condition_variable cv;
@@ -58,6 +59,7 @@ struct Ocean87 {
             wet.push_back(i);
             inv[i]=1.f/((inv[i-1]>0)+(inv[i+1]>0)+(inv[i-N]>0)+(inv[i+N]>0)+1+(inv[i+S]>0));
         }
+        setup88(map);
         worker=std::thread([this]{
             std::unique_lock<std::mutex> l(lock);
             for(;;){
@@ -67,7 +69,7 @@ struct Ocean87 {
                 l.unlock();
                 auto start=std::chrono::steady_clock::now();
                 advance(input);
-                out[8*S+3]=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-start).count();
+                out[META+3]=std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-start).count();
                 l.lock();published=out;
             }
         });
@@ -76,7 +78,7 @@ struct Ocean87 {
         credit=std::min(.2f,credit+a[1]);
         std::lock_guard<std::mutex> l(lock);
         if(credit>=dt){
-            inbox.x=a[2];inbox.z=a[3];inbox.amp=a[4];inbox.time=a[5];
+            inbox.x=a[2];inbox.z=a[3];inbox.amp=a[4];inbox.time=a[5];inbox.rain=a[6];inbox.sun=a[7];
             for(int i:water){
                 int j=(3*(i/N)+1)*Basin::N+3*(i%N)+1;
                 inbox.wake[i]={b.u[j],b.v[j],b.eta[j],0};
@@ -120,13 +122,13 @@ struct Ocean87 {
             if(d==1){
                 Vec w=f.wake[j];
                 float gust=.012f+.004f*std::sin((j%N)*.27f+(j/N)*.35f-1.7f*f.time);
-                gust*=.42f+.036f*layers[j];
+                gust*=(.42f+.036f*layers[j])*(1+feedback-.08f*humidity);
                 q.x+=gust*f.x+.077f*w.x;q.z+=gust*f.z+.077f*w.z;
                 q.y+=.06f*w.y;
             }
             // Entrained air is transported by the same 3D flow and rises.
             q.c=.967f*q.c+.014f*v[i+S].c;
-            q.y-=.009f*q.c;
+            q.y+=buoyancy88(i)-.009f*q.c;
             adv[i]={inv[i+1]?q.x*drag:0,inv[i+N]?q.z*drag:0,inv[i+S]?q.y*drag:0,q.c};
         }
         for(int i:wet)rhs[i]=(adv[i-1].x-adv[i].x+adv[i-N].z-adv[i].z+adv[i-S].y-adv[i].y)/k;
@@ -154,7 +156,9 @@ struct Ocean87 {
             out[a]=v[b].x;out[a+1]=v[b].z;out[a+2]=v[b].y;out[a+3]=v[b].c;
             peak=std::max(peak,std::abs(height[j]));deep=std::max(deep,std::abs(v[b].y));
         }
-        out[8*S]=++steps;out[8*S+1]=water.size();out[8*S+2]=wet.size();
-        out[8*S+4]=peak;out[8*S+5]=deep;
+        weather88(f);
+        for(int j:water){out[4*j+2]=height[j];out[4*j+3]=foam[j];}
+        out[META]=++steps;out[META+1]=water.size();out[META+2]=wet.size();
+        out[META+4]=peak;out[META+5]=deep;
     }
 };

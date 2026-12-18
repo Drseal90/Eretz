@@ -421,6 +421,8 @@ func refresh87():
 	cached.erase(old)
 	used.erase(old)
 
+var daily88=false
+var stage88=-1
 func tick():
 	var night=h.elapsed>=10.5
 	if hot!=night:
@@ -433,11 +435,30 @@ func tick():
 		Props.silk.set_shader_parameter("wet",h.land.saturation)
 		Props.silk.set_shader_parameter("evening",smoothstep(9.,12.,h.elapsed)*(1.-smoothstep(14.,15.,h.elapsed)))
 	if Props.warm: Props.warm.set_shader_parameter("evening",smoothstep(9.,12.,h.elapsed)*(1.-smoothstep(14.,15.,h.elapsed)))
-	if pending:
+	if pending and daily88:
+		pending=false
+		daily88=false
+		stage88=0
+	elif pending:
+		stage88=-1
 		var before87=Time.get_ticks_usec()
 		rebuild()
 		if "--profile87" in OS.get_cmdline_user_args(): print("district ",(Time.get_ticks_usec()-before87)*.001)
 		pending=false
+	elif stage88>=0:
+		match stage88:
+			0: prepare88()
+			1,2,3: homes88(stage88-1)
+			4: routes88()
+			5: neighborhood()
+			6: preload("res://view/quayside.gd").shared_space(self)
+			7: bazaar.layout(self)
+			8:
+				if not t.previous: street_life()
+			9: h.port.layout(self)
+			10: finish88()
+		stage88+=1
+		if stage88>10: stage88=-1
 	else: refresh87()
 	if h.quarter:
 		bazaar.animate(self)
@@ -450,6 +471,20 @@ func tick():
 		a[0].rotation.y=atan2(direction.x,direction.z)+(PI if u>.5 and not a[0].has_meta("parade") else 0.)
 		a[0].position=a[1].lerp(a[2],v)+Vector3.UP*(.021*absf(sin(u*62.8)))
 func rebuild():
+	stage88=-1
+	prepare88()
+	if not scene.visible: return
+	homes88(-1)
+	routes88()
+	neighborhood()
+	if h.quarter:
+		preload("res://view/quayside.gd").shared_space(self)
+		bazaar.layout(self)
+		if not t.previous: street_life()
+		h.port.layout(self)
+	finish88()
+
+func prepare88():
 	decor87.clear()
 	prior87.clear()
 	for key in cached:
@@ -462,7 +497,12 @@ func rebuild():
 	scene.visible=t.modern
 	if not scene.visible: return
 	update_condition()
+
+func homes88(chunk):
+	var index=-1
 	for c in families:
+		index+=1
+		if chunk>=0 and index%3!=chunk: continue
 		var f=families[c]
 		var l=t.plots[c]
 		var n=t.nodes[c]
@@ -507,6 +547,8 @@ func rebuild():
 				if reserved.get(i)==c:
 					prop([c,"shade",i],"shelter",[],h.ground(i))
 					break
+
+func routes88():
 	for route in handoffs:
 		if not families.has(route[0]) or not families.has(route[1]): continue
 		var a=entrance(route[0])
@@ -516,12 +558,8 @@ func rebuild():
 		walk(["porter",route],h.ground(h.w.index_of(a))+offset,h.ground(h.w.index_of(b))+offset,[Props.RED,Props.WOOL,Props.REED,Props.BRICK,Props.FLAX][route[2]],true)
 		movers.back()[0].set_meta("parade",0)
 	union58.draw(self)
-	neighborhood()
-	if h.quarter:
-		preload("res://view/quayside.gd").shared_space(self)
-		bazaar.layout(self)
-		if not t.previous: street_life()
-		h.port.layout(self)
+
+func finish88():
 	for k in cached.keys():
 		if k not in used:
 			cached[k].queue_free()

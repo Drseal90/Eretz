@@ -105,7 +105,10 @@ func step(h,dt):
 			count+=1
 			queued-=1
 			remaining=TIME+remaining if queued>0 else 0.
-			h.homes.life.pending=true
+			var life=h.homes.life
+			if endpoints.size()==4 and life.stage88<0 and not life.pending:
+				add_boat88(life,count-1)
+			else: life.pending=true
 	status(h)
 func layout(life):
 	var h=life.h
@@ -128,15 +131,18 @@ func layout(life):
 	for i in h.m.bridges:
 		life.prop(["bridge",i],"span_unit",[],h.ground(i))
 	hulls.clear()
-	for j in count:
+	for j in count: add_boat88(life,j)
+	for key in life.used:
+		if (key is Array and key[0] in ["dock","bridge","boat","pilot","oar"]) or (key is String and key=="wharf"):
+			for part in life.cached[key].get_children(): part.visibility_range_end=145
+
+func add_boat88(life,j):
 		var craft=life.prop(["boat",j],"ferry",[life.Props.RED if j%2==0 else life.Props.WOOL],endpoints[j%2])
 		var pilot=life.prop(["pilot",j],"visitor",[life.Props.FLAX,false],craft.position)
 		var oar=life.prop(["oar",j],"sweep",[],craft.position)
 		hulls.append([craft,pilot,oar])
-	# Keep the two crossings and their approaches legible on the overview.
-	for key in life.used:
-		if (key is Array and key[0] in ["dock","bridge","boat","pilot","oar"]) or (key is String and key=="wharf"):
-			for part in life.cached[key].get_children(): part.visibility_range_end=145
+		for actor in [craft,pilot,oar]:
+			for part in actor.get_children(): part.visibility_range_end=145
 func animate(h):
 	for j in logs.size(): logs[j].visible=queued>0 and j<=floori(8.*(1.-remaining/TIME))
 	for j in hulls.size():

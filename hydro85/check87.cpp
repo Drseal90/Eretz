@@ -4,11 +4,11 @@
 #include <iostream>
 static Ocean87 sea;
 static Ocean87::Force f{};
-static float bed[27648];
+static float bed[36864];
 int main(int argc,char** argv){
     assert(argc==2);
     std::ifstream file(argv[1],std::ios::binary);
-    assert(file.read((char*)bed,sizeof bed));
+    assert(file.read((char*)bed,27648*sizeof(float)));
     sea.reset(bed);
     sea.stop();
     constexpr int N=Ocean87::N,S=N*N;
@@ -36,8 +36,8 @@ int main(int argc,char** argv){
             }
         }
         for(int j:sea.water)mean+=sea.height[j];
-        std::cout<<(n+1)/20<<"s RMS "<<std::sqrt(e/sea.wet.size())<<" max V "<<peak<<" mean H "<<mean/sea.water.size()<<" max H "<<sea.out[8*S+4]<<" deep W "<<sea.out[8*S+5]<<" deep curl L1 "<<spin<<" regions "<<__builtin_popcount(regions)<<std::endl;
-        assert(peak<1.6f&&sea.out[8*S+4]<.38f);
+        std::cout<<(n+1)/20<<"s RMS "<<std::sqrt(e/sea.wet.size())<<" max V "<<peak<<" mean H "<<mean/sea.water.size()<<" max H "<<sea.out[Ocean87::META+4]<<" deep W "<<sea.out[Ocean87::META+5]<<" deep curl L1 "<<spin<<" regions "<<__builtin_popcount(regions)<<std::endl;
+        assert(peak<1.6f&&sea.out[Ocean87::META+4]<.38f);
         if(n>200)assert(spin>1&&__builtin_popcount(regions)>4);
     }
     std::cout<<"PASS 2400 steps, wind reversal, no flux through solid faces\n";

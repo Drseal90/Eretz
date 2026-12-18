@@ -48,10 +48,11 @@ func reset(h):
 		buffer[2+j]=grid.shore[j]
 		buffer[9218+j]=grid.depth[j]
 		buffer[18434+j]=rock[j]
+		buffer[27650+j]=h.land.relief.height_at(Vector2(j%96+.5,floori(j/96.)+.5))*h.land.RISE-h.land._sea_level
 	field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
-	if "--dump87" in OS.get_cmdline_user_args():
-		var file=FileAccess.open("user://bed87.bin",FileAccess.WRITE)
-		file.store_buffer(buffer.slice(2,27650).to_byte_array())
+	if "--dump88" in OS.get_cmdline_user_args():
+		var file=FileAccess.open("user://bed88.bin",FileAccess.WRITE)
+		file.store_buffer(buffer.slice(2,36866).to_byte_array())
 		file.close()
 	ocean.reset(h)
 	var img=Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array())

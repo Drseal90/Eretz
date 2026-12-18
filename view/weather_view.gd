@@ -168,6 +168,7 @@ func _process(delta: float) -> void:
 			sea_phase="Шквал" if sea_age<10. else ("Морской шторм" if sea_age<28. else "Шторм уходит")
 			target81=smoothstep(3.,13.,sea_age)*(1.-smoothstep(27.,39.,sea_age))
 			if sea_age>=40.: end_demo()
+		if force=="" and not sea_event: target81=clampf(target81+.28*maxf(0.,air.moist88-.69),0.,1.)
 		var marine:=smoothstep(.67,.98,target81)
 		if sea_event: marine=smoothstep(0.,8.,sea_age)*(1.-smoothstep(28.,40.,sea_age))
 		air.marine81=marine

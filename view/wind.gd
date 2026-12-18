@@ -57,6 +57,8 @@ var power := 0.3
 var flow := Vector2.ZERO
 var run := 0.0
 ## Для снимков: закрепить направление (радианы) и силу; NAN — как решит погода.
+var return88:=0.
+var moist88:=0.
 var marine81:=0.
 var sand81:=0.
 var coupled81:=false
@@ -92,7 +94,7 @@ func goal_power(rain: float, dust: float, calm: bool) -> float:
 		return clampf(fixed_power,0.,1.)
 	if coupled81:
 		if calm and maxf(marine81,sand81)<.001: return 0.
-		var base:=.14+.27*_wave(_t*.05,7)+.27*rain
+		var base:=.14+return88+.27*_wave(_t*.05,7)+.27*rain
 		var gust:=.06*sin(2.18*_t)+.039*sin(4.5*_t+.45)
 		return clampf(maxf(base,maxf(.99*marine81,.93*sand81)+gust*maxf(marine81,sand81)),0.,1.)
 	return clampf((CALM if calm else USUAL) + 0.45 * _wave(_t * 0.05, 7) + rain * 0.35 + dust * 0.5, 0.0, 1.0)

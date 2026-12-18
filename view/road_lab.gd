@@ -41,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter87.dat" if quarter else "user://homes87.dat"
+var slot="user://quarter88.dat" if quarter else "user://homes88.dat"
 var m=Trails.new()
 var game
 var land
@@ -467,6 +467,17 @@ func street_center(i):
 		p+=Vector2(dx,dy)
 	return p
 
+var wet_tex88:ImageTexture
+var advance88=false
+func update_mud88():
+	var wet=Image.create(w.width,w.height,false,Image.FORMAT_R8)
+	for i in m.cells: wet.set_pixel(i%w.width,i/w.width,Color(m.cells[i].mud,0,0))
+	if not wet_tex88: wet_tex88=ImageTexture.create_from_image(wet)
+	else: wet_tex88.update(wet)
+	land._land_mat.set_shader_parameter("wet88",wet_tex88)
+	land._land_mat.set_shader_parameter("mud88",true)
+	m.dynamic_mud88=true
+
 var roads_bound87=false
 var road_job87=Thread.new()
 
@@ -493,6 +504,7 @@ static func paint87(target:Image,strokes:Array)->Image:
 func draw_map(background=false):
 	if background and road_job87.is_started(): return
 	if road_job87.is_started(): road_job87.wait_to_finish()
+	if quarter: update_mud88()
 	var strokes=[]
 	var before87=Time.get_ticks_usec()
 	for i in spans.keys():
@@ -573,6 +585,10 @@ func _process(delta):
 		if quarter: port.step(self,dt)
 		if not shelter.active and not shelter.returning:
 			for line in m.lines: m.move(line,dt)
+		if advance88:
+			advance88=false
+			homes.life.advance()
+			homes.life.daily88=true
 		elapsed+=dt
 		worker+=dt
 		while worker>=.45:
@@ -581,7 +597,10 @@ func _process(delta):
 		while elapsed>=15.:
 			elapsed-=15.
 			m.next_day(game.weather.rain())
-			homes.life.advance()
+			if quarter:
+				update_mud88()
+				advance88=true
+			else: homes.life.advance()
 	walkers()
 	clearing.tick(delta)
 	undo_btn.disabled=builder.history.is_empty() or not m.jobs.is_empty()

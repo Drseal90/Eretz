@@ -28,7 +28,7 @@ const Look = preload("res://view/look.gd")
 ## На сколько вода выше земли у самой кромки (чтобы не рябила с землёй).
 const LIFT := 0.004
 ## Сколько клеток суши у берега накрывает сетка (кромку обрезает шейдер).
-const MARGIN := 1.6
+const MARGIN := 4.1
 const SIDE_DOWN := 0.02
 
 ## Общий кусок для шейдера моря и шейдера земли: поле моря и накат.
@@ -141,8 +141,10 @@ uniform int view87=0;
 uniform float blend87=0.;
 vec4 oceanSample87(vec2 p,float layer){
 	vec2 uv=clamp(p/sea_map_size,vec2(.00261),vec2(.99739));
-	uv.y=(uv.y+layer)*.25;
-	return mix(textureLod(ocean87,uv,0.),textureLod(ocean87,uv+vec2(0.,.5),0.),blend87);
+	uv.y=(uv.y+layer)*.2;
+	vec4 current88=textureLod(ocean87,uv,0.);
+	if(layer>.5) return current88;
+	return mix(textureLod(ocean87,uv+vec2(0.,.8),0.),current88,blend87);
 }
 uniform bool breaking86=false;
 uniform vec4 centers86[8];
@@ -198,6 +200,10 @@ void vertex() {
 		dy*=smoothstep(0.,1.6,min(to_rim.x,to_rim.y));
 		if(active87) dy+=oceanSample87(g,0.).b*smoothstep(.12,.74,d);
 		if(wake_live84 || use85) dy+=wakeHeight84(g/sea_map_size)*smoothstep(.12,.74,d);
+		if(active87 && d<.65){
+			float sheet88=oceanSample87(g,2.).b;
+			dy=mix(dy,oceanSample87(g,3.).b+.008,smoothstep(.001,.016,sheet88));
+		}
 		VERTEX.y+=dy;
 		wp.y+=dy;
 	}
@@ -299,6 +305,15 @@ void fragment() {
 	float ocean80=(nature_lab && sea_map_size.x==96.) ? (1.-clamp(fresh,0.,1.)):0.;
 	float hard80=smoothstep(.04,.51,rock);
 	edge=mix(edge,fld.r+runup80(g,hard80),ocean80);
+	vec4 sediment88=vec4(0.);
+	vec4 bed88=vec4(0.);
+	if(active87 && side<.5){
+		sediment88=oceanSample87(g,2.);
+		bed88=oceanSample87(g,3.);
+		depth=max(.0,depth-sediment88.a+sediment88.b);
+		edge-=sediment88.a*2.8;
+		if(sediment88.b>.002)edge=max(edge,(sediment88.b-.009)*13.);
+	}
 	float coastWidth=nature_lab ? clamp(.69*fwidth(edge),.03,.105) : .03;
 	float cover = smoothstep(-coastWidth, coastWidth, edge);
 	if (side < 0.5 && cover < 0.004) {
@@ -597,7 +612,14 @@ void fragment() {
 		vec3 tint85=surface85>0.?vec3(.62,1.,.92):vec3(.013,.062,.235);
 		col=mix(col,tint85,contrast85*smoothstep(.0,.22,depth));
 	}
-	if(active87 && view87>0 && side<.5){
+	if(active87 && side<.5){
+		col=mix(col,vec3(.42,.315,.18)*light,bed88.a*.57*(1.-foam));
+		if(view87==3)col=mix(vec3(.035,.142,.42),vec3(.98,.39,.11),smoothstep(18.,27.,sediment88.r));
+		if(view87==4)col=mix(vec3(.12,.84,.64),vec3(.065,.12,.45),smoothstep(0.,38.,sediment88.g));
+		if(view87==5)col=mix(vec3(.013,.096,.16),vec3(.98,.69,.23),sqrt(clamp(bed88.a,0.,1.)));
+		if(view87==6)col=mix(col*.52,vec3(1.,.34,.055),smoothstep(.003,.035,sediment88.b));
+	}
+	if(active87 && (view87==1 || view87==2) && side<.5){
 		float layer=view87==2?1.:0.;
 		vec2 cell=floor(g*.5);
 		vec4 vel=oceanSample87(cell*2.+1.,layer);

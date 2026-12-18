@@ -30,7 +30,7 @@ func run():
 	o.goal_yaw=deg_to_rad(13.)
 	o.goal_tilt=deg_to_rad(61.)
 	o.snap()
-	for mode in ["surface87","deep87","normal87"]:
+	for mode in ["surface87","deep87","heat87","salinity87","mud87","flood87","normal87"]:
 		h.fleet.currents.pressed.emit()
 		for i in 18: await process_frame
 		await shot(mode)

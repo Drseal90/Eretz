@@ -217,7 +217,7 @@ func start83(h,body,row):
 	contour_button.tooltip_text="Светлые гребни и тёмные впадины волн от судов"
 	currents=h.button(row,"Течения",func():hydro.ocean.cycle(h,currents))
 	if "--flow87" in OS.get_cmdline_user_args(): currents.pressed.emit()
-	currents.tooltip_text="Сравнить течения на поверхности и на глубине ¾ водной толщи. Третий щелчок вернёт обычный вид."
+	currents.tooltip_text="Течения, глубина, температура, солёность, взвесь, затопление. Седьмой щелчок возвращает обычный вид."
 	note=Label.new()
 	body.add_child(note)
 	note.add_theme_color_override("font_color",Color("bfe4da"))

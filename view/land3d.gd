@@ -86,6 +86,8 @@ uniform bool living_street=false;
 uniform float overview78=0.;
 uniform sampler2D court_mask : hint_default_black, filter_linear, repeat_disable;
 uniform vec2 court_size=vec2(1.);
+uniform sampler2D wet88:filter_nearest,repeat_disable;
+uniform bool mud88=false;
 uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
 uniform float road_extent=0.;
 uniform sampler2D cover: filter_linear, repeat_disable;
@@ -148,7 +150,15 @@ float joint_line(vec2 p){
 	return sqrt(next)-sqrt(closest);
 }
 
+uniform sampler2D shore88:filter_linear,repeat_disable;
+uniform bool coast88=false;
 void vertex() {
+	if(coast88){
+		vec2 uv88=VERTEX.xz/96.;
+		float beach88=textureLod(shore88,vec2(uv88.x,(uv88.y+3.)*.2),0.).r;
+		if(beach88<.1)VERTEX.y+=beach88;
+		VERTEX.y+=clamp(textureLod(shore88,vec2(uv88.x,(uv88.y+2.)*.2),0.).a,-.115,.09);
+	}
 	wp = VERTEX;
 	wn = NORMAL;
 }
@@ -547,6 +557,7 @@ void fragment() {
 	}
 	if(road_extent>0. && nature_lab){
 		vec3 lane=texture(road_map,g/road_extent).rgb;
+		if(mud88)lane.b=texture(wet88,g/road_extent).r;
 		float gritRoad=texture(noise,g*.81).r;
 		vec2 offset=living_street?vec2(gritRoad-.5,texture(noise,g*.66+.56).r-.5)*.13:vec2(0.);
 		vec3 apron=texture(court_mask,(g+offset)/court_size).rgb;
@@ -578,6 +589,11 @@ void fragment() {
 			paving=mix(paving,vec3(.55,.45,.33)*(.94+.12*gritRoad),.32*overview78);
 		}
 		col=mix(col,mix(clay,paving,lane.g)*(1.-.35*lane.b),lane.r*.91);
+	}
+	if(coast88){
+		vec4 sand88=textureLod(shore88,vec2(wp.x/96.,(wp.z/96.+2.)*.2),0.);
+		col*=1.-.31*smoothstep(.001,.035,sand88.b);
+		col=mix(col,vec3(.56,.412,.26),min(.32,abs(sand88.a)*4.));
 	}
 	ALBEDO = col * COLOR.r;
 	ROUGHNESS = mix(mix(1.0, 0.25, max(wet,gloss*.83)),.145,coating);
@@ -1040,7 +1056,9 @@ func _process(delta: float) -> void:
 			add_child(water_reflection)
 		rtx.update(self)
 		live.update(self,delta)
-		var near_water=orbit.dist<46.
+		# A steep, foam-covered sea loses its coherent planar reflection.
+		var coherence88=(1.-smoothstep(1.24,1.76,sea.amp))*(1.-smoothstep(35.,46.,orbit.dist))
+		var near_water=coherence88>.001
 		if near_water: water_reflection.sync(camera,_sea_level+Sea3D.LIFT,sea.quality)
 		else: water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		var water_mat=_sea_mats[_sea_low]
@@ -1053,7 +1071,7 @@ func _process(delta: float) -> void:
 		for kind in _fauna_mats: rtx.bind(_fauna_mats[kind],sun_from(),trace_enabled)
 		water_mat.set_shader_parameter("reflection_view",water_reflection.get_texture())
 		water_mat.set_shader_parameter("reflect_world",near_water)
-		water_mat.set_shader_parameter("mirror87",1.-smoothstep(35.,46.,orbit.dist))
+		water_mat.set_shader_parameter("mirror87",coherence88)
 	elif water_reflection:
 		if live.display: live.display.hide()
 		water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED

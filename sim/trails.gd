@@ -17,6 +17,7 @@ var jobs=[]
 var rain=0.
 var day=0
 var stock=240
+var dynamic_mud88=false
 var dirty=true
 var blocked={}
 var bridges={}
@@ -129,7 +130,7 @@ func next_day(wet):
 				s.hp=100.
 		s.flow=0
 		refresh(i)
-		if l!=level(i) or (l>0 and previous_mud!=s.mud): dirty=true
+		if l!=level(i) or (not dynamic_mud88 and l>0 and previous_mud!=s.mud): dirty=true
 		if level(i)==0 and s.hits==0 and day-s.last>4 and jobs.is_empty():
 			for j in s.links:
 				if j in cells: cells[j].links.erase(i)
