@@ -75,19 +75,34 @@ vec4 sea_field(vec2 g) {
 
 // Wave phase in cycles. Positive distance is seaward, so fronts travel towards shore.
 // Time frequencies are integral over the shared 409.6 s simulation clock.
+uniform vec4 dirs81=vec4(1.,0.,1.,0.);
+uniform vec4 state81=vec4(0.,0.,.85,0.); // cycles, turn, energy, gale
+vec2 towards81(){return mix(dirs81.xy,dirs81.zw,state81.y);}
+float exposure81(vec2 g){
+	vec2 d=vec2(.88,0.);
+	vec2 normal81=vec2(textureLod(sea_map,(g+d.xy)/sea_map_size,0.).r-textureLod(sea_map,(g-d.xy)/sea_map_size,0.).r,
+		textureLod(sea_map,(g+d.yx)/sea_map_size,0.).r-textureLod(sea_map,(g-d.yx)/sea_map_size,0.).r);
+	return .67-.42*dot(towards81(),normal81/max(.15,length(normal81)));
+}
 float surf_phase80(vec2 g){
-	return sea_slow*(128./409.6)+dot(g,vec2(.047,.031))+.085*sin(g.x*.67-g.y*.52+sea_slow*(6.2831853*17./409.6));
+	return state81.x+dot(g,vec2(.047,.031))+.085*sin(g.x*.67-g.y*.52+sea_slow*(6.2831853*17./409.6));
 }
 float tide80(){ return sin(sea_slow*(6.2831853*8./409.6)); }
 float runup80(vec2 g,float rockiness){
 	float p=6.2831853*surf_phase80(g);
-	return (.29*tide80()+.154*cos(p-.64)+.041*cos(2.*p-1.9))*(1.-.78*rockiness);
+	float wash81=state81.z*exposure81(g);
+	return clamp(.29*tide80()+wash81*(.166*cos(p-.64)+.041*cos(2.*p-1.9)+.061*state81.w),-.52,.61)*(1.-.78*rockiness);
 }
 float breaker80(vec2 g,float d){
 	return 6.2831853*(surf_phase80(g)+.32*d);
 }
+vec2 swell81(vec2 g){
+	vec2 advance81=vec2(dot(g,dirs81.xy),dot(g,dirs81.zw));
+	return 6.2831853*(state81.x*.75-.158*advance81)+.49*sin(.31*g.x-.27*g.y);
+}
 float swell80(vec2 g){
-	return 6.2831853*(dot(g,vec2(.124,.099))+sea_slow*(93./409.6))+.49*sin(.31*g.x-.27*g.y);
+	vec2 waves81=cos(swell81(g));
+	return mix(waves81.x,waves81.y,state81.y);
 }
 // Накат: от -1 (вода отошла) до 1 (набежала); круг — 6,4 секунды, вдоль берега вразнобой.
 float sea_swash(vec2 g) {
@@ -152,8 +167,8 @@ void vertex() {
 		float sea80=(1.-clamp(field80.a,0.,1.))*smoothstep(5.,7.,length(g-vec2(12.5,9.5)));
 		float p=breaker80(g,d);
 		float shoal=1.-smoothstep(1.,6.,d);
-		float wave=mix(.071*cos(swell80(g))+.019*sin(p),.107*cos(p)+.026*cos(2.*p),shoal);
-		float dy=sea80*(.008+.027*tide80()+wave*clamp(sea_amp,.45,1.3));
+		float wave=mix(.097*swell80(g)+.019*sin(p),(.107*cos(p)+.026*cos(2.*p))*exposure81(g),shoal);
+		float dy=sea80*(.008+.027*tide80()+wave*state81.z);
 		dy=mix(max(dy,sea80*.005),dy,smoothstep(.94,2.18,d));
 		// The coarse horizon skirt and the map meet at a common zero-height seam.
 		vec2 to_rim=min(g,sea_map_size-g);
@@ -310,7 +325,9 @@ void fragment() {
 		vec2 grad80=vec2(texture(sea_map,(g+vec2(.54,0.))/sea_map_size).r-texture(sea_map,(g-vec2(.54,0.))/sea_map_size).r,
 			texture(sea_map,(g+vec2(0.,.54))/sea_map_size).r-texture(sea_map,(g-vec2(0.,.54))/sea_map_size).r);
 		vec2 toward80=grad80*.296+vec2(.047,.031);
-		slope-=ocean80*clamp(sea_amp,.45,1.3)*mix(vec2(.054,.044)*sin(open80),toward80*(.67*sin(front80)+.32*sin(2.*front80)),inner80);
+		vec2 sw81=sin(swell81(g));
+		vec2 gradwind81=-.096*mix(dirs81.xy*sw81.x,dirs81.zw*sw81.y,state81.y);
+		slope-=ocean80*state81.z*mix(gradwind81,toward80*exposure81(g)*(.67*sin(front80)+.32*sin(2.*front80)),inner80);
 	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -446,9 +463,12 @@ void fragment() {
 		float white80=curl80*(1.-smoothstep(.56,4.8,edge))*(.68+.25*hard80);
 		white80+=spill80*(.16+.75*hit80)*(.42+.58*fizz80);
 		white80+=hard80*(1.-smoothstep(.25,1.58,edge))*fizz80*(.35*rebound80+.45*hit80);
-		white80+=smoothstep(.865,.999,cos(open80))*(1.-inner80)*smoothstep(.42,.74,cloud80)*fizz80*.39;
-		foam+=white80*ocean80*clamp(.47+sea_foam*.65,.55,1.1);
-		col+=vec3(.049,.145,.153)*ocean80*(.5+.5*mix(cos(open80),ridge80,inner80))*smoothstep(.0,.68,edge);
+		white80+=smoothstep(.865-.14*state81.w,.999,open80)*(1.-inner80)*smoothstep(.42,.74,cloud80)*fizz80*(.39+.51*state81.w);
+		float strength81=smoothstep(.025,.89,state81.z);
+		foam*=strength81;
+		foam+=white80*ocean80*strength81*(.58+.65*sea_foam)*mix(1.,exposure81(g),inner80);
+		col=mix(col,col*vec3(.42,.57,.65)+vec3(.016,.039,.054),state81.w*ocean80);
+		col+=vec3(.049,.145,.153)*ocean80*strength81*(.5+.5*mix(open80,ridge80,inner80))*smoothstep(.0,.68,edge);
 	}
 	foam = clamp(foam, 0.0, 1.0);
 	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));
@@ -471,6 +491,7 @@ void fragment() {
 		float rim=smoothstep(.0,.022,min(min(ruv.x,ruv.y),min(1.-ruv.x,1.-ruv.y)));
 		float grazing=pow(1.-clamp(dot(N,V),0.,1.),2.);
 		float weight=mix(.24,.39,fresh)+.34*grazing;
+		weight*=mix(1.-smoothstep(1.3,5.4,edge),1.,clamp(fresh,0.,1.));
 		vec3 tint=mix(vec3(.69,.87,.99),vec3(.79,.94,.84),fresh);
 		col=mix(col,reflected.rgb*tint+col*.14,weight*rim*reflected.a*smoothstep(.01,.21,depth)*(1.-foam*.78));
 	}
@@ -593,6 +614,13 @@ static func share_field(mat: ShaderMaterial, map: Texture2D, wob: Texture2D, siz
 static func share_time(mat: ShaderMaterial, sea: RefCounted) -> void:
 	mat.set_shader_parameter("sea_frame", sea.frame())
 	mat.set_shader_parameter("sea_slow", sea.slow())
+	if not sea.coupled81:
+		mat.set_shader_parameter("state81",Vector4(sea.slow()/3.2,0.,sea.amp,0.))
+	if sea.coupled81:
+		var a=Vector2.from_angle(sea.heading+Sea.WAVE_ANGLE)
+		var b=Vector2.from_angle(sea.heading_to+Sea.WAVE_ANGLE)
+		mat.set_shader_parameter("dirs81",Vector4(a.x,a.y,b.x,b.y))
+		mat.set_shader_parameter("state81",Vector4(sea.cycles81,sea.turn_share(),sea.amp,sea.gust81))
 
 
 ## Состояние моря на кадр — материалу моря.

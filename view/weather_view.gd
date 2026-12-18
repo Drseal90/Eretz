@@ -34,7 +34,23 @@ var _rain := 0.0
 var _dust := 0.0
 var storm=preload("res://view/sandstorm.gd").new()
 
+var sea_event:=false
+var sea_age:=0.
+var sea_before:=""
+var soil_wet:=0.
+var sea_phase:=""
+func toggle_sea81():
+	if sea_event:
+		sea_age=maxf(sea_age,28.)
+		return
+	end_demo()
+	sea_before=force
+	sea_age=0.
+	sea_event=true
+	force="storm"
+
 func toggle_sandstorm():
+	if sea_event: end_demo()
 	if storm.manual:
 		storm.returning=true
 	else:
@@ -42,6 +58,10 @@ func toggle_sandstorm():
 		force="dust"
 
 func end_demo():
+	if sea_event:
+		force=sea_before
+		sea_event=false
+		sea_phase=""
 	if storm.manual:
 		force=storm.previous
 		storm.manual=false
@@ -52,6 +72,7 @@ var solid_water := false
 var miniature := false
 var _wind := 0.3
 ## Куда дует ветер по экрану: дождь несёт с запада (слева), шарав — с востока.
+var grains81:=Vector2.RIGHT
 var _wind_dir := 1.0
 var _flash := 0.0
 var _dirty := true
@@ -71,6 +92,7 @@ func set_world(new_world: RefCounted) -> void:
 		world.changed.disconnect(_mark_dirty)
 	end_demo()
 	storm.clear()
+	soil_wet=0.
 	_dust=0.
 	world = new_world
 	world.changed.connect(_mark_dirty)
@@ -137,10 +159,29 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var quick := 1.0 if force != "" and _t < 0.5 else clampf(delta * 0.5, 0.0, 1.0)
-	_rain = lerpf(_rain, rain_target(), quick)
+	var coupled=air!=null and world.map_name=="more_stend" and world.width==96
+	var target81:=rain_target()
+	if air!=null: air.coupled81=coupled
+	if coupled:
+		if sea_event:
+			sea_age+=delta
+			sea_phase="Шквал" if sea_age<10. else ("Морской шторм" if sea_age<28. else "Шторм уходит")
+			target81=smoothstep(3.,13.,sea_age)*(1.-smoothstep(27.,39.,sea_age))
+			if sea_age>=40.: end_demo()
+		var marine:=smoothstep(.67,.98,target81)
+		if sea_event: marine=smoothstep(0.,8.,sea_age)*(1.-smoothstep(28.,40.,sea_age))
+		air.marine81=marine
+		var blowing:=dust_target()
+		if storm.manual: blowing=smoothstep(0.,4.,storm.age)*(1.-smoothstep(22.,33.,storm.age))
+		air.sand81=blowing
+		soil_wet=clampf(soil_wet+delta*(.27*_rain-.061),0.,1.)
+	_rain = lerpf(_rain,target81,quick)
 	if air!=null:
 		var playing=storm.manual
-		_dust=storm.step(delta,dust_target(),air.goal_angle(0.,1.))
+		if coupled:
+			var lift:float=smoothstep(.19,.68,air.power)*(1.-smoothstep(.04,.55,_rain))*(1.-soil_wet*.9)
+			_dust=storm.step(delta,dust_target(),air.angle,lift,air.power)
+		else: _dust=storm.step(delta,dust_target(),air.goal_angle(0.,1.))
 		if playing and not storm.manual: force=storm.previous
 	else:
 		_dust = lerpf(_dust, dust_target(), quick)
@@ -150,6 +191,11 @@ func _process(delta: float) -> void:
 		var mid := Vector2(world.width, world.height) * 0.5
 		var on_screen: Vector2 = relief.project(mid + air.dir(), relief.height_at(mid)) - relief.project(mid, relief.height_at(mid))
 		_wind_dir = clampf(on_screen.x / maxf(on_screen.length(), 0.001) * 1.6, -1.0, 1.0)
+		if miniature and get_viewport().get_camera_3d()!=null:
+			var eye=get_viewport().get_camera_3d().global_basis
+			var breeze=Vector3(air.dir().x,0.,air.dir().y)
+			grains81=Vector2(breeze.dot(eye.x),-breeze.dot(eye.y)).normalized()
+			_wind_dir=grains81.x
 	if _rain > 0.85 and _flash <= 0.0 and randf() < delta * 0.25:
 		_flash = 1.0
 	_flash = maxf(0.0, _flash - delta * 4.0)
@@ -419,7 +465,7 @@ func _draw_birds(view: Rect2) -> void:
 ## Шарав: ветер с востока несёт пыль низко над землёй.
 func _draw_dust(view: Rect2, zoom: float) -> void:
 	if miniature and solid_water and _dust>.09:
-		var direction=Vector2(_wind_dir,.12).normalized()
+		var direction=grains81
 		for k in 165:
 			var speed=.088+.175*_h(k,104)
 			var offset=Vector2(_h(k,102),_h(k,103))+direction*storm.travel*speed*.17

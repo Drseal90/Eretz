@@ -12,6 +12,8 @@ uniform float radius;
 uniform float edge;
 uniform float amount;
 uniform float run;
+uniform sampler2D coast81 : filter_linear, repeat_disable;
+uniform bool has_coast81=false;
 void vertex(){
 	POSITION=vec4(VERTEX.xy,1.,1.);
 }
@@ -46,8 +48,13 @@ void fragment(){
 		float high=2.+base*4.+rolls*2.+rim*3.;
 		float low=1.-smoothstep(.0,1.55,p.y);
 		float filaments=field(adv*vec2(.045,.51)+vec2(0.,p.y*.36));
+		float source81=1.;
+		if(has_coast81){
+			float beach81=textureLod(coast81,(p.xz-flow*1.8)/(center*2.),0.).r;
+			source81=1.-.82*smoothstep(-.6,1.4,beach81);
+		}
 		float density=wall*(.11+.89*(1.-smoothstep(high*.2,high,p.y)));
-		density*=.17+.71*base+.6*rolls+low*filaments*1.45+rim*1.55;
+		density*=.17+.71*base+.6*rolls+low*filaments*1.72*source81+rim*1.55;
 		fill+=density;
 		sunlit+=density*clamp(.13+.065*p.y+.41*rolls,0.,1.);
 	}
@@ -80,9 +87,11 @@ func _init():
 	material_override=dust_mat
 	visible=false
 
-func sync(storm:RefCounted,wind:RefCounted,size:Vector2,dust:float):
+func sync(storm:RefCounted,wind:RefCounted,size:Vector2,dust:float,coast=null):
 	visible=dust>.003
 	if not visible: return
+	dust_mat.set_shader_parameter("has_coast81",coast!=null)
+	if coast!=null: dust_mat.set_shader_parameter("coast81",coast)
 	dust_mat.set_shader_parameter("grain",wind.noise_texture())
 	dust_mat.set_shader_parameter("flow",storm.direction)
 	dust_mat.set_shader_parameter("center",size*.5)

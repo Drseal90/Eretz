@@ -8,14 +8,23 @@ var impacts=[]
 var randoms=[]
 var waterline=0.
 var last=-1.
-static func phase(g:Vector2,t:float)->float:
-	return t/3.2+g.dot(Vector2(.047,.031))+.085*sin(g.x*.67-g.y*.52+t*TAU*17./409.6)
-static func height(g:Vector2,field:Dictionary,t:float,amp:float)->float:
+static func phase(g:Vector2,t:float,cycles:float)->float:
+	return cycles+g.dot(Vector2(.047,.031))+.085*sin(g.x*.67-g.y*.52+t*TAU*17./409.6)
+static func height(g:Vector2,field:Dictionary,sea)->float:
+	var t=sea.slow()
+	var amp=sea.amp
 	var d=Sea.at(field,g)[0]
-	var p=TAU*(phase(g,t)+.32*d)
-	var open=TAU*(g.dot(Vector2(.124,.099))+t*93./409.6)+.49*sin(.31*g.x-.27*g.y)
-	var swell=lerpf(.107*cos(p)+.026*cos(2*p),.071*cos(open)+.019*sin(p),smoothstep(1.,6.,d))
-	var dy=.008+.027*sin(t*TAU/51.2)+swell*clampf(amp,.45,1.3)
+	var p=TAU*(phase(g,t,sea.cycles81)+.32*d)
+	var a=Vector2.from_angle(sea.heading+Sea.WAVE_ANGLE)
+	var b=Vector2.from_angle(sea.heading_to+Sea.WAVE_ANGLE)
+	var q=TAU*sea.cycles81*.75+.49*sin(.31*g.x-.27*g.y)
+	var open=lerpf(cos(q-TAU*.158*g.dot(a)),cos(q-TAU*.158*g.dot(b)),sea.turn_share())
+	var dx=Vector2(.88,0)
+	var dz=Vector2(0,.88)
+	var normal=Vector2(Sea.at(field,g+dx)[0]-Sea.at(field,g-dx)[0],Sea.at(field,g+dz)[0]-Sea.at(field,g-dz)[0])
+	var exposure=.67-.42*a.lerp(b,sea.turn_share()).dot(normal/maxf(.15,normal.length()))
+	var swell=lerpf(exposure*(.107*cos(p)+.026*cos(2*p)),.097*open+.019*sin(p),smoothstep(1.,6.,d))
+	var dy=.008+.027*sin(t*TAU/51.2)+swell*amp
 	return lerpf(maxf(dy,.005),dy,smoothstep(.94,2.18,d))
 func setup(w,level):
 	waterline=level
@@ -46,23 +55,28 @@ func setup(w,level):
 	cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	layers=2
 	custom_aabb=AABB(Vector3(0,level-1,0),Vector3(w.width,4,w.height))
-func sync(t:float,amp:float):
+func sync(sea):
+	var t=sea.slow()
+	var amp=sea.amp
+	var wind=Vector2.from_angle(sea.heading+Sea.WAVE_ANGLE).lerp(Vector2.from_angle(sea.heading_to+Sea.WAVE_ANGLE),sea.turn_share())
 	if last==t: return
 	last=t
 	var visible_count=0
 	for k in impacts.size():
 		var p:Vector2=impacts[k][0]
 		var n:Vector2=impacts[k][1]
-		var age=fposmod(phase(p,t)+.109,1.)*3.2
+		var force=amp*(.67-.42*wind.dot(n))
+		if force<.18: continue
+		var age=fposmod(phase(p,t,sea.cycles81)+.109,1.)/(.197+.147*sqrt(amp))
 		if age>1.62: continue
 		for j in COUNT:
 			var r:Vector4=randoms[k*COUNT+j]
 			var dt=age-.14-.43*r.w
-			if dt<0.: continue
-			var vy=(1.52+2.66*r.z*r.z)*clampf(amp+.18,.72,1.16)
+			if dt<0. or r.w>force*1.35: continue
+			var vy=(1.52+2.66*r.z*r.z)*clampf(.44+force*.67,.48,1.53)
 			var y=.062+dt*(vy-4.91*dt)
 			if y<.015: continue
-			var loc=p+n*(.046+dt*(.22+.91*r.w))+n.orthogonal()*(r.x+dt*r.y)
+			var loc=p+wind*.28*amp*dt*dt+n*(.046+dt*(.22+.91*r.w))+n.orthogonal()*(r.x+dt*r.y)
 			var radius=(.038+.068*(1.-r.z))*smoothstep(.0,.13,y)*(1.-.61*dt)
 			var at=Vector3(loc.x,waterline+y,loc.y)
 			var shape=Basis.from_scale(Vector3(radius,radius*(.61+.12*absf(vy-9.82*dt)),radius))

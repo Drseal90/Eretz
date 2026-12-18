@@ -57,6 +57,9 @@ var power := 0.3
 var flow := Vector2.ZERO
 var run := 0.0
 ## Для снимков: закрепить направление (радианы) и силу; NAN — как решит погода.
+var marine81:=0.
+var sand81:=0.
+var coupled81:=false
 var fixed_angle := NAN
 var fixed_power := NAN
 
@@ -73,6 +76,8 @@ func dir() -> Vector2:
 func goal_angle(rain: float, dust: float) -> float:
 	if not is_nan(fixed_angle):
 		return fixed_angle
+	if marine81>.075: return -2.36+.21*sin(_t*.29)+.07*sin(_t*1.27)
+	if sand81>.07: return DUST_TO+.14*sin(_t*.38)
 	var to := BREEZE_TO
 	if dust > 0.2:
 		to = DUST_TO
@@ -84,7 +89,12 @@ func goal_angle(rain: float, dust: float) -> float:
 ## Какой силы ветер при такой погоде.
 func goal_power(rain: float, dust: float, calm: bool) -> float:
 	if not is_nan(fixed_power):
-		return fixed_power
+		return clampf(fixed_power,0.,1.)
+	if coupled81:
+		if calm and maxf(marine81,sand81)<.001: return 0.
+		var base:=.14+.27*_wave(_t*.05,7)+.27*rain
+		var gust:=.06*sin(2.18*_t)+.039*sin(4.5*_t+.45)
+		return clampf(maxf(base,maxf(.99*marine81,.93*sand81)+gust*maxf(marine81,sand81)),0.,1.)
 	return clampf((CALM if calm else USUAL) + 0.45 * _wave(_t * 0.05, 7) + rain * 0.35 + dust * 0.5, 0.0, 1.0)
 
 
@@ -103,7 +113,7 @@ func step(delta: float, rain: float, dust: float, calm := false, quick := false)
 	var lull := 1.0 - smoothstep(0.5, 1.6, absf(turn))
 	var goal := goal_power(rain, dust, calm) * lull
 	power = goal if quick else lerpf(power, goal, clampf(delta * 0.8, 0.0, 1.0))
-	var pace := SPEED * (0.25 + 0.75 * power)
+	var pace := SPEED * (power if coupled81 else .25+.75*power)
 	flow = (flow + dir() * pace * delta).posmodv(Vector2(TILE, TILE))
 	run = fposmod(run + pace * delta, TILE)
 

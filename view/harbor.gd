@@ -5,6 +5,7 @@ const SITE=Vector2i(28,48)
 const COST=8
 const TIME=8.
 const LEG=12.
+var closed81=false
 var count=0
 var remaining=0.
 var queued=0
@@ -54,7 +55,7 @@ func status(h):
 	label.text="Верфь · "+("ещё %d с · " % ceili(remaining) if queued else "")+"Плоты %d/4 · Рейсы %d / %d" % [count,trips[0],trips[1]]
 func connect_ports(h,map):
 	for k in 2:
-		if trips[k]==0: continue
+		if trips[k]==0 or closed81: continue
 		var a=h.w.index_of(DOCKS[k])
 		var b=h.w.index_of(DOCKS[k+2])
 		if not a in map or not b in map or map[a]==map[b]: continue
@@ -85,14 +86,20 @@ func deliver(h,k,outbound):
 		life.families[receiver].note="Доставлено плотом"
 	life.pending=true
 func step(h,dt):
+	var sea=h.land.sea
+	var dust=h.game.weather.dust()
+	if sea.amp>=1.38 or dust>.68: closed81=true
+	elif sea.amp<1.05 and dust<.38: closed81=false
 	for j in count:
 		var old=floori(ages[j]/LEG)
-		ages[j]+=dt
+		if closed81 and is_zero_approx(fposmod(ages[j],LEG)): continue
+		ages[j]+=dt*clampf(1.-.38*sea.gust81-.28*dust,.44,1.)
+		if closed81: ages[j]=minf(ages[j],(old+1)*LEG)
 		for n in range(old+1,floori(ages[j]/LEG)+1): deliver(h,j%2,n%2==1)
 	if queued>0:
 		remaining-=dt
 		while queued>0 and remaining<=0:
-			ages.append(-remaining)
+			ages.append(0. if closed81 else -remaining)
 			count+=1
 			queued-=1
 			remaining=TIME+remaining if queued>0 else 0.
@@ -145,7 +152,7 @@ func animate(h):
 		var wave=h.land.wave_height80(ship.position)
 		ship.position.y=h.land._sea_level+.041+wave
 		var yaw=atan2(tangent.x,tangent.z)+atan(offset*PI*cos(v*PI)/a.distance_to(b))
-		ship.rotation=Vector3(atan(h.land.wave_height80(ship.position-tangent*.5)-h.land.wave_height80(ship.position+tangent*.5)),yaw,.034*cos(h.land.sea.slow()*TAU/3.2))
+		ship.rotation=Vector3(atan(h.land.wave_height80(ship.position-tangent*.5)-h.land.wave_height80(ship.position+tangent*.5)),yaw,.034*h.land.sea.amp*cos(h.land.sea.cycles81*TAU))
 		var pilot=hulls[j][1]
 		pilot.position=ship.position+ship.basis*Vector3(.213,.14,.392)
 		pilot.rotation.y=yaw+PI*smoothstep(.93,1.08,u)*(1.-smoothstep(1.92,2.,u))

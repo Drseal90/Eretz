@@ -4,8 +4,42 @@ const SCALE=16
 var homes=preload("res://view/housing_lab.gd").new()
 var port=preload("res://view/harbor.gd").new()
 var quarter="--quarter" in OS.get_cmdline_user_args()
+var weather_label=Label.new()
+func weather81(mode):
+	var air=game.wind
+	var sky=game.weather
+	match mode:
+		"sea","sand":
+			air.fixed_power=NAN
+			game.wind_mode_index=0
+			if mode=="sea": sky.toggle_sea81()
+			else: sky.toggle_sandstorm()
+		"reset":
+			sky.end_demo()
+			sky.force=""
+			air.fixed_power=NAN
+			air.fixed_angle=NAN
+			game.wind_mode_index=0
+		"power":
+			game.wind_mode_index=(game.wind_mode_index+1)%4
+			air.fixed_power=[NAN,0.,.36,.88][game.wind_mode_index]
+		"left","right":
+			var a=air.angle if is_nan(air.fixed_angle) else air.fixed_angle
+			air.fixed_angle=wrapf(a+(-PI/4 if mode=="left" else PI/4),-PI,PI)
+	game._view_refresh()
+func conditions81():
+	var air=game.wind
+	var sky=game.weather
+	var phase=sky.sea_phase
+	if phase=="" and sky.storm.phase!="Ясно": phase=sky.storm.phase
+	if phase=="": phase="Дождь" if sky.rain()>.12 else "Ясно"
+	var dir=["В","ЮВ","Ю","ЮЗ","З","СЗ","С","СВ"][posmod(roundi(air.angle*4./PI),8)]
+	var state="Штиль" if land.sea.amp<.105 else ("Зыбь" if air.power<.1 else ("Шторм" if land.sea.amp>=1.38 else ("Волнение" if land.sea.amp>.67 else "Рябь")))
+	var target="авто" if is_nan(air.fixed_power) else str(roundi(air.fixed_power*100.))+"%"
+	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
+	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter80.dat" if quarter else "user://homes80.dat"
+var slot="user://quarter81.dat" if quarter else "user://homes81.dat"
 var m=Trails.new()
 var game
 var land
@@ -102,6 +136,15 @@ func setup(host):
 	if quarter:
 		preload("res://view/quayside.gd").plant_district(homes,self)
 		port.start(self,body)
+		body.add_child(weather_label)
+		weather_label.add_theme_color_override("font_color",Color("b8e4ec"))
+		var controls81=HBoxContainer.new()
+		body.add_child(controls81)
+		for entry in [["Ветер · T","power"],["↶","left"],["↷","right"],["Песок · G","sand"],["Шторм · Shift+T","sea"],["Авто","reset"]]:
+			button(controls81,entry[0],weather81.bind(entry[1]))
+		if "--squall81" in OS.get_cmdline_user_args(): weather81("sea")
+		if "--sand81" in OS.get_cmdline_user_args(): weather81("sand")
+		conditions81()
 		box.hide()
 		panel.reset_size.call_deferred()
 		game._view_hint.hide()
@@ -178,6 +221,12 @@ func visit_plan(step):
 func handle(e):
 	if not ready_map or not visible: return false
 	if quarter and e is InputEventKey and e.pressed and not e.echo:
+		if not e.ctrl_pressed and not e.alt_pressed:
+			var actions={KEY_T:"sea" if e.shift_pressed else "power",KEY_BRACKETLEFT:"left",KEY_BRACKETRIGHT:"right",KEY_BACKSLASH:"reset"}
+			if not e.shift_pressed: actions[KEY_G]="sand"
+			if actions.has(e.keycode):
+				weather81(actions[e.keycode])
+				return true
 		if e.keycode in [KEY_PAGEDOWN,KEY_PAGEUP]:
 			visit_plan(1 if e.keycode==KEY_PAGEDOWN else -1)
 			tour_caption.visible=not e.shift_pressed
@@ -474,6 +523,7 @@ func animals():
 
 func _process(delta):
 	if not ready_map: return
+	if quarter: conditions81()
 	visible=land.visible and land.nature_mode and not game.engine_panel.visible
 	for node in actors: node.visible=land.nature_mode
 	for node in spans.values(): node.visible=land.nature_mode
@@ -692,4 +742,3 @@ func build_input(e):
 		held=false
 		if drag or i!=start: finish_build(c)
 	return true
-

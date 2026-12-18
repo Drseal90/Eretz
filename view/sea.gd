@@ -62,6 +62,9 @@ const DEBUGS := ["", "depth", "sdf", "normal", "caustics", "foam", "tiles", "fro
 const SAVE_VERSION := 1
 
 ## Время моря в секундах (двойная точность); в шейдер уходит уже свёрнутым в круг.
+var coupled81:=false
+var cycles81:=0.
+var gust81:=0.
 var time := 0.0
 var preset := "auto"
 var quality := 2
@@ -110,6 +113,19 @@ func advance(delta: float, wind_power := 0.2, sun_goal := 1.0, wind_angle := NAN
 	active = preset if PRESETS.has(preset) else preset_for(wind_power)
 	var goal: Dictionary = PRESETS[active]
 	var k := 1.0 - exp(-delta * 3.0 / EASE)
+	if coupled81:
+		var speed:=clampf(wind_power,0.,1.)
+		if preset!="auto": speed=float(goal["wind"])/12.
+		var target_amp:=.012+1.95*pow(speed,1.18)
+		var response:=1.-exp(-delta/(2.6 if amp<target_amp else 5.6))
+		amp=lerpf(amp,target_amp,response)
+		rough=lerpf(rough,.032+.194*speed,k)
+		foam=lerpf(foam,smoothstep(.03,1.68,amp),k)
+		wind_ms=lerpf(wind_ms,speed*12.,k)
+		gust81=smoothstep(1.03,1.79,amp)
+		cycles81=fposmod(cycles81+delta*(.197+.147*sqrt(amp)),256.)
+		sun=lerpf(sun,clampf(sun_goal,0.,1.),k)
+		return
 	amp = lerpf(amp, goal["amp"], k)
 	rough = lerpf(rough, goal["rough"], k)
 	foam = lerpf(foam, goal["foam"], k)

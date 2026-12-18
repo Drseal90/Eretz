@@ -368,7 +368,7 @@ void fragment() {
 	float run_along = dot(g, wind_dir) - wind_run;
 	float run_across = dot(g, vec2(-wind_dir.y, wind_dir.x));
 	float streak = texture(noise, vec2(run_along * 0.0625, run_across * 0.37)).r * 0.6 + texture(noise, vec2(run_along * 0.25, run_across * 1.3 + 0.4)).r * 0.4;
-	float blow = smoothstep(0.22, 0.85, wind_power) * (0.30 + 0.70 * wind_gust(g));
+	float blow = (1.-wet_film)*smoothstep(0.22, 0.85, wind_power) * (0.30 + 0.70 * wind_gust(g));
 	col = mix(col, col * 1.10 + vec3(0.05, 0.04, 0.02), smoothstep(0.54, 0.70, streak) * blow * bare * 0.85);
 	if (sea_on > 0.5) {
 		// Море (view/sea3d.gd): здесь — только берег и дно. У кромки песок мокрый: тёмная
@@ -770,7 +770,7 @@ const Surf80=preload("res://view/surf80.gd")
 var surf80
 func wave_height80(pos:Vector3)->float:
 	if not is_instance_valid(surf80): return 0.
-	return Surf80.height(Vector2(pos.x,pos.z),_sea_field,sea.slow(),sea.amp)
+	return Surf80.height(Vector2(pos.x,pos.z),_sea_field,sea)
 ## Материалы моря: простое качество и полное.
 var _sea_mats := {}
 var _sea_low := false
@@ -1388,9 +1388,10 @@ func _build_sea() -> void:
 ## Каждый кадр: время моря идёт (на паузе стоит), профиль — по ветру, солнце — по погоде.
 func _sync_sea(delta: float, rain: float) -> void:
 	var dust: float = weather.dust() if weather != null else 0.0
+	sea.coupled81=nature_mode and world!=null and world.width==96
 	sea.advance(0.0 if sea_paused else delta, wind.power, 1.0 - clampf(maxf(rain, dust * 0.7), 0.0, 1.0), wind.angle)
 	Sea3D.share_time(_land_mat, sea)
-	if is_instance_valid(surf80): surf80.sync(sea.slow(),sea.amp)
+	if is_instance_valid(surf80): surf80.sync(sea)
 	if _sea_field.is_empty():
 		return
 	var low: bool = sea.quality == 0
@@ -1419,7 +1420,7 @@ func mountains_shown() -> bool:
 func _sync_mountains(delta: float, rain: float) -> void:
 	var dust: float = weather.dust() if weather != null else 0.0
 	if weather!=null:
-		sand_veil.sync(weather.storm,wind,Vector2(world.width,world.height),dust)
+		sand_veil.sync(weather.storm,wind,Vector2(world.width,world.height),dust,_sea_map)
 	else: sand_veil.visible=false
 	var pace := 0.0 if sea_paused else delta
 	env.step(pace, wind, rain, dust)
