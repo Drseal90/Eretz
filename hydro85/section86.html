@@ -1,0 +1,28 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERETZ · Под гребнем</title><style>
+body{background:#082331;color:#ebf5ee;margin:5vh auto;width:min(1100px,92vw);font:17px/1.55 system-ui}h1{font:clamp(34px,5vw,65px) Georgia;margin:12px 0}small{color:#f5bb75;letter-spacing:3px}p{color:#bddade;max-width:81ch}canvas{width:100%;background:#05202e;border-radius:12px;display:block;margin:22px 0}button,select{font:inherit;color:#fff;border-radius:7px;background:#144252;border:1px solid #397180;padding:8px 15px}button{min-width:120px;cursor:pointer}input{accent-color:#f9b967;flex:1}section{display:flex;align-items:center;gap:16px;flex-wrap:wrap}b{color:#f5bb75}output{font-variant-numeric:tabular-nums}footer{font-size:14px;color:#9ec4c9}a{color:#80e3da}</style>
+<small>ERETZ　 /　 ЗНАКОМСТВО 86</small><h1>Под гребнем волны</h1>
+<p>Вертикальный разрез воды у каменной стенки. Стрелки показывают движение воды в плоскости среза. Чем ярче бирюзовый цвет, тем быстрее поток с учётом всех трёх направлений. Белые точки обозначают захваченный воздух.</p>
+<section><select id="slice" aria-label="Сечение"><option value="0">Ближний срез</option><option value="1" selected>Центральный срез</option><option value="2">Дальний срез</option></select><label><input type="checkbox" id="air" checked> Пузырьки</label><label><input type="checkbox" id="arrows" checked> Течение</label></section>
+<canvas id="sea" width="1200" height="462"></canvas>
+<section><button id="play">Пауза</button><input type="range" id="frame" min="0" max="119" value="0" aria-label="Кадр"><output id="time"></output></section>
+<p>Остановите воспроизведение около <b>1,4 с</b> и переключите срезы. На одной глубине движение воды различается по обе стороны от места удара.</p>
+<footer>Контрольный расчёт модуля volume86 на участке с прямой стенкой. Один шаг равен 1/30 секунды. Воспроизведение замедлено вдвое. <a href="ERETZ-86.mp4">Смотреть игровой ролик</a></footer>
+<script>
+const raw=atob("SECTION_DATA"),c=document.getElementById('sea').getContext('2d'),get=id=>document.getElementById(id);
+let run=true,last=0;
+function draw(now){
+const f=get('frame');if(run&&now-last>=66){last=now;f.value=(Number(f.value)+1)%120}
+get('time').textContent=(f.value/30).toFixed(2)+' с';
+c.fillStyle='#061c2b';c.fillRect(0,0,1200,462);c.fillStyle='#aacdd5';c.font='17px system-ui';c.fillText('ПОВЕРХНОСТЬ',18,24);
+for(let z=0;z<10;z++)for(let x=0;x<30;x++){
+let i=((f.value*3+Number(get('slice').value))*300+z*30+x)*4;
+let u=(raw.charCodeAt(i)-128)/42,v=(raw.charCodeAt(i+1)-128)/42,w=(raw.charCodeAt(i+2)-128)/42,p=raw.charCodeAt(i+3)/255;
+let X=x*40,Y=35+z*40,M=Math.min(1,Math.sqrt(Math.hypot(u,v,w)*.72));
+c.fillStyle=x>=20?'#776452':'rgb('+Math.floor(6+42*M)+','+Math.floor(54+161*M-z*2)+','+Math.floor(83+115*M-z*2)+')';c.fillRect(X,Y,40,40);
+if(x>=20)continue;
+if(get('air').checked)for(let j=0;j<10*p;j++){c.beginPath();c.arc(X+3+(i*13+j*47)%34,Y+3+(i*39+j*23)%34,1+j%3,0,7);c.fillStyle='rgba(255,255,255,'+(.32+.68*p)+')';c.fill()}
+let r=Math.hypot(u,w);if(r>.03&&get('arrows').checked){c.save();c.translate(X+20,Y+20);c.rotate(Math.atan2(w,u));let a=Math.min(18,6+11*r);c.beginPath();c.moveTo(-a,0);c.lineTo(a,0);c.lineTo(a-5,4);c.moveTo(a,0);c.lineTo(a-5,-4);c.strokeStyle='#ffdb87';c.lineWidth=2.4;c.stroke();c.restore()}}
+c.fillStyle='#ffedcd';c.font='24px Georgia';c.fillText('Каменная стенка',900,244);requestAnimationFrame(draw)}
+get('play').onclick=()=>{run=!run;get('play').textContent=run?'Пауза':'Продолжить'};get('frame').oninput=()=>{run=false;get('play').textContent='Продолжить'};requestAnimationFrame(draw)
+</script></html>

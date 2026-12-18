@@ -1,0 +1,64 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
+uniform float age;
+uniform float energy;
+uniform float seed86;
+uniform vec3 sea_tint;
+uniform sampler2D foam86 : filter_linear_mipmap, repeat_enable;
+uniform sampler2D flow86 : filter_linear, repeat_disable;
+uniform float slot86;
+uniform sampler2D bed86 : filter_linear, repeat_disable;
+varying vec3 world86;
+varying vec3 ridge86;
+void vertex(){
+	float x=VERTEX.x;
+	float s=VERTEX.z+.5;
+	float offset=.076*sin(x*3.5+seed86)+.056*sin(x*6.13+age*2.6)+.031*sin(15.*x+age*5.4);
+	float t=age+offset*.64;
+	float span=1.-smoothstep(1.24,2.84,abs(x));
+	float rise=smoothstep(.02,.91,t)*(1.-smoothstep(1.25,1.91,t));
+	float curl=smoothstep(.60,1.16,t);
+	float drop=smoothstep(1.03,1.58,t);
+	float front=2.38*(age-1.32);
+	float shoulder=.41+.04*curl;
+	float q=clamp((s-shoulder)/(1.-shoulder),0.,1.);
+	float along=mix(-2.72,0.,min(1.,s/shoulder));
+	// Front turns back under the crest, then reconnects with the trough.
+	float barrel=.88*sin(4.22*q)+.24*q+.99*smoothstep(.72,1.,q);
+	along+=mix(1.04*q,barrel,curl)+drop*.97*sin(3.14159*q);
+	along+=front+offset-.091*x*x;
+	vec2 fuv=clamp((mat3(MODEL_MATRIX)*vec3(x,0.,along)).xz/6.4+.5,.02,.98);
+	vec3 flow=textureLod(flow86,vec2(fuv.x,(fuv.y+slot86)/8.),0.).rgb;
+	float back=smoothstep(0.,shoulder,s);
+	float body=back*(1.-smoothstep(.17,.97,q));
+	float lip=4.9*pow(max(0.,t-1.02),2.)*smoothstep(.12,.76,q);
+	float high=energy*rise*span*(1.12+offset+.045*sin(9.*x+t*5.));
+	float height=high*body-lip-.30*(1.-body);
+	height+=span*body*.067*flow.z;
+	along+=flow.x*.025*body;
+	VERTEX=vec3(x,height,along);
+	world86=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+	ridge86=vec3(x,s,height);
+}
+void fragment(){
+	float wet=texture(bed86,world86.xz/96.).r;
+	float s=ridge86.y;
+	float x=ridge86.x;
+	vec2 uv=vec2(.44*x+.046*sin(18.*s+x*3.),1.85*s-.64*age+seed86);
+	float n=texture(foam86,uv).r;
+	float grain=texture(foam86,uv*2.34+vec2(.03*age,.06*x)).g;
+	float lace=texture(foam86,uv*vec2(.55,1.37)).r;
+	float bubble=smoothstep(.37,.8,.27*grain+.53*n+.31*lace);
+	float edge=s+.13*(lace-.45)+.08*(grain-.5);
+	float cap=smoothstep(.33,.55,edge)*(1.-smoothstep(.64,.80,edge));
+	float rough=smoothstep(.11,.91,age)*smoothstep(.20,.81,n+.21*grain);
+	float froth=clamp(cap*(.61+.45*bubble)+.42*rough*cap+.55*rough*smoothstep(1.12,1.62,age)+.26*rough*smoothstep(.1,.63,s),0.,1.);
+	vec3 norm=normalize(cross(dFdx(world86),dFdy(world86)));
+	vec3 face=mix(vec3(.042,.195,.25),vec3(.14,.53,.57),smoothstep(.14,.58,s));
+	face+=vec3(.035,.095,.095)*(n+.75*abs(norm.y));
+	face*=sea_tint*(1.-.58*smoothstep(.65,.86,s));
+	face+=vec3(.022,.11,.093)*bubble;
+	vec3 white=vec3(.93,.995,1.)*(.84+.2*grain+.13*lace);
+	ALBEDO=mix(face,white,froth);
+	ALPHA=smoothstep(-.035,.22,ridge86.z)*smoothstep(-.19,.19,wet)*(.79+.21*froth)*(1.-smoothstep(2.13,2.84,abs(x)));
+}

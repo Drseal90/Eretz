@@ -41,7 +41,7 @@ func conditions81():
 	weather_label.text="%s   ·   Ветер → %s  %d%% (%s)   ·   %s"%[phase,dir,roundi(air.power*100.),target,state]
 	if port.closed81: weather_label.text+="   ·   Рейсы отложены"
 var shot_index=0
-var slot="user://quarter85.dat" if quarter else "user://homes85.dat"
+var slot="user://quarter86.dat" if quarter else "user://homes86.dat"
 var m=Trails.new()
 var game
 var land
@@ -148,6 +148,7 @@ func setup(host):
 			button(controls81,entry[0],weather81.bind(entry[1]))
 		if "--squall81" in OS.get_cmdline_user_args(): weather81("sea")
 		if "--beach83" in OS.get_cmdline_user_args(): game.wind.fixed_angle=-PI*.5
+		if "--surf86" in OS.get_cmdline_user_args(): game.wind.fixed_angle=PI
 		if "--sand81" in OS.get_cmdline_user_args(): weather81("sand")
 		conditions81()
 		box.hide()
@@ -759,5 +760,3 @@ func build_input(e):
 		held=false
 		if drag or i!=start: finish_build(c)
 	return true
-
-

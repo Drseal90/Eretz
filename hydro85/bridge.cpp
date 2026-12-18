@@ -1,5 +1,6 @@
 #include "gdextension_interface.h"
 #include "basin.hpp"
+#include "volume86.hpp"
 
 static GDExtensionInterfaceGetProcAddress api;
 static GDExtensionClassLibraryPtr library;
@@ -19,7 +20,8 @@ static void solve(void*,void*,const GDExtensionConstVariantPtr* args,GDExtension
     if(!valid || oob) return;
     FN(GetVariantToTypeConstructor,"get_variant_to_type_constructor")(floats)(values,const_cast<void*>(args[0]));
     auto data=FN(PackedFloat32ArrayOperatorIndex,"packed_float32_array_operator_index")(values,0);
-    basin.run(data);
+    if(data[0]==-86.f)surf86::update(basin,data);
+    else basin.run(data);
     destroy(out);
     FN(GetVariantFromTypeConstructor,"get_variant_from_type_constructor")(floats)(out,values);
     FN(VariantGetPtrDestructor,"variant_get_ptr_destructor")(floats)(values);

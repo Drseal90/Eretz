@@ -135,6 +135,9 @@ uniform bool wake_live84 = false;
 uniform sampler2D basin85 : filter_linear, repeat_disable;
 uniform bool use85=false;
 uniform bool contours85=false;
+uniform bool breaking86=false;
+uniform vec4 centers86[8];
+uniform sampler2D boil86 : filter_linear,repeat_disable;
 float wakeHeight84(vec2 uv){
 	if(use85) return textureLod(basin85,uv,0.).r;
 	vec2 h84=textureLod(wake_map84,uv,0.).rg;
@@ -350,6 +353,18 @@ void fragment() {
 			wakeHeight84(pos84+dy84)-wakeHeight84(pos84-dy84))/.122;
 		slope+=grad84*.69*smoothstep(.04,.55,depth);
 	}
+	vec4 plume86=vec4(0.);
+	if(breaking86 && side<.5){
+		for(int i=0;i<8;i++){
+			vec2 r=(g-centers86[i].xy)/6.4;
+			float edge86=max(abs(r.x),abs(r.y));
+			if(edge86<.46){
+				vec4 local86=textureLod(boil86,vec2(r.x+.5,(float(i)+r.y+.5)/8.),0.).rgba;
+				plume86+=local86*centers86[i].z*(1.-smoothstep(.32,.46,edge86));
+			}
+		}
+		slope+=plume86.xy*.087;
+	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// Путь взгляда в воде: преломлённый луч идёт до дна.
@@ -501,6 +516,13 @@ void fragment() {
 		float white84=(.084+.83*broken84)*wake84.b+.21*max(0.,ridge84)*broken84;
 		col+=water84*(vec3(.065,.181,.198)*ridge84+vec3(.016,.085,.102)*wake84.b);
 		foam+=white84*water84;
+	}
+	if(breaking86 && side<.5){
+		vec2 flow86=g-plume86.xy*.15;
+		float lace86=texture(sea_foam_tex,flow86*.61+drift).r;
+		float oxygen86=plume86.w*smoothstep(.018,.31,depth);
+		col=mix(col,vec3(.22,.61,.65)*light,clamp(oxygen86*.62+abs(plume86.z)*.1,0.,.78));
+		foam+=oxygen86*(.23+.89*smoothstep(.18,.75,lace86+.23*lace));
 	}
 	foam = clamp(foam, 0.0, 1.0);
 	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));

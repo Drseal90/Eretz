@@ -3,6 +3,7 @@ const Cutter=preload("res://view/cutter82.gd")
 var ships=[]
 var visuals=[]
 var label
+var storm86=preload("res://view/storm86.gd").new()
 var hydro=preload("res://view/hydro85.gd").new()
 var wake84=preload("res://view/wake84.gd").new()
 var age=0.
@@ -22,6 +23,7 @@ func setup(h,body):
 	label.add_theme_color_override("font_color",Color("ffe0a6"))
 	wake84.setup(h)
 	hydro.setup(h)
+	storm86.setup(h)
 	spawn(h,"Тир",{"money":75,"stone":6})
 	start83(h,body,row)
 
@@ -58,6 +60,7 @@ func restore(h,data):
 	following=-1
 	wake84.clear(h)
 	hydro.reset(h)
+	storm86.reset(h)
 	message=""
 	for s in data: add_ship(h,s.duplicate(true))
 
@@ -167,6 +170,7 @@ func step(h,dt):
 		pilot.move_ship(h,s,dt,danger)
 		if i==chosen or chosen<0 and (report=="" or s.phase in ["shoal","beach","wreck"]):
 			report=s.origin+"  ·  "+STATES[s.phase]+"  ·  %d / 100"%ceili(s.hp)
+	storm86.step(h,ships,dt)
 	hydro.step(h,ships,dt)
 	for i in ships.size(): pose(h,ships[i],visuals[i],i)
 	if hydro.live: h.port.animate(h)
@@ -268,6 +272,11 @@ func start83(h,body,row):
 		town.yaw=PI
 		pilot.route(trader,Vector2(92.5,18.5))
 		toggle85(h)
+	if "--surf86" in args:
+		trader.auto=false
+		pilot.place(trader,Vector2(93.25,20.5))
+		trader.yaw=PI
+		pilot.place(town,Vector2(57.5,79.5))
 	if "--own83" in args:
 		pilot.place(trader,Vector2(64.5,74.5))
 		pilot.place(town,Vector2(44.5,68.5))

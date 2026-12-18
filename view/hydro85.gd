@@ -11,6 +11,7 @@ var previous={}
 var motion={}
 var live=false
 var quiet=0.
+var impacts=[]
 var pending=0.
 var available=false
 
@@ -26,6 +27,7 @@ func setup(h):
 
 func reset(h):
 	if not available: return
+	impacts.clear()
 	previous.clear()
 	motion.clear()
 	terrain=h.land._sea_map
@@ -125,6 +127,8 @@ func step(h,ships,dt):
 				previous.erase(j)
 		for j in h.port.hulls.size():
 			trace(-1-j,h.port.hulls[j][0].position,pending,maxi(1,h.rate))
+		for pos in impacts: add(pos,pos+Vector2(.01,0.),2.,1.)
+		impacts.clear()
 		pending=0.
 		if buffer[1]>0.:
 			quiet=0.
