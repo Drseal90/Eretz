@@ -81,6 +81,8 @@ var _people := PackedVector2Array()
 
 ## Заселить карту. spots — список Fauna.spots (берутся только газели и даманы);
 ## obstacles — деревья и камни, Vector3(x, y, радиус) в клетках.
+var town=Rect2i(2,11,32,34) if "--quarter" in OS.get_cmdline_user_args() else Rect2i()
+
 func setup(world: RefCounted, spots: Array, obstacles: Array = []) -> void:
 	animals.clear()
 	herds.clear()
@@ -90,6 +92,7 @@ func setup(world: RefCounted, spots: Array, obstacles: Array = []) -> void:
 		var kind: int = spot[0]
 		if kind != Fauna.GAZELLE and kind != Fauna.HYRAX:
 			continue
+		if town.has_point(Vector2i(spot[1])): continue
 		var key := [kind, spot[3].r]
 		if not by.has(key):
 			by[key] = herds.size()
@@ -163,7 +166,7 @@ func _scan(world: RefCounted, obstacles: Array) -> void:
 	_room.resize(n)
 	for i in n:
 		var c := Vector2i(i % _w, i / _w)
-		var busy: bool = world.has_road(c) or world.has_house(c) or world.building_at(c) != 0
+		var busy: bool = town.has_point(c) or world.has_road(c) or world.has_house(c) or world.building_at(c) != 0
 		_open[i] = 1 if not busy and Terrain.can_build(world.terrain[i]) else 0
 		_calm[i] = 0 if busy else FAR
 	# Расстояние до людского: два прохода по карте, туда и обратно.
@@ -792,3 +795,5 @@ func _push_out(p: Vector2) -> Vector2:
 				if d < o.z + BODY and d > 0.0001:
 					p = mid + (p - mid) / d * (o.z + BODY)
 	return p
+
+

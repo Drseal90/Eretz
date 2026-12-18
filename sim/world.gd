@@ -86,6 +86,8 @@ var books_last := new_books()
 ## Торговля с караванами: товар -> "sell" (продавать) или "buy" (покупать);
 ## товара нет в словаре — не торговать.
 var trade := {}
+# Материалы от расчистки доступны до постройки первого склада.
+var harvested := {"wood": 0, "stone": 0}
 ## Последний приход каравана (заполняет sim/month.gd, в сохранение не идёт):
 ## name, sold и bought (товар -> сколько), income, spend, duty.
 var caravan_log := {}
@@ -483,8 +485,14 @@ static func wanted_goods(level: int) -> Array:
 
 
 ## Сколько товара лежит на всех складах.
+func load_harvest(data) -> bool:
+	if not data is Dictionary or not _has_numbers(data, ["wood","stone"]): return false
+	if data.wood < 0 or data.stone < 0: return false
+	harvested = {"wood": int(data.wood), "stone": int(data.stone)}
+	return true
+
 func goods_total(good: String) -> int:
-	var n := 0
+	var n: int = harvested.get(good, 0)
 	for id in buildings:
 		n += buildings[id]["goods"].get(good, 0)
 	return n
@@ -492,6 +500,10 @@ func goods_total(good: String) -> int:
 
 ## Забирает со складов города amount единиц товара (склады — по порядку постройки).
 func _take_goods(good: String, amount: int) -> void:
+	if good in harvested:
+		var used := mini(amount, harvested[good])
+		harvested[good] -= used
+		amount -= used
 	var ids := buildings.keys()
 	ids.sort()
 	for id in ids:
@@ -737,6 +749,7 @@ func to_dict() -> Dictionary:
 		"books": books.duplicate(),
 		"books_last": books_last.duplicate(),
 		"trade": trade.duplicate(),
+		"harvested": harvested.duplicate(),
 		"carry": carry.duplicate(),
 		"map": map_name,
 		"climate": climate,
@@ -873,6 +886,8 @@ static func from_dict(d: Dictionary) -> RefCounted:
 		var book_keys := ["tax", "wages", "build"]
 		if version >= 6:
 			book_keys.append_array(["sold", "bought"])
+			if d.has("harvested") and not world.load_harvest(d.harvested):
+				return null
 			if not (d.get("trade") is Dictionary):
 				return null
 			for good in d["trade"]:

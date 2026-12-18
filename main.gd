@@ -218,7 +218,14 @@ func _use_world(w: RefCounted) -> void:
 	_update_counts()
 
 
+var last_storm_phase:=""
 func _process(delta: float) -> void:
+	if _viewing and world3d.nature_available and _rt_status()!=last_rt_status:
+		last_rt_status=_rt_status()
+		_view_refresh()
+	if _viewing and world3d.nature_available and weather.storm.phase!=last_storm_phase:
+		last_storm_phase=weather.storm.phase
+		_view_refresh()
 	for i in clock.tick(delta):
 		var month_rep := Month.advance(world)
 		if month_rep["caravan"] != "":
@@ -291,7 +298,9 @@ func _input(event: InputEvent) -> void:
 			if event.button_index==MOUSE_BUTTON_RIGHT: _orbiting=false
 
 
+var road_lab
 func _unhandled_input(event: InputEvent) -> void:
+	if road_lab and road_lab.handle(event): return
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
@@ -335,6 +344,47 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if _viewing and world3d.nature_available:
 			match event.keycode:
+				KEY_P:
+					if event.ctrl_pressed:
+						weather.force="calm" if weather.force=="rain" else "rain"
+						_view_refresh()
+						return
+					_view_weather()
+					return
+				KEY_G:
+					if event.shift_pressed: world3d.preview_mist=not world3d.preview_mist
+					else: weather.toggle_sandstorm()
+					_view_refresh()
+					return
+				KEY_F6:
+					if event.ctrl_pressed and event.shift_pressed:
+						world3d.live.inspect_paths=not world3d.live.inspect_paths
+						_view_refresh()
+						return
+					if event.ctrl_pressed:
+						world3d.live.requested_mode=(world3d.live.requested_mode+1)%4
+						world3d.trace_enabled=true
+						world3d.rtx.enabled=true
+						world3d.live.enabled=true
+						_view_refresh()
+						return
+					if not event.echo:
+						if event.alt_pressed:
+							world3d.live.enabled=not world3d.live.enabled
+						elif event.shift_pressed:
+							world3d.rtx.enabled=not world3d.rtx.enabled
+							world3d.trace_enabled=true
+						else: world3d.trace_enabled=not world3d.trace_enabled
+						_view_refresh()
+					return
+				KEY_F9:
+					if event.shift_pressed:
+						_nature_camera(22+reflection_view)
+						reflection_view=(reflection_view+1)%3
+					else:
+						_nature_camera(14+river_view)
+						river_view=(river_view+1)%8
+					return
 				KEY_X:
 					world3d.relief.strata.set_preset("mixed")
 					world3d.configure_engine(0,"refresh")
@@ -345,10 +395,24 @@ func _unhandled_input(event: InputEvent) -> void:
 					_view_refresh()
 					return
 				KEY_Z:
-					bird_camera(1+world3d.sky_focus%3 if world3d.follow_bird else 1)
+					bird_camera(1+world3d.sky_focus%3 if world3d.follow_bird and world3d.sky_focus>0 else 1)
 					return
 				KEY_Y:
-					bird_camera()
+					if event.shift_pressed and is_instance_valid(world3d.riparian):
+						if not event.echo:
+							var index=(-world3d.sky_focus)%3 if world3d.follow_bird and world3d.sky_focus<0 else 0
+							_nature_camera(22)
+							if not world3d.wildlife: world3d.switch_layer(KEY_J)
+							world3d.follow_bird=true
+							world3d.sky_focus=-1-index
+							var focus=world3d.riparian.life.birds[index][0]
+							world3d.orbit.goal_target=focus.position+Vector3.UP*.24
+							world3d.orbit.goal_dist=5.8
+							world3d.orbit.goal_yaw=deg_to_rad(-34.)
+							world3d.orbit.goal_tilt=deg_to_rad(43.)
+							world3d.orbit.snap()
+							_view_refresh()
+					else: bird_camera()
 					return
 				KEY_T:
 					if wind_mode_index==0: _saved_wind=wind.fixed_power
@@ -365,7 +429,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_nature_camera(13)
 					return
 				KEY_U:
-					_nature_camera(12)
+					if event.shift_pressed: _nature_closeup()
+					else: _nature_camera(12)
 					return
 				KEY_N:
 					_nature_camera(10)
@@ -377,7 +442,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					_nature_camera(9)
 					return
 				KEY_L:
-					world3d.daylight=(world3d.daylight+1)%3
+					if event.shift_pressed:
+						world3d.solar.running=not world3d.solar.running
+					else:
+						world3d.solar.running=false
+						world3d.daylight=(world3d.daylight+1)%3
+					_view_refresh()
 					return
 				KEY_F1:
 					engine_panel.visible=not engine_panel.visible
@@ -493,6 +563,7 @@ func _sea_switch(what: String) -> void:
 const VIEW_WEATHERS := ["", "calm", "rain", "storm", "dust"]
 
 func _view_weather() -> void:
+	weather.end_demo()
 	var modes=VIEW_WEATHERS+["heat"] if world3d.nature_available else VIEW_WEATHERS
 	weather.force=modes[(modes.find(weather.force)+1)%modes.size()]
 	if weather.force=="heat":
@@ -582,10 +653,30 @@ func _restore_view() -> void:
 
 
 ## Подсказка осмотра карты: вторая строка говорит, что сейчас включено.
+var closeup_view:=0
+func _nature_closeup():
+	# Fixed viewpoints on the nature test map. Keep normal simulation and zoom controls.
+	var stops=[Vector2(18.69231,10.73077),Vector2(65.73077,4.615385),20,23,12]
+	var spot=stops[closeup_view]
+	closeup_view=(closeup_view+1)%stops.size()
+	if spot is int:
+		_nature_camera(spot)
+		return
+	_nature_camera(12)
+	var o=world3d.orbit
+	o.goal_target=Vector3(spot.x,0.,spot.y)
+	o.goal_dist=2.2
+	o.goal_yaw=-.31
+	o.goal_tilt=.67
+	o.snap()
+	_view_refresh()
+
+var river_view:=0
+var reflection_view:=0
 func _nature_camera(i:int):
 	world3d.follow_bird=false
 	_edge_armed=false
-	var views=[[33,20,26,-45,26],[12,10,19,-33,31],[41,9,36,-45,30],[44,44,25,-14,34],[22,28,24,16,32],[32,32,54,15,28],[28,19,10,12,33],[36,18,9,-58,25],[30,22,10,-50,42],[42,8,15,-18,29],[10,10,13,-29,25],[33,15,13,-39,26],[14,13,7,18,33],[16,11,6,35,29]]
+	var views=[[33,20,26,-45,26],[12,10,19,-33,31],[41,9,36,-45,30],[44,44,25,-14,34],[22,28,24,16,32],[32,32,54,15,28],[28,19,10,12,33],[36,18,9,-58,25],[30,22,10,-50,42],[42,8,15,-18,29],[10,10,13,-29,25],[33,15,13,-39,26],[14,13,7,18,33],[16,11,6,35,29],[67,16,24,-21,43],[68,25,17,-62,36],[69,6,15,-18,37],[66,15,10,-51,31],[68,19,7,26,29],[65,12,8,-32,32],[65,12,5,-32,29],[12,9,9,153,43],[65,12,8,-18,24],[12,9,10,118,21],[69,6,12,67,19]]
 	var p=views[i]
 	_set_classic(false,true)
 	world3d.focus(Vector2i(p[0],p[1]),true)
@@ -601,11 +692,19 @@ func _nature_hint()->String:
 	var title="ЗНАКОМСТВО    /    ПРИРОДА" if world3d.nature_mode else "ЗНАКОМСТВО    /    ИСХОДНЫЙ ВИД"
 	if world3d.nature_mode:
 		title+="    M Горы %s    V Зелень %s    J Жизнь %s" % ["+" if world3d.ridges else "−","+" if world3d.gardens else "−","+" if world3d.wildlife else "−"]
+	if weather.storm.phase!="Ясно": title="ПЕСОК   "+weather.storm.phase
 	title+="    X Хребты    O  "+preload("res://view/engine_panel.gd").NAMES[world3d.relief.strata.preset]
 	title+="    T  "+["Ветер по погоде","Штиль","Бриз","Порывы"][wind_mode_index]
+	if world3d.preview_mist: title+="    Дымка"
+	title+="    Shift+L "+("Цикл" if world3d.solar.running else "Ручной свет")
 	title+="     Колесо  Масштаб    C  "+["У краёв","Вручную"][mouse_mode_index-1]
-	return title+"\n1 Берег    2 Оазис    3 Горы    4 Остров    5 Мыс    6 Панорама    7 Русло    8 Песок    9 Прибой\nI Листья  N Пальмы  K Роща  U Трава  B Скалы  F1 Движки    0 Звери   Y Чайки   Z Стаи    Пробел  Пауза    Tab  Сравнить       L  Свет     P  Погода       F10  Проекция       H  Подсказка       Esc  Выход"
+	title+="   Ctrl+F6 PT   F6 "+((_rt_status() if world3d.rtx.enabled else "Рельеф") if world3d.trace_enabled else "ВЫКЛ")
+	return title+"\nF9 Река  Shift+F9 Отражения  G Буря    1 Берег    2 Оазис    3 Горы    4 Остров    5 Мыс    6 Панорама    7 Русло    8 Песок    9 Прибой\nI Листья  N Пальмы  K Роща  U Трава  Shift+U Макро  B Скалы  F1 Движки    0 Звери   Y Чайки  Shift+Y Цапли  Z Стаи    Пробел  Пауза    Tab  Сравнить       L  Свет     P  Погода       F10  Проекция       H  Подсказка       Esc  Выход"
 
+func _rt_status():
+	if world3d.live.enabled and world3d.rtx.ready: return world3d.live.label()
+	return world3d.rtx.status
+var last_rt_status=""
 func _view_refresh() -> void:
 	if engine_panel!=null: engine_panel.refresh()
 	if _view_label != null:
@@ -651,6 +750,9 @@ func _view_only() -> void:
 		add_child(layer)
 		layer.add_child(engine_panel)
 		engine_panel.setup(self)
+		road_lab=preload("res://view/road_lab.gd").new()
+		add_child(road_lab)
+		road_lab.setup(self)
 		engine_panel.hide()
 
 
@@ -704,7 +806,7 @@ func _move_camera(offset: Vector2) -> void:
 func _zoom(factor: float) -> void:
 	if _mode3d:
 		if _viewing and world3d.nature_available:
-			world3d.orbit.zoom(factor,world3d.ground_under(_mouse),4.5)
+			world3d.orbit.zoom(factor,world3d.ground_under(_mouse),2.9 if road_lab else 4.5)
 		else:
 			world3d.orbit.zoom(factor, world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT)
 		return
@@ -1166,7 +1268,7 @@ func _run_debug_args() -> void:
 	for arg in _lab_args():
 		if arg == "--sea-stand":
 			# Пробный стенд моря (tools/sea_stand.gd): выдуманный берег, не карта.
-			_use_world(SeaStand.make())
+			_use_world(SeaStand.make("--nature" in _lab_args()))
 		elif arg == "--mountains-off":
 			# Прежний рисованный камень вместо гор из фотографий (для сравнения).
 			world3d.mountains.enabled = false
@@ -1563,3 +1665,5 @@ func _demo_building(type: String, mid: Vector2i) -> void:
 				best = c
 	if best != Iso.NO_CELL:
 		world.place_building(type, best)
+
+

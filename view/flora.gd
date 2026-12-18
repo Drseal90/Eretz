@@ -127,9 +127,18 @@ uniform vec3 sway = vec3(0.1, 0.07, 0.016);
 uniform vec3 silver : source_color = vec3(0.7, 0.75, 0.65);
 uniform float flip = 0.5;
 uniform vec3 sun = vec3(-0.62, 0.66, 0.42);
+uniform vec3 sky_tint=vec3(1.);
 uniform vec3 lit_color = vec3(1.20, 1.00, 0.80);
 uniform vec3 shade_color = vec3(0.40, 0.44, 0.54);
+uniform bool hw_ready=false;
+uniform sampler2D hw_direct : filter_linear,repeat_disable;
+uniform vec2 hw_world;
+uniform vec3 hw_weights;
+uniform float hw_match;
+varying vec2 hw_xz;
 varying float cloud_v;
+uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
+uniform float road_extent=0.;
 varying float leafy;
 varying float canopy;
 varying float gust_v;
@@ -143,6 +152,7 @@ void vertex() {
 	grain = VERTEX;
 	grain_n = NORMAL;
 	vec3 foot = MODEL_MATRIX[3].xyz;
+	if(road_extent>0.) VERTEX*=1.-smoothstep(.13,.72,textureLod(road_map,foot.xz/road_extent,0.).r);
 	// Тень облака — одна на всё дерево: по месту, где оно стоит.
 	cloud_v = eretz_cloud_shade(foot.xz, 0.62);
 	float size = length(MODEL_MATRIX[1].xyz);
@@ -185,6 +195,7 @@ void vertex() {
 	}
 	off.y -= length(off.xz) * 0.3 * h;
 	wpos += off*plant_sway;
+	hw_xz=wpos.xz;
 	vec4 vp = VIEW_MATRIX * vec4(wpos, 1.0);
 	canopy=smoothstep(.2,1.06,h);
 	leafy = step(0.001, fl);
@@ -282,7 +293,11 @@ void fragment() {
 		}
 		col*=mix(vec3(.88,1.,1.12),vec3(1.08,1.05,.94),mass);
 	}
-	ALBEDO = col * mix(shade_color, lit_color, lit) * cloud_v * mix(vec3(1.),plant_tone,leafy);
+	ALBEDO = sky_tint * col * mix(shade_color, lit_color, lit) * cloud_v * mix(vec3(1.),plant_tone,leafy);
+	if(hw_ready){
+		vec4 dl=texture(hw_direct,hw_xz/hw_world);
+		ALBEDO*=mix(vec3(.79,.85,.91),vec3(1.04,1.025,1.),.72*dl.a+.28*dot(dl.rgb,hw_weights));
+	}
 	if(plant_debug) ALBEDO=mix(vec3(.32,.16,.1),vec3(.1,.82,.47),leafy);
 }
 "

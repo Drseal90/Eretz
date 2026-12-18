@@ -35,11 +35,16 @@ const SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled, world_vertex_coords;
 " + Wind.GLSL + Env.CLOUD_GLSL + "
+uniform sampler2D court_mask : hint_default_black, filter_linear, repeat_disable;
+uniform vec2 court_size=vec2(1.);
+uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
+uniform float road_extent=0.;
 uniform float plant_clock=-1.;
 uniform float plant_sway=1.;
 uniform vec3 plant_tone=vec3(1.);
 uniform bool plant_debug=false;
 uniform bool miniature=false;
+uniform vec3 sky_tint=vec3(1.);
 uniform vec3 low_color = vec3(0.14, 0.24, 0.04);
 uniform vec3 tip_color = vec3(0.42, 0.56, 0.12);
 varying float up;
@@ -49,6 +54,8 @@ varying float cloud_v;
 
 void vertex() {
 	vec2 g = VERTEX.xz;
+	VERTEX.y-=.64*textureLod(court_mask,g/court_size,0.).g;
+	if(road_extent>0.) VERTEX.y-=.55*textureLod(road_map,g/road_extent,0.).r;
 	cloud_v = eretz_cloud_shade(g, 0.62);
 	// Чем выше точка травинки, тем сильнее её клонит: корень стоит на месте.
 	float k = UV.y * UV.y;
@@ -95,7 +102,7 @@ void fragment() {
 		vec3 root=mix(vec3(.607,.432,.202),vec3(.246,.347,.112),fresh);
 		vec3 tip=mix(vec3(.855,.705,.398),vec3(.62,.747,.267),fresh);
 		col=mix(root,tip,smoothstep(.01,.76,up))*COLOR.rgb*(.885+.16*UV.x+.23*bend*up);
-		EMISSION=col*(.59+.205*up)*cloud_v*plant_tone;
+		EMISSION=sky_tint*col*(.59+.205*up)*cloud_v*plant_tone;
 		col*=.66;
 	}
 	ALBEDO = plant_debug ? vec3(.89,.84,.12) : col * cloud_v * plant_tone;
@@ -204,3 +211,5 @@ static func material(wind: RefCounted) -> ShaderMaterial:
 	mat.set_shader_parameter("tip_color", Vector3(Look.GRASS_TIP.r, Look.GRASS_TIP.g, Look.GRASS_TIP.b))
 	wind.prepare(mat)
 	return mat
+
+

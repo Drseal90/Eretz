@@ -108,6 +108,13 @@ const DRAGONFLY_TINTS := [Color(0.20, 0.62, 0.70), Color(0.78, 0.26, 0.18), Colo
 const SHADER := "
 shader_type spatial;
 render_mode skip_vertex_transform, unshaded, cull_disabled;
+uniform bool hw_ready=false;
+uniform sampler2D hw_direct : filter_linear,repeat_disable;
+uniform vec2 hw_world;
+uniform vec3 hw_weights;
+uniform float hw_match;
+varying vec2 hw_xz;
+varying vec3 local_p;
 uniform int mode = 0;
 uniform float motion_clock=-1.;
 uniform bool motion_debug=false;
@@ -119,6 +126,7 @@ uniform vec2 heading = vec2(0.0, 1.0);
 uniform float span = 200.0;
 uniform vec3 wedge_lead = vec3(0.0);
 uniform float wedge_flip = 1.0;
+uniform vec3 sky_tint=vec3(1.);
 uniform vec3 lit_color = vec3(1.1, 1.0, 0.85);
 uniform vec3 shade_color = vec3(0.5, 0.48, 0.42);
 uniform vec3 tip_color = vec3(0.12, 0.11, 0.10);
@@ -196,7 +204,7 @@ float flap(float t, vec4 d) {
 		return .08+sin(t*5.5+p)*.53*smoothstep(-.85,-.12,sin(t*.95+d.r*5.+d.a));
 	}
 	if (mode == 3) {
-		return 0.20 + 1.05 * abs(sin(t * 10.0 + p));
+		return 0.43 + .86 * sin(t * 20.0 + p + .53*sin(t*3.2+p))*(.68+.32*sin(t*4.1+p));
 	}
 	if (mode == 4) {
 		return sin(t * 55.0 + p) * 0.30;
@@ -270,6 +278,7 @@ void vertex() {
 	vec3 right = normalize(cross(up, fwd));
 	up = cross(fwd, right);
 	vec3 v = VERTEX;
+	local_p=v;
 	if (mode >= 6) {
 		// Звери. В uv.x — насколько точка ноги далеко от бедра (знак — какая пара ног),
 		// в прозрачности цвета — шея и голова (у них 0).
@@ -338,6 +347,9 @@ void vertex() {
 	} else {
 		float a = flap(t - UV.x * 0.07, d);
 		if(mode<3) a=mix(a,flap(t-.096,d)-.13,smoothstep(.23,.5,abs(v.x)));
+		if(mode==3 || mode==4){
+			a=UV.y<1.5 ? 0. : flap(t-UV.x*(mode==4 ? .005 : .018)-(v.z<.073 ? .018 : 0.),d);
+		}
 		float reach = abs(v.x);
 		v.y += reach * sin(a);
 		v.x *= mix(1.0, cos(a), step(0.02, reach));
@@ -345,19 +357,50 @@ void vertex() {
 	if(close_guard) size*=smoothstep(4.0,16.0,distance(CAMERA_POSITION_WORLD,at));
 	vec3 world = at + (right * v.x + up * v.y + fwd * v.z) * size;
 	wn = normalize(right * NORMAL.x + up * NORMAL.y + fwd * NORMAL.z);
+	hw_xz=world.xz;
 	tip = UV.y;
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 }
 
 void fragment() {
-	vec3 col = mix(tip_color, COLOR.rgb, tip);
+	vec3 col = mix(tip_color, COLOR.rgb, min(1.,tip));
+	if(mode==7){
+		vec3 cell=floor(local_p*vec3(177.,183.,81.));
+		float fur=fract(sin(dot(cell,vec3(17.13,81.9,22.7)))*4317.);
+		col*=.92+.16*fur;
+		col=mix(col,vec3(.94,.84,.67),.47*smoothstep(.409,.459,local_p.z)*tip);
+	}
+	if((mode==3 || mode==4) && tip>1.5){
+		float u=UV.x, q=tip-2.;
+		float edge=min(1.-u,min(q,1.-q));
+		float veins=abs(sin((q+.13*u*u)*17.5));
+		if(mode==3){
+			float ink=1.-smoothstep(.069,.095,edge);
+			ink=max(ink,.57*(1.-smoothstep(.035,.146,veins)));
+			col=mix(COLOR.rgb*(.76+.24*u),vec3(.127,.079,.061),ink);
+			float spots=length(vec2((u-.843)*1.4,abs(fract(q*5.)-.5)*.16));
+			col=mix(col,vec3(.19,.112,.065),1.-smoothstep(.045,.053,spots));
+			col=mix(col,vec3(1.,.975,.806),1.-smoothstep(.021,.029,spots));
+		}else{
+			col=mix(vec3(.76,.904,.876),COLOR.rgb,.19+.43*(1.-u));
+			col*=.58+.42*smoothstep(.0,.055,min(edge,veins));
+			if(q>.79 && abs(u-.82)<.055) col=vec3(.21,.135,.1);
+		}
+	}
 	float lit = smoothstep(-0.6, 0.8, normalize(wn).y * (FRONT_FACING ? 1.0 : -1.0));
+	if((mode==3 || mode==4) && tip>1.5){
+		lit=.81+.16*abs(wn.y)-.14*UV.x;
+	}
 	if(mode==8) {
 		float light=dot(normalize(wn),normalize(vec3(-.42,.85,.3)));
 		lit=mix(lit,.5+.5*light,.43);
 	}
-	ALBEDO = col * mix(shade_color, lit_color, lit);
+	ALBEDO = sky_tint * col * mix(shade_color, lit_color, lit);
+	if(hw_ready && mode>=3){
+		vec4 dl=texture(hw_direct,hw_xz/hw_world);
+		ALBEDO*=mix(vec3(.74,.82,.88),vec3(1.04,1.01,.97),mix(dl.a,dot(dl.rgb,hw_weights),.64*hw_match));
+	}
 	if(motion_debug) ALBEDO=mode<3 ? vec3(.2,.9,1.) : (mode<6 ? vec3(1.,.2,.58) : vec3(1.,.68,.09));
 }
 "
@@ -668,14 +711,26 @@ static func build(kind: int) -> Dictionary:
 				_tube(parts, [Vector3(0.05 * side, 0.07, 0.24), Vector3(0.20 * side, 0.0, 0.30)], [Vector2(0.022, 0.022), Vector2(0.014, 0.014)], [0.9, 0.6])
 				_tube(parts, [Vector3(0.05 * side, 0.06, 0.0), Vector3(0.20 * side, 0.0, -0.07)], [Vector2(0.024, 0.024), Vector2(0.014, 0.014)], [0.9, 0.6])
 		HYRAX:
-			# Даман: плотный, без хвоста, с короткими лапами и маленькой головой.
-			_tube(parts, [Vector3(0, 0.18, -0.50), Vector3(0, 0.23, -0.30), Vector3(0, 0.25, 0.0), Vector3(0, 0.24, 0.22)], [Vector2(0.10, 0.11), Vector2(0.21, 0.20), Vector2(0.21, 0.21), Vector2(0.15, 0.16)], [0.9, 1.0, 1.0, 1.0], [], 0.0, [Color(0.90, 0.86, 0.78), Color.WHITE])
-			_tube(parts, [Vector3(0, 0.27, 0.20), Vector3(0, 0.31, 0.36), Vector3(0, 0.26, 0.50)], [Vector2(0.125, 0.13), Vector2(0.115, 0.115), Vector2(0.045, 0.045)], [1.0, 1.0, 0.5])
-			for side: float in [1.0, -1.0]:
-				_tube(parts, [Vector3(0.099*side,0.338,0.362),Vector3(0.11*side,0.339,0.378),Vector3(0.095*side,0.332,0.397)], [Vector2(0.011,0.015),Vector2(0.014,0.016),Vector2(0.009,0.01)], [0.12,0,0.07], [], 0., [])
-				_tube(parts, [Vector3(0.15 * side, 0.10, 0.15), Vector3(0.16 * side, 0.0, 0.19)], [Vector2(0.05, 0.05), Vector2(0.045, 0.045)], [1.0, 0.7], [0.0, side])
-				_tube(parts, [Vector3(0.16 * side, 0.10, -0.26), Vector3(0.17 * side, 0.0, -0.23)], [Vector2(0.055, 0.055), Vector2(0.045, 0.045)], [1.0, 0.7], [0.0, -side])
-				_tube(parts, [Vector3(0.09 * side, 0.38, 0.30), Vector3(0.12 * side, 0.43, 0.28)], [Vector2(0.03, 0.02), Vector2(0.012, 0.012)], [0.8, 0.6])
+			# Rounded rump, short neck, blunt muzzle and small cup-shaped ears.
+			_tube(parts,[Vector3(0,.228,-.49),Vector3(0,.25,-.41),Vector3(0,.274,-.22),Vector3(0,.25,.002),Vector3(0,.238,.17),Vector3(0,.266,.28)],
+				[Vector2.ONE*.01,Vector2(.18,.181),Vector2(.239,.239),Vector2(.213,.21),Vector2(.171,.187),Vector2(.106,.124)],
+				[.68,.83,.98,.94,.89,.86],[],0.,[Color(.99,.95,.84),Color(.84,.79,.72)])
+			_oval(parts,Vector3(0,.334,.293),Vector3(.157,.15,.18),.93)
+			for s:float in [-1.,1.]:
+				_oval(parts,Vector3(.129*s,.431,.238),Vector3(.045,.055,.028),.69)
+				_oval(parts,Vector3(.132*s,.433,.251),Vector3(.033,.039,.021),.34,0.,Color(1.,.68,.59))
+				_oval(parts,Vector3(.122*s,.37,.384),Vector3(.029,.026,.03),.01)
+				_oval(parts,Vector3(.133*s,.382,.405),Vector3.ONE*.007,.99)
+				_oval(parts,Vector3(.046*s,.294,.442),Vector3(.072,.056,.063),1.,0.,Color(1.,.99,.91))
+				_oval(parts,Vector3(.147*s,.185,-.242),Vector3(.093,.154,.15),.83,-.19*s)
+				for pair:float in [-1.,1.]:
+					var z:=.163 if pair>0 else -.269
+					_tube(parts,[Vector3(.131*s,.19,z),Vector3(.148*s,.089,z-.028),Vector3(.146*s,.033,z)],
+						[Vector2(.057,.063),Vector2(.044,.04),Vector2(.032,.03)],[.86,.72,.55],[0.,pair*s*.61,pair*s])
+					_oval(parts,Vector3(.146*s,.03,z+.035),Vector3(.049,.03,.075),.62,pair*s)
+					for j in [-1,0,1]:
+						_oval(parts,Vector3(.146*s+j*.024,.021,z+.093-.007*abs(j)),Vector3(.014,.016,.026),.39,pair*s)
+			_oval(parts,Vector3(0,.335,.493),Vector3(.046,.025,.022),.025)
 		GAZELLE:
 			var back := Color("ba7841")
 			var belly := Color("fff4dc")
@@ -707,15 +762,9 @@ static func build(kind: int) -> Dictionary:
 			_wings(parts, [Vector2(0.0, 0.10), Vector2(0.24, 0.13), Vector2(0.50, 0.06)], [Vector2(0.0, -0.09), Vector2(0.22, -0.08), Vector2(0.48, -0.07)], [1.0, 0.75, 0.0])
 			_fan(parts, -0.20, -0.44, 0.03, 0.9)
 		BUTTERFLY:
-			# Бабочка: переднее и заднее крыло с каждой стороны, тёмные концы.
-			_body(parts, 0.04, 0.04, 0.22, -0.22, 0.2)
-			_wings(parts, [Vector2(0.0, 0.08), Vector2(0.27, 0.46), Vector2(0.50, 0.36)], [Vector2(0.0, 0.0), Vector2(0.25, 0.03), Vector2(0.45, 0.08)], [1.0, 1.0, 0.25])
-			_wings(parts, [Vector2(0.0, 0.0), Vector2(0.22, -0.02), Vector2(0.38, -0.08)], [Vector2(0.0, -0.12), Vector2(0.18, -0.40), Vector2(0.34, -0.30)], [1.0, 1.0, 0.45])
+			_build_insect(parts,false)
 		DRAGONFLY:
-			# Стрекоза: длинное тонкое тело и две пары узких крыльев.
-			_body(parts, 0.035, 0.035, 0.26, -0.60, 1.0)
-			_wings(parts, [Vector2(0.0, 0.14), Vector2(0.26, 0.17), Vector2(0.50, 0.13)], [Vector2(0.0, 0.07), Vector2(0.26, 0.06), Vector2(0.50, 0.08)], [0.75, 0.9, 1.0])
-			_wings(parts, [Vector2(0.0, 0.03), Vector2(0.24, 0.02), Vector2(0.46, 0.00)], [Vector2(0.0, -0.05), Vector2(0.24, -0.09), Vector2(0.46, -0.07)], [0.75, 0.9, 1.0])
+			_build_insect(parts,true)
 		_:
 			# Пчела: издали — золотая точка, вблизи — тельце с тёмным брюшком и крылышки.
 			_body(parts, 0.30, 0.30, 0.5, 0.0, 1.0)
@@ -735,6 +784,53 @@ static func build(kind: int) -> Dictionary:
 ## на точку; tints — оттенок низа и
 ## верха. Труба в плоскости x = 0 сама себе зеркальна; ногам и рогам — пара с другой
 ## стороны.
+static func _oval(parts, c:Vector3, r:Vector3, shade:float, walk:=0., tint:=Color.WHITE):
+	var pts=[]
+	var sizes=[]
+	for j in 7:
+		var a:=PI*(j/6.-.5)
+		pts.append(c+Vector3.BACK*r.z*sin(a))
+		sizes.append(Vector2(r.x,r.y)*cos(a))
+	_tube(parts,pts,sizes,[shade,shade,shade,shade,shade,shade,shade],[walk,walk,walk,walk,walk,walk,walk],0.,[tint.darkened(.23),tint])
+
+static func _build_insect(parts, dragon:bool):
+	var back:=-.50 if dragon else -.235
+	_tube(parts,[Vector3.BACK*back,Vector3.BACK*(back+.05),Vector3.ZERO,Vector3.BACK*.085,Vector3.BACK*.16],
+		[Vector2.ONE*.004,Vector2.ONE*.014,Vector2.ONE*.02,Vector2(.039,.043),Vector2.ONE*.01],
+		[.16,.65,.98,.76,.2] if dragon else [.05,.16,.1,.19,.03])
+	_oval(parts,Vector3(0,.005,.16),Vector3(.038,.032,.036),.07)
+	if dragon:
+		for j in 8:
+			_oval(parts,Vector3(0,0,-.04-j*.057),Vector3(.02-j*.00066,.02-j*.00066,.006),.16)
+	for s:float in [-1.,1.]:
+		_oval(parts,Vector3(.029*s,.015,.17),Vector3.ONE*(.028 if dragon else .014),.36 if dragon else 0.)
+		_oval(parts,Vector3(.035*s,.024,.18),Vector3.ONE*(.008 if dragon else .004),.94)
+		if not dragon:
+			var end:=Vector3(.099*s,.092,.317)
+			_tube(parts,[Vector3(.01*s,.02,.17),Vector3(.05*s,.074,.255),end],[Vector2.ONE*.004,Vector2.ONE*.003,Vector2.ONE*.003],[0.,0.,0.])
+			_oval(parts,end,Vector3(.006,.006,.011),.04)
+		for front in [true,false]:
+			var start:int=parts.verts.size()
+			for j in 33:
+				var u:=j/32.
+				var span:=.481 if front else .401
+				var breadth:=pow(maxf(.0001,sin(PI*pow(u,1.46))),.54)
+				var mid:=.067+(.178 if front else -.258)*sin(1.74*u)
+				var half:=breadth*(.18 if front else .159)
+				if dragon:
+					mid=(.109+.075*u if front else .049-.099*u)
+					half=(.048 if front else .063)*pow(maxf(.0001,sin(PI*u)),.46)
+				for k in 7:
+					var q:=k/6.
+					var scallop:=.009*sin(q*23.)*pow(u,6.) if not dragon else 0.
+					parts.verts.append(Vector3(s*(.015+u*span+scallop),.027*breadth*sin(PI*q)+(.012 if front else 0.),mid+half*(2.*q-1.)))
+					parts.normals.append(Vector3.UP)
+					parts.colors.append(Color.WHITE)
+					parts.uv.append(Vector2(u,2.+q))
+					if j and k:
+						var a:=start+j*7+k
+						parts.order.append_array(PackedInt32Array([a-8,a-7,a,a-8,a,a-1] if s>0 else [a,a-7,a-8,a-1,a,a-8]))
+
 static func _tube(parts: Dictionary, pts: Array, sizes: Array, shades: Array, swing: Array = [], head: Variant = 0.0, tints: Array = []) -> void:
 	var first: int = parts["verts"].size()
 	var axis: Vector3 = (pts[pts.size() - 1] - pts[0]).normalized()

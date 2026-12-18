@@ -66,13 +66,26 @@ uniform sampler2DArray skins : source_color, filter_linear_mipmap, repeat_enable
 uniform bool miniature=false;
 uniform vec3 tone = vec3(1.0);
 uniform vec3 dust = vec3(0.8, 0.7, 0.5);
+uniform float wet_film=0.;
 varying vec3 at;
 varying vec3 facing;
 varying float kind;
 varying float rep;
 varying float cloud_v;
 
+uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
+uniform float road_extent=0.;
 void vertex() {
+	if(road_extent>0.) {
+		vec2 center=MODEL_MATRIX[3].xz;
+		vec2 dx=vec2(.16,0.);
+		float cleared=textureLod(road_map,center/road_extent,0.).r;
+		cleared=max(cleared,textureLod(road_map,(center+dx)/road_extent,0.).r);
+		cleared=max(cleared,textureLod(road_map,(center-dx)/road_extent,0.).r);
+		cleared=max(cleared,textureLod(road_map,(center+dx.yx)/road_extent,0.).r);
+		cleared=max(cleared,textureLod(road_map,(center-dx.yx)/road_extent,0.).r);
+		VERTEX*=1.-smoothstep(.7,.95,cleared);
+	}
 	cloud_v = eretz_cloud_shade(MODEL_MATRIX[3].xz, 0.62);
 	at = VERTEX;
 	facing = NORMAL;
@@ -100,10 +113,14 @@ void fragment() {
 	if(miniature){
 		float crown=smoothstep(-.3,.88,normalize(facing).y);
 		vec3 glaze=mix(vec3(.32,.18,.105),vec3(.67,.436,.245),crown);
-		col=mix(col,glaze,.32);
+		col=mix(col,glaze,.27)*mix(.76,.93,crown);
 	}
 	ALBEDO = col * cloud_v;
-	ROUGHNESS = 1.0;
+	float film=wet_film*(.59+.41*smoothstep(-.22,.83,normalize(facing).y));
+	ALBEDO*=mix(vec3(1.),vec3(.55,.63,.72),film);
+	ALBEDO=mix(ALBEDO,vec3(.45,.57,.66),film*.54*pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),3.));
+	ROUGHNESS=mix(1.,.092,film);
+	SPECULAR=.5+.24*film;
 }
 "
 
@@ -215,7 +232,7 @@ static func _lump(parts: Dictionary, spec: Dictionary, rng: RandomNumberGenerato
 				parts["order"].append(parts["verts"].size())
 				parts["verts"].append(p)
 				var radial:Vector3=(p-middle).normalized()
-				parts["normals"].append(n.lerp(radial,.24*smoothstep(.18,.83,n.dot(radial))).normalized())
+				parts["normals"].append(n.lerp(radial,.53*smoothstep(.12,.78,n.dot(radial))).normalized())
 				parts["colors"].append(_shade((p.y - at.y) / (high * size)))
 		return
 	var normals := PackedVector3Array()
@@ -372,3 +389,4 @@ static func spots(world: RefCounted) -> Array:
 					kind = CRUST
 				out.append([shape, (roll >> 3) % VARIANTS, kind, spot, size, ((roll >> 21) % 64) / 64.0 * TAU])
 	return out
+

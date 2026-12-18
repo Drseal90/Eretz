@@ -21,9 +21,14 @@ const RIDGE_HALF := 4.0
 const CRAGS := [[Vector2(36.5, 10.5), 1.7], [Vector2(55.0, 12.5), 2.1], [Vector2(27.0, 8.0), 1.3], [Vector2(4.5, 3.0), 2.6], [Vector2(40.5, 14.0), 1.0]]
 
 
-static func make() -> RefCounted:
+const River=preload("res://view/east_river.gd")
+static func make(expanded:=false, enlarge:=true) -> RefCounted:
+	if expanded and enlarge: return preload("res://tools/valley58.gd").expand(legacy(true,true))
+	return legacy(expanded,enlarge)
+static func legacy(expanded,enlarge):
+	var size=76 if expanded else SIZE
 	var world := World.new()
-	world.setup(SIZE, SIZE)
+	world.setup(size,size)
 	world.map_name = "more_stend"
 	world.climate = "aravah"
 	# Края гор и скал неровные: их ведёт плавный шум, а не клетки.
@@ -31,8 +36,8 @@ static func make() -> RefCounted:
 	rough.seed = 4127
 	rough.frequency = 0.16
 	rough.fractal_octaves = 2
-	for y in SIZE:
-		for x in SIZE:
+	for y in size:
+		for x in size:
 			var c := Vector2i(x, y)
 			var coast := 22.0 + 5.0 * sin(x / 9.0)
 			var t := Terrain.PLAIN
@@ -75,5 +80,12 @@ static func make() -> RefCounted:
 			# Закрытый бассейн среди суши.
 			if Vector2(c - BASIN).length() < 3.2:
 				t = Terrain.SEA
-			world.terrain[y * SIZE + x] = t
+			if expanded:
+				if Vector2(c-BASIN).length()<3.2: t=Terrain.WATER
+				if x>=61 and y<29 and t!=Terrain.SEA:
+					var margin=River.shore(p)
+					if margin>0.: t=Terrain.WATER
+					elif margin>-.9: t=Terrain.PLAIN
+			world.terrain[y * size + x] = t
+	if expanded and enlarge: preload("res://tools/mainland.gd").grow(world)
 	return world

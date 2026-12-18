@@ -1,5 +1,12 @@
 extends "res://view/nature_engine.gd"
 ## A single time source for CPU groups, wing joints and shader animation.
+var feathers:Array[StandardMaterial3D]=[]
+var sky_tint:=Color.WHITE:
+	set(value):
+		if value==sky_tint: return
+		sky_tint=value
+		for material in feathers: material.albedo_color=value
+
 var rate:=1.
 var activity:=1.
 var wind:=Vector2.ZERO
@@ -112,6 +119,8 @@ func _plumage(part:int)->ArrayMesh:
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo=true
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=sky_tint
+	feathers.append(mat)
 	s.set_material(mat)
 	if part==0:
 		_section(s,[[0.,0.,-.071,.088,""],[.078,.006,-.067,.1,"eee9da"],[.151,.012,-.083,.068,"d5d8d5"],[.213,0.,-.103,.027,"c3ccd1"]])
@@ -190,6 +199,8 @@ func _flight_mesh(kind:int,part:int)->ArrayMesh:
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo=true
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=sky_tint
+	feathers.append(mat)
 	s.set_material(mat)
 	var eagle=kind==1
 	var stork=kind==2

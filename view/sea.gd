@@ -336,7 +336,8 @@ static func _distance(open: PackedByteArray, w: int, h: int) -> PackedFloat32Arr
 ## Поле моря карты. shore — расстояние до берега в клетках: в воде больше нуля, на суше
 ## меньше, на самой кромке ноль. depth — глубина в метрах (на суше 0). rock — доля скал
 ## среди суши рядом (0 — песок, 1 — скала). cells — сколько клеток моря; 0 — моря нет.
-static func field(world: RefCounted, sandy:=false) -> Dictionary:
+const River=preload("res://view/east_river.gd")
+static func field(world: RefCounted, sandy:=false, valley:=false) -> Dictionary:
 	var w: int = world.width
 	var h: int = world.height
 	var sea := PackedByteArray()
@@ -345,7 +346,7 @@ static func field(world: RefCounted, sandy:=false) -> Dictionary:
 	land.resize(w * h)
 	var cells := 0
 	for i in w * h:
-		var wet: bool = world.terrain[i] == Terrain.SEA
+		var wet: bool = world.terrain[i] == Terrain.SEA or (valley and world.terrain[i]==Terrain.WATER)
 		sea[i] = 1 if wet else 0
 		land[i] = 0 if wet else 1
 		cells += 1 if wet else 0
@@ -385,10 +386,25 @@ static func field(world: RefCounted, sandy:=false) -> Dictionary:
 				# Карта сама задала дно ниже моря (гавань) — берём большее.
 				if real and world.ground[i] < 0.0:
 					depth[i] = maxf(depth[i], -world.ground[i])
+			var fresh:=0.
+			if valley and x>=60 and y<30:
+				var p:=Vector2(x+.5,y+.5)
+				fresh=River.weight(p)
+				var distance=River.shore(p)+.36
+				if y<24 and distance> -2.:
+					shore[i]=lerpf(shore[i],distance,smoothstep(-2.,-.7,distance))
+				var bed=maxf(0.,shore[i])*(.85+.19*sin(p.y*.73))
+				var turn=River.bend(p)
+				bed*=1.-.56*turn
+				# Fade shallow water to a thin film on the sand bar.
+				bed*=smoothstep(-.21,.52,shore[i])
+				depth[i]=lerpf(depth[i],minf(bed,1.85),fresh)
+				# Inland cells use the third texture channel for signed curvature.
+				data[i * 4 + 2]=turn
 			data[i * 4] = shore[i]
 			data[i * 4 + 1] = depth[i]
-			data[i * 4 + 2] = rock[i]
-			data[i * 4 + 3] = 1.0
+			if fresh<.001: data[i * 4 + 2] = rock[i]
+			data[i * 4 + 3] = fresh if valley else 1.0
 	var image := Image.create_from_data(w, h, false, Image.FORMAT_RGBAF, data.to_byte_array())
 	image.convert(Image.FORMAT_RGBAH)
 	result["shore"] = shore

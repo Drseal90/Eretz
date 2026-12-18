@@ -40,6 +40,25 @@ uniform float sea_frame = 0.0;
 uniform float sea_slow = 0.0;
 uniform float sea_on = 0.0;
 uniform bool nature_lab = false;
+uniform vec2 rain_event;
+vec3 drop_wave(vec2 p,float tick,float strength){
+ vec2 cell=floor(p);
+ vec3 h=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
+ h+=dot(h,h.yzx+19.19);
+ h=fract((h.xxy+h.yzz)*h.zyx);
+ float cycle=tick*(1.1+h.x*.8)+h.y;
+ float phase=fract(cycle);
+ vec2 seed=fract(h.xy+floor(cycle)*vec2(.618,.415));
+ vec2 delta=fract(p)-.34-.32*seed;
+ float r=length(delta);
+ float d=r-.31*phase;
+ float width=max(.018,min(.12,fwidth(r)*.65));
+ float energy=(1.-smoothstep(.38,1.,phase))*smoothstep(.0,.1,phase)*smoothstep(h.z-.07,h.z+.07,strength);
+ float crest=exp(-d*d/(width*width));
+ float wake=exp(-(d+.069)*(d+.069)/(width*width));
+ float aa=1.-smoothstep(.079,.24,fwidth(r));
+ return vec3(delta/max(.001,r)*(crest-.53*wake),crest+.23*wake)*energy*aa;
+}
 
 // Поле моря в точке g (клетки): r — до берега (в воде > 0), g — глубина в метрах,
 // b — доля скал у берега. Край чуть гуляет, чтобы берег не шёл по клеткам.
@@ -47,9 +66,10 @@ vec4 sea_field(vec2 g) {
 	vec2 w = vec2(texture(sea_wob, g * 0.071).r, texture(sea_wob, g * 0.233 + vec2(0.37, 0.11)).r) - 0.5;
 	vec4 original = texture(sea_map, (g + w * 0.6) / sea_map_size);
 	if (!nature_lab) return original;
-	vec2 off = max(abs(g-vec2(32.0))-vec2(32.0),vec2(0.0));
+	vec2 off = max(abs(g-sea_map_size*.5)-sea_map_size*.5,vec2(0.0));
 	float outside = max(off.x,off.y);
-	float coast = g.y - 22.5 - 5.0*sin(g.x/9.0) + w.x*0.6;
+	float coast = g.y - (22.5 + 5.0*sin(g.x/9.0))*(sea_map_size.x==87.0?2.27:1.0) + w.x*0.6;
+	if (sea_map_size.x==87.0 && g.x>75.0) coast=max(coast,g.x-82.0+.108*g.y);
 	return mix(original,vec4(coast, clamp(coast*.77,0.0,22.0),0.0,0.0),smoothstep(0.0,5.0,outside));
 }
 
@@ -60,11 +80,13 @@ float sea_swash(vec2 g) {
 }
 "
 
+const Freshwater = preload("res://view/freshwater.gd")
+const Rays=preload("res://view/terrain_rays.gd")
 const SHADER := "
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 //SEA_DEFINES
-" + GLSL + "
+" + GLSL + Freshwater.GLSL + Rays.GLSL + Rays.WATER + "
 uniform sampler2DArray sea_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2DArray sea_height : filter_linear_mipmap, repeat_enable;
 uniform sampler2DArray sea_caustics : filter_linear_mipmap, repeat_enable;
@@ -83,6 +105,9 @@ uniform float sea_amp = 0.85;
 uniform float sea_rough = 0.12;
 uniform float sea_foam = 0.7;
 uniform vec3 bay_horizon : source_color = vec3(.86,.81,.72);
+uniform float bay_glimmer=0.;
+uniform sampler2D reflection_view : filter_linear, repeat_disable;
+uniform bool reflect_world=false;
 uniform vec3 bay_light=vec3(1.);
 uniform float sea_sun_share = 1.0;
 uniform float sea_layers = 1.0;
@@ -172,7 +197,33 @@ void fragment() {
 	float rock = clamp(fld.b, 0.0, 1.0);
 	// Кромка воды с накатом: на пологом песке ходит заметнее, у скал почти стоит.
 	float pond=nature_lab ? 1.0-smoothstep(4.,6.,length(g-vec2(12.5,9.5))) : 0.;
-	float edge = fld.r + (1.0-pond*.86)*0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
+	float inland=(nature_lab && sea_map_size.x>70.) ? clamp(fld.a,0.,1.) : 0.;
+	if(nature_lab && sea_map_size.x>70.) inland=outlet(g,inland);
+	rock*=1.-inland;
+	float stream=inland*smoothstep(6.5,10.,g.y);
+	vec3 waters=vec3(pond,inland-stream,stream);
+	pond+=waters.g;
+	float fresh=pond+stream;
+	float bend=g.y-5.;
+	float center=67.4+2.25*cos(bend*.42)+.47*sin(.87*g.y);
+	vec2 along=normalize(vec2(-.945*sin(bend*.42)+.4089*cos(.87*g.y),1.));
+	float tail=smoothstep(24.,27.,g.y);
+	center=mix(center,65.45-.43*(g.y-26.),tail);
+	along=normalize(mix(along,normalize(vec2(-.43,1.)),tail));
+	float cross_dist=g.x-center;
+	// Integrated channel width stretches the moving pattern at wider reaches.
+	float reach=g.y-.165*cos(.82*g.y)+.057*sin(1.74*g.y)+.28*max(0.,g.y-22.);
+	// Two tileable scales of surface movement advect downstream in channel space.
+	float lane=cross_dist*.41;
+	float current=0.;
+	float wake=0.;
+	if(stream>.001){
+	current=textureLod(sea_wob,vec2(lane*.54,reach*.072-sea_slow*(21./409.6)),0.).r;
+	float bank_speed=smoothstep(.06,.91,fld.r);
+	wake=textureLod(sea_wob,vec2(lane*.91,reach*.36+.14*current-sea_slow*(54./409.6)),0.).r;
+	wake=mix(wake,textureLod(sea_wob,vec2(lane*.77,reach*.34+.17*current-sea_slow*(116./409.6)),0.).r,bank_speed);
+	}
+	float edge = fld.r + (1.0-fresh*.94)*0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
 	float coastWidth=nature_lab ? clamp(.69*fwidth(edge),.03,.105) : .03;
 	float cover = smoothstep(-coastWidth, coastWidth, edge);
 	if (side < 0.5 && cover < 0.004) {
@@ -198,6 +249,25 @@ void fragment() {
 	// На мелководье рябь слабее.
 	slope *= (1.0-pond*.75)*sea_amp * mix(0.35, 1.0, smoothstep(0.05, 0.7, depth));
 	if (nature_lab) slope*=mix(.65,.88,smoothstep(.3,3.,depth));
+	if(fresh>.001){
+		vec2 transverse=vec2(along.y,-along.x);
+		float phase=6.2831853*(reach*1.7-sea_slow*(487./409.6)+current*.41+.09*cross_dist*cross_dist);
+		vec2 ripple=along*(.035*sin(phase)+.048*(wake-.5))+transverse*(current-.5)*.078;
+		slope=mix(slope,slope*.23+ripple*mix(.31,1.,smoothstep(.08,.86,fld.r)),stream);
+		slope+=waters.g*.009*vec2(sin(6.2831853*(g.x*.57+g.y*1.2-sea_slow*83./409.6)),0.);
+		// Wind-driven capillaries and a faint expanding ripple on still water.
+		vec2 radial=g-(g.x>50. ? vec2(69.3,5.6) : vec2(11.8,9.9));
+		float ring=fract(length(radial)*.32-sea_slow*(96./409.6));
+		slope+=pond*.014*sin(31.415926*ring)*smoothstep(.15,.39,ring)*(1.-smoothstep(.48,.9,ring))*normalize(radial+vec2(.0001));
+	}
+	vec3 drops=vec3(0.);
+	if(nature_lab && rain_event.y>.001 && side<.5){
+		drops=drop_wave(g*2.22,rain_event.x,rain_event.y)
+		 +drop_wave(g*3.19+vec2(.33,4.74),rain_event.x*.937,rain_event.y)
+		 +drop_wave(g*1.66+vec2(12.3,.7),rain_event.x*1.21,rain_event.y*.74);
+		drops*=smoothstep(.0,.055,depth);
+		slope+=.135*drops.xy;
+	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
 	// Путь взгляда в воде: преломлённый луч идёт до дна.
@@ -206,6 +276,19 @@ void fragment() {
 	float path = depth / down;
 	vec3 tr = exp(-vec3(0.70, 0.24, 0.16) * path);
 	vec3 scatter = sea_scatter(depth) * light;
+	vec3 local_water=vec3(0.);
+	float silt=0.;
+	if(fresh>.001){
+		float sediment=textureLod(sea_wob,g*.12,0.).r;
+		silt=clamp(.06+.17*(sediment-.5)+.14*smoothstep(20.,28.,g.y)+.13*(current-.5),0.,.43);
+		local_water=freshwater_body(waters,depth*(.91+.18*sediment),silt);
+		// Dark broken reflections at steep banks. Leave the sand shallows lit.
+		float shade=(1.-smoothstep(.05,1.1,fld.r+.35*(wake-.5)))*smoothstep(.04,.48,depth);
+		local_water*=1.-shade*(.16+.28*max(-fld.b,0.))*stream;
+		vec3 loss=vec3(.65,.38,.66)*waters.r+vec3(1.43,.65,1.21)*waters.g+vec3(1.46,.92,1.23)*(1.+silt)*waters.b;
+		tr=mix(tr,exp(-loss*path/max(fresh,.001)),fresh);
+		scatter=mix(scatter,local_water*light,fresh);
+	}
 	// Точка дна под этим местом воды: блики привязаны к дну, а не к камере.
 	vec2 bed_at = g + Vr.xz / down * sea_bed_drop * (1.0 - exp(-depth / 6.0));
 	float ca = sea_glint(bed_at, sea_turn_a, f);
@@ -222,12 +305,22 @@ void fragment() {
 	// Простое качество: запечённые цветные кадры набора (блики в них уже есть) с
 	// поправкой на глубину; дно просвечивает на мелководье.
 	vec3 baked = sea_anim(sea_color, p, f).rgb * light;
+	// The baked tile includes blue offshore water. Keep its luminance on
+	// inland water, with the same bottom colour as the high-quality profile.
+	if(fresh>.001){
+		float intensity=dot(baked,vec3(.2126,.7152,.0722));
+		baked=mix(baked,local_water*(.53*light+.87*intensity),.78*fresh);
+	}
 	col = mix(baked, scatter, clamp(1.0 - tr.g * 1.15, 0.0, 1.0));
 	alpha *= mix(0.45, 1.0, 1.0 - tr.r);
 #else
 	// Дно: то, что уже нарисовано под водой, со сдвигом от ряби (преломление). Сдвиг
 	// не берётся, если уводит на сушу.
 	vec3 q = wp + vec3(N.x, 0.0, N.z) * 0.30 * min(depth / 1.5, 1.0);
+	if(nature_lab && rt_on && depth<7.){
+		vec3 bent=refract(-V,N,.75);
+		q=rt_bottom(wp,bent,q);
+	}
 	vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(q, 1.0));
 	vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
 	if (sea_field(q.xz).r < 0.08 || suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) {
@@ -283,22 +376,65 @@ void fragment() {
 		foam+=fan*(.11+.33*smoothstep(.12,.41,lace))*(.8+.2*wavelet);
 		foam+=trace*(.15+.29*smoothstep(.24,.65,shoal+.17*wavelet))*(1.-rock);
 		col=mix(col,col*vec3(.84,.94,.98),rock*smoothstep(.04,.46,depth));
-		float tint=smoothstep(.05,.78,depth)*(1.-pond);
+		float tint=smoothstep(.05,.78,depth)*(1.-fresh);
 		vec3 bay=mix(vec3(.19,.75,.74),vec3(.065,.345,.52),smoothstep(.45,4.2,depth));
 		col=mix(col,bay*light,tint*.27);
 		float reflected=pow(1.-clamp(dot(N,V),0.,1.),3.);
-		float sunset=clamp((1.-bay_light.g)*4.5,0.,1.);
+		float sunset=bay_glimmer;
+		// Low sun reflects only along the rippled path facing the light.
+		vec3 spec_dir=normalize(V+normalize(sea_sun));
+		float across=length(spec_dir.xz);
+		float path=exp(-19.*across*across);
+		float glints=pow(max(0.,dot(N,spec_dir)),92.);
+		float visible=smoothstep(.09,.59,depth)*(1.-fresh);
+		col+=vec3(1.,.66,.31)*sunset*visible*(.13*path+.81*glints);
 		col*=mix(vec3(1.),bay_light,smoothstep(.0,.75,depth));
 		col=mix(col,bay_horizon*light,(.021+.24*reflected)*(.38+sunset)*smoothstep(.02,.52,depth));
 	}
 	foam = clamp(foam, 0.0, 1.0);
-	col = mix(col, c_foam * light, foam * (1.0-pond*.98));
-	if(nature_lab){
-		vec3 spring=mix(vec3(.46,.78,.64),vec3(.11,.54,.52),smoothstep(.14,1.3,depth));
-		col=mix(col,col*vec3(.84,.955,.91),pond);
-		col=mix(col,spring*bay_light*light,pond*.29*smoothstep(.02,.48,depth));
+	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));
+	if(fresh>.001){
+		float density=dot(waters,vec3(.53,.55,.62))*smoothstep(.015,.58,depth);
+		col=mix(col,local_water*bay_light*light,density);
+		float streaks=smoothstep(.58,.81,current+.24*(wake-.5));
+		float ruffles=smoothstep(.55,.79,wake)*smoothstep(.33,.65,current);
+		col+=stream*(1.-smoothstep(23.,29.,g.y))*light*vec3(.9,1.,.77)*(.026*streaks+.054*ruffles)*smoothstep(.04,.37,depth);
+		col+=pond*light*vec3(.65,.89,.69)*glow*.09;
 	}
 
+	if (nature_lab && reflect_world && side<.5) {
+		vec2 uv=vec2(SCREEN_UV.x,1.-SCREEN_UV.y);
+		vec2 shift=vec2(dot(vec3(slope.x,0.,slope.y),INV_VIEW_MATRIX[0].xyz),dot(vec3(slope.x,0.,slope.y),INV_VIEW_MATRIX[2].xyz));
+		vec2 ruv=uv+shift*mix(.077,.046,fresh)*smoothstep(.0,.4,depth);
+		vec2 blur=vec2(.0006,.0013)*(1.+min(1.5,length(slope)*7.));
+		vec4 reflected=texture(reflection_view,ruv)*.52+
+			.24*(texture(reflection_view,ruv+blur)+texture(reflection_view,ruv-blur));
+		float rim=smoothstep(.0,.022,min(min(ruv.x,ruv.y),min(1.-ruv.x,1.-ruv.y)));
+		float grazing=pow(1.-clamp(dot(N,V),0.,1.),2.);
+		float weight=mix(.24,.39,fresh)+.34*grazing;
+		vec3 tint=mix(vec3(.69,.87,.99),vec3(.79,.94,.84),fresh);
+		col=mix(col,reflected.rgb*tint+col*.14,weight*rim*reflected.a*smoothstep(.01,.21,depth)*(1.-foam*.78));
+	}
+	if(nature_lab && rt_on && side<.5 && depth<10.){
+		float direct=rt_visibility(wp+vec3(0.,.035,0.),rt_sun);
+		if(hw_ready && all(greaterThanEqual(g,vec2(0.))) && all(lessThanEqual(g,hw_world))){
+			vec4 lightmap=filtered_light(hw_direct,g/hw_world);
+			direct=mix(direct,dot(lightmap.rgb,hw_weights),hw_match);
+			col*=.83+.17*lightmap.a;
+			col+=vec3(.043,.034,.014)*dot(filtered_light(hw_bounce,g/hw_world).rgb,hw_weights);
+		}
+		col*=mix(vec3(.66,.77,.85),vec3(1.),direct);
+		if(live_on){
+			vec4 hit=moving_light(g+slope*.28);
+			float border=max(abs(g.x-live_area.x),abs(g.y-live_area.y))/live_area.z;
+			float cover=1.-smoothstep(.4,.5,border);
+			col/=mix(vec3(.66,.77,.85),vec3(1.),direct);
+			col*=mix(vec3(.66,.77,.85),vec3(1.),mix(direct,1.-hit.a,cover));
+			if(dynamic_gi) col*=mix(vec3(1.),vec3(.82)+.35*indirect_at(g),cover);
+			float coverage=smoothstep(.015,.18,max(hit.r,hit.g));
+			col=mix(col,hit.rgb*light*vec3(.79,.9,.89)+.09*col,coverage*.47*(1.-foam));
+		}
+	}
 	if (side > 0.5) {
 		// Срез воды по краю карты.
 		col = mix(c_turq, c_deep, clamp(depth / 12.0, 0.0, 1.0)) * light * 0.85;
@@ -320,6 +456,7 @@ void fragment() {
 	} else if (sea_debug == 7) {
 		col = mix(col, vec3(1.0, 0.0, 0.0), front);
 	}
+	col+=vec3(.36,.47,.51)*min(1.,drops.z)*.39;
 	ALBEDO = col;
 	ALPHA = alpha;
 }
@@ -468,3 +605,7 @@ static func build(fld: Dictionary, level: float, chunk: int) -> Array[ArrayMesh]
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			result.append(mesh)
 	return result
+
+
+
+

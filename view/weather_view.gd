@@ -32,6 +32,20 @@ var force := ""
 var _t := 0.0
 var _rain := 0.0
 var _dust := 0.0
+var storm=preload("res://view/sandstorm.gd").new()
+
+func toggle_sandstorm():
+	if storm.manual:
+		storm.returning=true
+	else:
+		storm.start(force,air.goal_angle(0.,1.))
+		force="dust"
+
+func end_demo():
+	if storm.manual:
+		force=storm.previous
+		storm.manual=false
+		storm.active=false
 var air: RefCounted
 ## В объёмном виде родники, желоба, сток и блики рисует сама вода (view/water3d.gd).
 var solid_water := false
@@ -55,6 +69,9 @@ var _taps := []
 func set_world(new_world: RefCounted) -> void:
 	if world != null and world.changed.is_connected(_mark_dirty):
 		world.changed.disconnect(_mark_dirty)
+	end_demo()
+	storm.clear()
+	_dust=0.
 	world = new_world
 	world.changed.connect(_mark_dirty)
 	_dirty = true
@@ -121,7 +138,12 @@ func _process(delta: float) -> void:
 	_t += delta
 	var quick := 1.0 if force != "" and _t < 0.5 else clampf(delta * 0.5, 0.0, 1.0)
 	_rain = lerpf(_rain, rain_target(), quick)
-	_dust = lerpf(_dust, dust_target(), quick)
+	if air!=null:
+		var playing=storm.manual
+		_dust=storm.step(delta,dust_target(),air.goal_angle(0.,1.))
+		if playing and not storm.manual: force=storm.previous
+	else:
+		_dust = lerpf(_dust, dust_target(), quick)
 	if air != null:
 		air.step(delta, _rain, _dust, force == "calm", force != "" and _t < 0.5)
 		_wind = air.power
@@ -202,7 +224,10 @@ func _rebuild() -> void:
 			_smokes.append(mid)
 
 
+# The native path camera integrates rainfall and dust in its own output.
+var path_display:TextureRect
 func _draw() -> void:
+	if is_instance_valid(path_display) and path_display.visible and path_display.material==null: return
 	if world == null or relief == null:
 		return
 	relief.update(world)
@@ -222,7 +247,7 @@ func _draw() -> void:
 	if _rain > 0.02:
 		draw_rect(view, Color(0.20, 0.27, 0.40, 0.24 * _rain))
 	if _dust > 0.02:
-		draw_rect(view, Color(DUST_COLOR.r, DUST_COLOR.g, DUST_COLOR.b, 0.20 * _dust))
+		draw_rect(view, Color(DUST_COLOR.r, DUST_COLOR.g, DUST_COLOR.b, (.08 if solid_water else .20) * _dust))
 	if _flash > 0.0:
 		draw_rect(view, Color(1, 1, 1, 0.35 * _flash))
 
@@ -393,7 +418,15 @@ func _draw_birds(view: Rect2) -> void:
 
 ## Шарав: ветер с востока несёт пыль низко над землёй.
 func _draw_dust(view: Rect2, zoom: float) -> void:
-	if (miniature and solid_water) or _dust < 0.03:
+	if miniature and solid_water and _dust>.09:
+		var direction=Vector2(_wind_dir,.12).normalized()
+		for k in 165:
+			var speed=.088+.175*_h(k,104)
+			var offset=Vector2(_h(k,102),_h(k,103))+direction*storm.travel*speed*.17
+			var grain=view.position+offset.posmod(1.)*view.size
+			draw_line(grain,grain+direction*speed*34./zoom,Color(1.,.8,.51,.34*_dust*_h(k,106)),1.18/zoom)
+		return
+	if _dust < 0.03:
 		return
 	for i in 90:
 		var speed := 0.10 + 0.15 * _h(i, 101)

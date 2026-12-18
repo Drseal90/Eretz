@@ -68,10 +68,25 @@ const TROUGH_STEP := 0.34
 const SPRING_BROOK := 2.2
 const ART_GROUND := "res://assets/terrain/"
 
+const Rays=preload("res://view/terrain_rays.gd")
+var live=preload("res://view/live_rt.gd").new()
+func _exit_tree():
+	live.close()
+var rain_clock=0.
+var saturation=0.
+var rock_wet=0.
+var gravel_material:ShaderMaterial
+var trace_enabled=true
+var rtx=preload("res://view/rtx.gd").new()
 const LAND_SHADER := "
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
-" + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + Env.GLSL + Mountain3D.LAND_GLSL + "
+" + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + Env.GLSL + Mountain3D.LAND_GLSL + Rays.GLSL + Rays.GROUND + "
+uniform bool living_street=false;
+uniform sampler2D court_mask : hint_default_black, filter_linear, repeat_disable;
+uniform vec2 court_size=vec2(1.);
+uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
+uniform float road_extent=0.;
 uniform sampler2D cover: filter_linear, repeat_disable;
 uniform sampler2D extra : filter_linear, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
@@ -97,6 +112,9 @@ uniform bool flat_coast=false;
 uniform bool garden=true;
 uniform sampler2D roots : filter_linear_mipmap, repeat_disable;
 uniform vec3 weather_mix=vec3(0.);
+uniform float wet_film=0.;
+uniform float rock_film=0.;
+uniform float trickle=0.;
 uniform vec3 sand_tone = vec3(0.635, 0.64, 0.62);
 uniform vec3 road_tone = vec3(0.50, 0.47, 0.44);
 uniform vec3 rock_tone = vec3(0.68, 0.69, 0.71);
@@ -134,7 +152,9 @@ void vertex() {
 	wn = NORMAL;
 }
 
+uniform float mirror_line=-1000.;
 void fragment() {
+	if (nature_lab && CAMERA_POSITION_WORLD.y<mirror_line && wp.y<mirror_line+.006) discard;
 	vec2 g = wp.xz;
 	float n1 = texture(noise, g * 0.071).r;
 	float n2 = texture(noise, g * 0.233 + vec2(0.37, 0.11)).r;
@@ -234,7 +254,7 @@ void fragment() {
 	float gloss=0.;
 	vec3 rocky = mix(mount, terrace, step_k);
 	if(nature_lab){
-		vec2 beyond=max(abs(g-vec2(32.))-vec2(32.),vec2(0.));
+		vec2 beyond=max(abs(g-map_size*.5)-map_size*.5,vec2(0.));
 		float outdist=max(beyond.x,beyond.y);
 		float outmix=smoothstep(0.,5.,outdist);
 		float hills=smoothstep(.6,2.4,wp.y)+smoothstep(.03,.35,steep);
@@ -355,6 +375,7 @@ void fragment() {
 		vec4 sf = sea_field(g);
 		float soft = (1.0 - stone) * (1.0 - way);
 		float lagoon=nature_lab ? 1.0-smoothstep(4.,6.,length(g-vec2(12.5,9.5))) : 0.;
+		lagoon=max(lagoon,nature_lab && map_size.x>70. ? max(0.,sf.a) : 0.);
 		float reach = 0.05 * sea_swash(g)*(1.0-.86*lagoon);
 		vec3 wet_sand = texture(sand_wet, g / 6.0).rgb * sand_tone;
 		vec3 dryCoast=col;
@@ -373,6 +394,23 @@ void fragment() {
 			vec3 shallows=dryCoast*vec3(.96,.94,.91);
 			col=mix(col,shallows,soft*smoothstep(-.82,-.14,sf.r)*.49);
 			col*=1.-.05*wash*soft;
+			float bank=lagoon*soft*(1.-smoothstep(.2,1.95,abs(sf.r)));
+			col=mix(col,vec3(.28,.29,.09)*(.77+.5*n2),bank*smoothstep(.3,.74,n1+.22*n3)*.56);
+			col*=1.-.16*bank;
+			if(lagoon>.001){
+				float turn=g.x>60.?sf.b:0.;
+				float bar=smoothstep(.045,.65,turn);
+				float cut=smoothstep(.05,.8,-turn);
+				float margin=sf.r+.16*(n3-.5)+.22*(n1-.5);
+				float moisture=smoothstep(-.75-.23*n2,-.015,margin);
+				float shelf=smoothstep(-.42-1.02*bar,-.04,margin)*(1.-smoothstep(.24,.9,sf.r));
+				vec3 sediment=texture(sand,g/5.1).rgb*sand_tone;
+				vec3 mud=mix(wet_sand*vec3(.67,.57,.45),sediment*vec3(.52,.43,.33),n2);
+				vec3 bankSoil=mix(mud,sediment*vec3(1.05,1.04,.99),bar*(1.-.36*moisture));
+				col=mix(col,bankSoil,lagoon*soft*max(shelf,moisture*(1.-smoothstep(.08,.58,sf.r)))*.94);
+				col*=1.-cut*bank*.22*(.5+.5*sin(52.*wp.y+3.*n3));
+				gloss=mix(gloss,.27*moisture*(1.-bar*.72),bank);
+			}
 		}
 	}
 	if (wet > 0.01) {
@@ -403,14 +441,14 @@ void fragment() {
 
 	if(nature_lab){
 		// Rain soaks the sand. Wind-blown grains stay on exposed ground.
-		float soak=weather_mix.x*(1.-wet)*(.68+.32*n1);
+		float soak=wet_film*(1.-wet)*(.68+.32*n1);
 		col*=mix(vec3(1.),vec3(.71,.75,.79),soak);
 		gloss=max(gloss,soak*.49);
 		float gustBand=texture(noise,vec2(run_along*.03125,run_across*.1875+.04*n2)).r;
 		float veil=smoothstep(.36,.75,.64*gustBand+.36*streak);
 		col=mix(col,vec3(.86,.57,.285),bare*weather_mix.y*veil*.55);
 		col*=1.+weather_mix.z*bare*vec3(.03,.03,.015);
-		float away=length(max(abs(g-vec2(32.))-vec2(32.),vec2(0.)));
+		float away=length(max(abs(g-map_size*.5)-map_size*.5,vec2(0.)));
 		col=mix(col,vec3(.46,.37,.32),smoothstep(3.,38.,away)*.42*smoothstep(.0,1.,wp.y));
 	}
 	if(nature_lab && COLOR.g>.9){
@@ -471,9 +509,66 @@ void fragment() {
 		float fade=.80*(1.-smoothstep(.09,.43,pixel));
 		relief_mm=fade*(face*(.014*vein-.023*bedLine-.022*runoff)+.009*val-.017*pit-.013*line);
 		gloss=0.;
+		col*=1.-rock_film*(.19*runoff*face+.07*bedLine);
+	}
+	if(nature_lab && rt_on && CAMERA_POSITION_WORLD.y>mirror_line && wp.y>=mirror_line-.02){
+		col=rt_ground(wp,normalize(wn),col);
+	}
+	float coating=0.;
+	if(nature_lab && max(wet_film,rock_film)>.001){
+		vec3 surf=normalize(wn);
+		vec3 eye=normalize(CAMERA_POSITION_WORLD-wp);
+		float cliff=smoothstep(.69,.91,COLOR.g);
+		float catchment=smoothstep(.1,.91,surf.y);
+		float channels=texture(noise,wp.xz*.41+wp.y*.019).r;
+		float streak=texture(noise,vec2(dot(wp.xz,vec2(.79,.55))+.05*channels,wp.y*.095+trickle)).r;
+		float stream=smoothstep(.51,.72,streak)*(1.-catchment);
+		float ledge_film=clamp(.25+.52*catchment+.32*channels+.45*stream,.0,1.);
+		coating=mix(wet_film,rock_film,cliff)*mix((.25+.75*smoothstep(.26,.75,.6*n1+.4*n2))*catchment,ledge_film,cliff);
+		float fres=pow(1.-clamp(dot(surf,eye),0.,1.),3.);
+		vec3 sky=vec3(.54,.633,.702);
+		if(live_on && catchment>.2 && cliff<.5){
+			vec4 ray=moving_light(wp.xz+surf.xz*.09);
+			sky=mix(sky,ray.rgb,smoothstep(.015,.14,max(ray.r,ray.g)));
+		}
+		col*=mix(vec3(1.),vec3(.675,.724,.784),coating*mix(.53,.96,cliff));
+		col=mix(col,sky,coating*(.105+.62*fres)*(.52+.48*catchment));
+		float shine=pow(max(0.,dot(reflect(-eye,surf),normalize(vec3(-.22,.78,.39)))),18.);
+		col+=cliff*coating*vec3(.19,.235,.27)*(.13+.61*shine+.22*channels);
+		relief_mm*=1.-.32*coating;
+	}
+	if(road_extent>0. && nature_lab){
+		vec3 lane=texture(road_map,g/road_extent).rgb;
+		float gritRoad=texture(noise,g*.81).r;
+		vec2 offset=living_street?vec2(gritRoad-.5,texture(noise,g*.66+.56).r-.5)*.13:vec2(0.);
+		vec3 apron=texture(court_mask,(g+offset)/court_size).rgb;
+		float court=apron.r*(1.-smoothstep(.01,.16,lane.r));
+		float powder=clamp(court+(gritRoad-.5)*court*.65,0.,1.);
+		col=mix(col,col*vec3(.76,.71,.67)+vec3(.065,.04,.022)*gritRoad,powder);
+		relief_mm*=1.-powder*.49;
+		vec3 clay=vec3(.60,.42,.26)*(.80+.26*gritRoad);
+		float fleck=texture(noise,g*1.8).r;
+		clay*=.9+.22*fleck;
+		lane.r=clamp(lane.r+(fleck-.5)*2.*lane.r*(1.-lane.r),0.,1.);
+		vec2 tile=g*vec2(6.,9.);
+		tile.x+=.5*mod(floor(tile.y),2.);
+		vec2 joint=abs(fract(tile)-.5);
+		vec3 paving=vec3(.46,.387,.298)*(.84+.3*gritRoad-.29*smoothstep(.38,.49,max(joint.x,joint.y)));
+		if(living_street){
+			float pad=apron.b;
+			float grit=texture(noise,g*5.21).r;
+			float street_dust=clamp(.38*powder+.22*pad+.28*lane.r,0.,.72);
+			col=mix(col,clay*(.836+.27*grit),street_dust);
+			col*=1.-pad*(.28+.20*grit);
+			float shade=1.-smoothstep(.02,.20,abs(lane.r-.52));
+			clay*=.97+.16*(grit-.5)-.056*shade;
+			paving=mix(paving,clay,.21+.22*grit);
+		}
+		col=mix(col,mix(clay,paving,lane.g)*(1.-.35*lane.b),lane.r*.91);
 	}
 	ALBEDO = col * COLOR.r;
-	ROUGHNESS = mix(1.0, 0.25, max(wet,gloss*.83));
+	ROUGHNESS = mix(mix(1.0, 0.25, max(wet,gloss*.83)),.145,coating);
+	SPECULAR=.5+.29*coating;
 	if(nature_lab){
 		// Surface gradient in view space. Preserve the real mesh and simulation heights.
 		vec3 px=dFdx(VERTEX), py=dFdy(VERTEX);
@@ -556,10 +651,13 @@ func switch_layer(key:int):
 
 var nature_mode := false
 var daylight := 0
+var preview_mist:=false
+var solar=preload("res://view/daylight.gd").new()
 var heat := 0.0
 var follow_bird:=false
 var sky_focus:=0
 @onready var air_groups:=[Node3D.new(),Node3D.new(),Node3D.new()]
+@onready var sand_veil=preload("res://view/sand_veil.gd").new()
 @onready var flock := Node3D.new()
 var nature_paused:=false
 var nature_available := false
@@ -649,6 +747,8 @@ const MT_DUST_SIZE := 0.7
 ## Дымка дали: с какой доли расстояния до точки взгляда начинается и на сколько клеток тянется.
 const MT_AIR_FROM := 1.15
 const MT_AIR_REACH := 420.0
+var water_reflection
+var riparian
 var _sea_field := {}
 var _sea_map: ImageTexture
 var _sea_key := 0
@@ -675,6 +775,10 @@ var _mark_key := []
 
 
 func _ready() -> void:
+	var options=OS.get_cmdline_user_args()
+	if "--nature" in options and not ("--path-full" in options or "--path-dlss" in options or "--rt-gi" in options):
+		rtx.enabled=false
+		live.enabled=false
 	camera = Camera3D.new()
 	camera.fov = Orbit.FOV
 	camera.near = 0.5
@@ -691,6 +795,8 @@ func _ready() -> void:
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
 	add_child(flock)
+	sand_veil.layers=2
+	add_child(sand_veil)
 	for group in air_groups: add_child(group)
 	_sync_sun()
 	var env := Environment.new()
@@ -724,6 +830,7 @@ func _ready() -> void:
 	_sea = Node3D.new()
 	add_child(_sea)
 	_mark = MeshInstance3D.new()
+	_mark.layers=2
 	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mark_mat = StandardMaterial3D.new()
 	_mark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -779,7 +886,7 @@ func set_world(new_world: RefCounted) -> void:
 	if world != null and world.changed.is_connected(_mark_dirty):
 		world.changed.disconnect(_mark_dirty)
 	world = new_world
-	nature_available = world.map_name == "more_stend" and world.width==64 and world.height==64 and ("--nature" in OS.get_cmdline_user_args() or OS.get_cmdline_user_args().is_empty())
+	nature_available = world.map_name == "more_stend" and world.width in [64,76,87] and world.height==world.width and ("--nature" in OS.get_cmdline_user_args() or OS.get_cmdline_user_args().is_empty())
 	nature_mode = nature_available
 	world.changed.connect(_mark_dirty)
 	_dirty = true
@@ -831,6 +938,8 @@ func pick(screen: Vector2) -> Vector2i:
 func _process(delta: float) -> void:
 	if not visible or world == null:
 		return
+	if not nature_mode and rtx.ready:
+		for target in _flora_mats.values()+_fauna_mats.values(): target.set_shader_parameter("hw_ready",false)
 	if _dirty:
 		_dirty = false
 		_sync()
@@ -844,11 +953,22 @@ func _process(delta: float) -> void:
 	var dt=0. if nature_paused else delta
 	var dust_now:float=weather.dust() if weather!=null else 0.
 	if nature_mode:
+		solar.advance(dt,daylight)
+		if is_instance_valid(riparian): riparian.step(dt,wind.dir()*wind.power,dust_now,gardens and _plants.visible,wildlife and _fauna.visible)
 		relief.strata.advance(dt,rain,heat)
 		if gardens: canopy.advance(dt,wind.power,rain,heat)
 		if wildlife: motion.advance(dt,wind.dir()*wind.power,rain,dust_now,heat)
 	if nature_available: relief.strata.apply(_land_mat,nature_mode)
 	if not nature_mode or (wildlife and _fauna.visible): _sync_herds(dt)
+	rain_clock+=dt
+	var moisture=clampf(rain*1.58,0.,1.) if nature_mode else 0.
+	saturation=move_toward(saturation,moisture,dt*(.37 if moisture>saturation else .055))
+	rock_wet=move_toward(rock_wet,moisture,dt*(.78 if moisture>rock_wet else .12))
+	_land_mat.set_shader_parameter("rock_film",rock_wet)
+	_land_mat.set_shader_parameter("trickle",rain_clock*.049)
+	_land_mat.set_shader_parameter("wet_film",saturation)
+	if _stone_mat: _stone_mat.set_shader_parameter("wet_film",rock_wet)
+	if gravel_material: gravel_material.set_shader_parameter("wet_film",rock_wet)
 	_sync_sea(delta, rain)
 	_sync_mountains(delta, rain)
 	for species in _flora_mats:
@@ -873,7 +993,10 @@ func _process(delta: float) -> void:
 		orbit.goal_dist=minf(orbit.goal_dist,62.)
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
-	if follow_bird and sky_focus>0 and air_groups[sky_focus-1].visible and air_groups[sky_focus-1].get_child_count()>0:
+	if follow_bird and sky_focus<0 and nature_mode and wildlife and is_instance_valid(riparian):
+		var wader=riparian.life.birds[-1-sky_focus][0]
+		orbit.goal_target=wader.position+Vector3.UP*.24
+	elif follow_bird and sky_focus>0 and air_groups[sky_focus-1].visible and air_groups[sky_focus-1].get_child_count()>0:
 		var group=air_groups[sky_focus-1]
 		var center:=Vector3.ZERO
 		var count:=0
@@ -892,6 +1015,26 @@ func _process(delta: float) -> void:
 		orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
 	orbit.step(delta)
 	_sync_camera()
+	if nature_mode and not _sea_field.is_empty() and _sea.visible:
+		if not water_reflection:
+			water_reflection=preload("res://view/water_reflection.gd").new()
+			add_child(water_reflection)
+		rtx.update(self)
+		live.update(self,delta)
+		water_reflection.sync(camera,_sea_level+Sea3D.LIFT,sea.quality)
+		var water_mat=_sea_mats[_sea_low]
+		water_mat.set_shader_parameter("rain_event",Vector2(rain_clock,rain))
+		for target in [_land_mat,water_mat]:
+			Rays.bind(target,_heights,_heights_scale,_heights_bias,sun_from(),trace_enabled)
+			rtx.bind(target,sun_from(),trace_enabled)
+			live.bind(target)
+		for species in _flora_mats: rtx.bind(_flora_mats[species],sun_from(),trace_enabled)
+		for kind in _fauna_mats: rtx.bind(_fauna_mats[kind],sun_from(),trace_enabled)
+		water_mat.set_shader_parameter("reflection_view",water_reflection.get_texture())
+		water_mat.set_shader_parameter("reflect_world",true)
+	elif water_reflection:
+		if live.display: live.display.hide()
+		water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	_sync_sun()
 	_sync_reach()
 
@@ -921,10 +1064,7 @@ func _sync_camera() -> void:
 ## к экрану — поворачивается вместе с камерой, и свет всегда слева сверху.
 func sun_from() -> Vector3:
 	var ray:Vector3=Look.SUN_FROM
-	if nature_mode and daylight!=0:
-		ray=ray.rotated(Vector3.UP,1.85 if daylight==2 else -.75)
-		ray.y=Vector2(ray.x,ray.z).length()*(.39 if daylight==2 else 1.8)
-		ray=ray.normalized()*Look.SUN_FROM.length()
+	if nature_mode: ray=solar.sun
 	return ray.rotated(Vector3.UP, orbit.yaw) if sun_on_screen else ray
 
 
@@ -979,6 +1119,8 @@ func flip_nature():
 	_sea_key = 0
 	_dirty = true
 
+signal cover_rebuilt
+
 func _sync() -> void:
 	var sand_flat=nature_mode and not ridges
 	relief.coast_style=(2 if sand_flat else 1) if nature_mode else 0
@@ -999,7 +1141,7 @@ func _sync() -> void:
 	var sea_cells := PackedByteArray()
 	sea_cells.resize(world.terrain.size())
 	for i in world.terrain.size():
-		sea_cells[i] = 1 if world.terrain[i] == Terrain.SEA else 0
+		sea_cells[i] = 1 if world.terrain[i] == Terrain.SEA or (nature_mode and world.terrain[i]==Terrain.WATER) else 0
 	var sea_key := hash([world.width, world.height, sea_cells, mask, sea.enabled])
 	var sea_changed := sea_key != _sea_key
 	if sea_changed:
@@ -1020,6 +1162,8 @@ func _sync() -> void:
 		_build_stones()
 		_build_grass()
 		_build_fauna()
+		cover_rebuilt.emit()
+		rtx.refresh()
 	_sync_town()
 	_sync_works()
 	var blocks_key := hash(world.roads)
@@ -1034,6 +1178,7 @@ func _sync() -> void:
 # --- Земля ---
 
 func _build_land() -> void:
+	riparian=null
 	ledge_plants.clear()
 	cliff_pieces=0
 	for child in _land.get_children():
@@ -1060,6 +1205,15 @@ func _build_land() -> void:
 				var here: Array = Sea.at(_sea_field, Vector2(float(i) / SUB, float(j) / SUB))
 				if here[0] > -0.5 and high[at] < _sea_level + 0.05:
 					high[at] = minf(high[at], _sea_level - 0.002 * smoothstep(-0.5, 0.0, here[0])) - Sea.bed_drop(here[1])
+	if nature_mode and w==87 and not _sea_field.is_empty():
+		preload("res://view/riverbanks.gd").sculpt(_land,high,nx,SUB,_sea_field,_sea_level)
+		gravel_material=null
+		for rocks in _land.get_children():
+			if not rocks.is_queued_for_deletion() and rocks is MultiMeshInstance3D and str(rocks.name).begins_with("RiverPebbles"):
+				gravel_material=rocks.multimesh.mesh.material
+		riparian=preload("res://view/riparian.gd").new()
+		_land.add_child(riparian)
+		riparian.setup(_sea_field,_sea_level,high,nx,SUB)
 	# Нормали и затенение впадин: точка ниже соседей — темнее (щели, подножия стен).
 	var normals := PackedVector3Array()
 	normals.resize(nx * ny)
@@ -1117,7 +1271,7 @@ func _build_land() -> void:
 			_land.add_child(node)
 	if nature_mode and not _sea_field.is_empty():
 		var surround := MeshInstance3D.new()
-		surround.mesh=Lab.geometry(high,SUB,_sea_level,false,ridges)
+		surround.mesh=Lab.geometry(high,SUB,_sea_level,false,ridges,world.width)
 		surround.material_override=_land_mat
 		surround.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_land.add_child(surround)
@@ -1132,6 +1286,9 @@ func _build_land() -> void:
 			cliff_pieces=clusters.pieces
 	else:
 		_build_skirt(high, nx, ny)
+	rtx.grid=high
+	rtx.dims=Vector2i(nx,ny)
+	rtx.refresh()
 	var picture := Image.create_from_data(nx, ny, false, Image.FORMAT_RF, high.to_byte_array())
 	picture.convert(Image.FORMAT_RH)
 	_heights = ImageTexture.create_from_image(picture)
@@ -1148,7 +1305,7 @@ func _build_land() -> void:
 func _prepare_sea() -> void:
 	_sea_field = {}
 	sea_problems = []
-	var fld: Dictionary = Sea.field(world,nature_mode and not ridges) if sea.enabled else {"cells": 0}
+	var fld: Dictionary = Sea.field(world,nature_mode and not ridges,nature_mode and world.width==87) if sea.enabled else {"cells": 0}
 	if fld["cells"] > 0:
 		var assets: Dictionary = SeaAssets.load_set()
 		if not assets["ok"]:
@@ -1171,6 +1328,7 @@ func _prepare_sea() -> void:
 			seen += 1
 	heights.sort()
 	_sea_level = heights[heights.size() / 2]
+	_land_mat.set_shader_parameter("mirror_line",_sea_level+Sea3D.LIFT)
 	_sea_map = ImageTexture.create_from_image(fld["image"])
 	Sea3D.share_field(_land_mat, _sea_map, _noise_tex, Vector2(world.width, world.height), true)
 
@@ -1194,12 +1352,13 @@ func _build_sea() -> void:
 	var surfaces=Sea3D.build(_sea_field, _sea_level, CHUNK)
 	for mat in _sea_mats.values(): mat.set_shader_parameter("nature_lab",nature_mode)
 	if nature_mode:
-		surfaces.append(Lab.geometry(PackedFloat32Array(),SUB,_sea_level+Sea3D.LIFT,true))
+		surfaces.append(Lab.geometry(PackedFloat32Array(),SUB,_sea_level+Sea3D.LIFT,true,true,world.width))
 	for mesh: ArrayMesh in surfaces:
 		var node := MeshInstance3D.new()
 		node.mesh = mesh
 		node.material_override = _sea_mats[_sea_low]
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.layers=2
 		_sea.add_child(node)
 
 
@@ -1222,8 +1381,9 @@ func _sync_sea(delta: float, rain: float) -> void:
 	Sea3D.update(_sea_mats[low], sea, sun_from())
 	if nature_mode:
 		var mat:ShaderMaterial=_sea_mats[low]
-		mat.set_shader_parameter("bay_horizon",Lab.horizon(daylight,rain,dust).lerp(Color("ffdaa0"),heat*.68))
-		mat.set_shader_parameter("bay_light",Lab.WATER_LIGHT[daylight])
+		mat.set_shader_parameter("bay_horizon",solar.horizon(rain,dust,heat))
+		mat.set_shader_parameter("bay_light",solar.sea)
+		mat.set_shader_parameter("bay_glimmer",solar.shimmer*(1.-clampf(maxf(rain,dust)*1.8,0.,1.)))
 
 
 ## Горы из фотографий показаны на этой карте: есть картинки, включены и климат подходит.
@@ -1234,21 +1394,32 @@ func mountains_shown() -> bool:
 ## Горы на кадр: среда шагает (на паузе стоит), камень темнеет от дождя и сохнет.
 func _sync_mountains(delta: float, rain: float) -> void:
 	var dust: float = weather.dust() if weather != null else 0.0
+	if weather!=null:
+		sand_veil.sync(weather.storm,wind,Vector2(world.width,world.height),dust)
+	else: sand_veil.visible=false
 	var pace := 0.0 if sea_paused else delta
 	env.step(pace, wind, rain, dust)
-	var phase=daylight if nature_mode else 0
+	_air.ambient_light_color=solar.ambient if nature_mode else Look.SHADE_COLOR
+	_air.ambient_light_energy=solar.bounce if nature_mode else Look.SHADE_ENERGY
+	if nature_available:
+		var tone=solar.tint if nature_mode else Color.WHITE
+		var rgb=Vector3(tone.r,tone.g,tone.b)
+		for mat in _flora_mats.values(): mat.set_shader_parameter("sky_tint",rgb)
+		for mat in _fauna_mats.values(): mat.set_shader_parameter("sky_tint",rgb)
+		if _grass_mat: _grass_mat.set_shader_parameter("sky_tint",rgb)
+		motion.sky_tint=tone
 	if weather!=null and nature_available:
 		weather.miniature=nature_mode and weather.solid_water
 	heat=move_toward(heat,1. if nature_mode and weather!=null and weather.force=="heat" else 0.,delta*.78)
 	if nature_mode:
 		_land_mat.set_shader_parameter("weather_mix",Vector3(rain,dust,heat))
-	_sun.light_color=Look.SUN_COLOR if phase==0 else Lab.SUN[phase-1]
-	_sun.light_energy=Look.SUN_ENERGY*[1.,1.04,.88][phase]
+	_sun.light_color=solar.lamp if nature_mode else Look.SUN_COLOR
+	_sun.light_energy=Look.SUN_ENERGY*(solar.energy if nature_mode else 1.)
 	if nature_mode:
 		_sun.light_energy*=1.-rain*.32-dust*.19+heat*.018
 		_sun.light_color=_sun.light_color.lerp(Color("d6e7ed"),rain*.65).lerp(Color("ffe2b9"),dust*.64)
 	if nature_mode and wildlife:
-		motion.sky(air_groups,world.month,rain,dust,orbit.eye(),sky_focus if follow_bird else 0)
+		motion.sky(air_groups,world.month,rain,dust,orbit.eye(),maxi(0,sky_focus) if follow_bird else 0)
 	else:
 		for group in air_groups: group.visible=false
 	flock.visible=nature_mode and wildlife and not orbit.iso and maxf(rain,dust)<.55
@@ -1265,7 +1436,8 @@ func _sync_mountains(delta: float, rain: float) -> void:
 	env.share_clouds(cloudy * (1.-heat))
 	# Дымка дали: воздух сцены бледнеет вдаль, к цвету неба у горизонта. В классике
 	# (вид без перспективы) дали нет — нет и дымки.
-	var hazy: bool = shown and mountains.on("air") and not orbit.iso
+	var mist:float=1.-smoothstep(.0,.16,minf(solar.progress,1.-solar.progress)) if nature_mode and preview_mist else 0.
+	var hazy: bool = shown and mountains.on("air") and not orbit.iso and (not nature_mode or mist>.01 or maxf(rain,maxf(dust,heat))>.02)
 	_air.fog_enabled = hazy
 	if hazy:
 		_air.fog_mode = Environment.FOG_MODE_DEPTH
@@ -1275,11 +1447,11 @@ func _sync_mountains(delta: float, rain: float) -> void:
 		_air.fog_depth_end = orbit.dist * MT_AIR_FROM + MT_AIR_REACH
 		_air.fog_depth_curve = 1.0
 		if nature_mode:
-			_air.fog_light_color=Lab.horizon(phase,rain,dust).lerp(Color("ffdaa0"),heat*.68)
+			_air.fog_light_color=solar.horizon(rain,dust,heat)
 			_air.background_color=_air.fog_light_color
 			_air.fog_density=1.0
-			_air.fog_depth_begin=orbit.dist*1.04
-			_air.fog_depth_end=orbit.dist+lerpf(91.,22.,maxf(heat*.57,maxf(dust,rain*.64)))
+			_air.fog_depth_begin=orbit.dist*(1.04-.36*mist)
+			_air.fog_depth_end=orbit.dist+lerpf(91.,22.,maxf(mist*.65,maxf(heat*.57,maxf(dust,rain*.64))))
 			_air.fog_depth_curve=1.22
 		_air.fog_sky_affect = 0.0
 		_air.fog_aerial_perspective = 0.0
@@ -1383,7 +1555,7 @@ func _build_cover() -> void:
 				1.0 if t == Terrain.FOREST else 0.0,
 				# Сухое русло — полоса влажного тёмного песка (вода тут бывает после дождей).
 				# Море нового вида рисует своя сетка (view/sea3d.gd) — здесь оно не вода.
-				1.0 if t == Terrain.WATER or (t == Terrain.SEA and _sea_field.is_empty()) else (0.27 if t == Terrain.WADI and not world.has_road(c) else 0.0)))
+				1.0 if (t == Terrain.WATER and (not nature_mode or _sea_field.is_empty())) or (t == Terrain.SEA and _sea_field.is_empty()) else (0.27 if t == Terrain.WADI and not world.has_road(c) else 0.0)))
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var yard: bool = world.building_at(c) != 0 or world.has_house(c)
 			# Уступ — только там, где рядом и правда перепад уровней; гора в низине у холма
@@ -1453,6 +1625,7 @@ func _build_plants() -> void:
 			var tuft: float = map_view._tuft(x, y) if t == Terrain.PLAIN else 0.0
 			var kinds: Array = Flora.grows(world.climate, t, wet[y * w + x] == 1, edge, map_view._soft(c, 9.0, 5), tuft, pick)
 			if nature_mode: kinds=[] if y<4 else canopy.plant(x,y,t,pick,kinds)
+			if nature_mode and "--quarter" in OS.get_cmdline_user_args(): kinds=preload("res://view/quayside.gd").species(x,y,kinds)
 			for k in kinds.size():
 				var species: String = kinds[k]
 				var roll := pick >> (4 + k * 6)
@@ -1529,6 +1702,8 @@ func _build_stones() -> void:
 	for spot: Array in Stones.spots(world):
 		var at: Vector2 = spot[3]
 		if nature_mode and relief.apron(at)>.38: continue
+		# Leave the sculpted bank to the sorted river gravel.
+		if nature_mode and world.width==87 and (at.x>60. and at.y<25. or at.distance_to(Vector2(12.5,9.5))<5.) and Sea.at(_sea_field,at)[0]>-.54-spot[4]*.38: continue
 		if nature_mode and spot[4]>=.40 and hash(at)%100<38: continue
 		if nature_mode and spot[4]<.40:
 			var cluster=sin(at.x*.86+sin(at.y))+cos(at.y*1.38-at.x*.31)
@@ -1553,7 +1728,15 @@ func _build_stones() -> void:
 			var size: float = spot[4]*(.875 if nature_mode else 1.)
 			var roll := hash(at)
 			var v := 0.90 + (roll % 17) / 100.0
-			multi.set_instance_transform(i, Transform3D(Basis(Vector3.UP, spot[5]).scaled(Vector3.ONE * size), Vector3(at.x, relief.height_at(at) * RISE - 0.01, at.y)))
+			var basis=Basis(Vector3.UP,spot[5])
+			var sink=.01
+			if nature_mode:
+				var u=Vector2(.105,0.)
+				var vstep=Vector2(0.,.105)
+				var normal=Vector3(relief.height_at(at-u)-relief.height_at(at+u),.21/RISE,relief.height_at(at-vstep)-relief.height_at(at+vstep)).normalized()
+				basis=Basis(Quaternion(Vector3.UP,normal))*basis
+				sink+=minf(.052,size*.064)
+			multi.set_instance_transform(i,Transform3D(basis.scaled(Vector3.ONE*size),Vector3(at.x,relief.height_at(at)*RISE-sink,at.y)))
 			multi.set_instance_color(i, Color(v, v * (0.97 + ((roll >> 5) % 7) / 100.0), v * (0.94 + ((roll >> 9) % 9) / 100.0)))
 			# Вторая запись — сколько раз картинка повторяется на камне: чем он крупнее, тем чаще.
 			multi.set_instance_custom_data(i, Color(float(spot[2]), 1.4 + size * 2.0, 0, 0))
@@ -1582,6 +1765,7 @@ func _build_grass() -> void:
 	var tufts=Grass.spots(world)
 	if nature_mode:
 		canopy.margins(world,tufts,Grass.VARIANTS)
+		if "--quarter" in OS.get_cmdline_user_args(): preload("res://view/quayside.gd").turf(world,tufts,Grass.VARIANTS)
 		_land_mat.set_shader_parameter("roots",canopy.roots(world,tufts))
 	for spot: Array in tufts:
 		var at: Vector2 = spot[0]
@@ -1614,6 +1798,8 @@ func _build_grass() -> void:
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = multi
 			node.material_override = _grass_mat
+			node.set_meta("grass_variant",key[0])
+			node.set_meta("far",far)
 			node.visibility_range_begin = Grass.NEAR if far else 0.0
 			node.visibility_range_end = Grass.FAR if far else Grass.NEAR
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2204,3 +2390,10 @@ func _spring(stone: RefCounted, water: Dictionary, c: Vector2i) -> void:
 			best = way
 	var path := _path(g, g + best * SPRING_BROOK, 0.30, 0.0, 0.3, 0.025)
 	Water3D.ribbon(water, path, 0.16, Water3D.FRESH, Water3D.FLOW, 0.6, true)
+
+
+
+
+
+
+

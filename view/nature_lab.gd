@@ -13,7 +13,7 @@ const WATER_LIGHT=[Vector3(1.,1.,1.),Vector3(1.02,1.04,1.05),Vector3(.94,.86,.91
 static func horizon(phase:int,rain:float,dust:float)->Color:
 	return SKY[phase].lerp(Color("9aabb9"),rain).lerp(Color("cc965e"),dust)
 
-static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdrop:=true)->ArrayMesh:
+static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdrop:=true,size:=SIZE)->ArrayMesh:
 	var vertices=PackedVector3Array()
 	var normals=PackedVector3Array()
 	var colors=PackedColorArray()
@@ -22,22 +22,24 @@ static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdr
 	noise.seed=7821
 	noise.frequency=.073
 	noise.fractal_octaves=4
-	var n=SIZE*sub
+	var n=size*sub
+	var half_size=Vector2.ONE*size*.5
 	var stride=n+1
-	var sides=[Vector2(0,0),Vector2(0,SIZE),Vector2(SIZE,SIZE),Vector2(SIZE,0)]
+	var sides=[Vector2(0,0),Vector2(0,size),Vector2(size,size),Vector2(size,0)]
 	for side in 4:
 		var first=vertices.size()
 		for j in RINGS+1:
 			var d=.19*j+.021*j*j
 			for i in stride:
 				var edge:Vector2=sides[side].lerp(sides[(side+1)%4],float(i)/n)
-				var p=Vector2(32,32)+(edge-Vector2(32,32))*(1.0+d/32.0)
+				var p=half_size+(edge-half_size)*(1.0+d/half_size.x)
 				var y=sea
 				if not water:
 					var source=high[roundi(edge.y*sub)*stride+roundi(edge.x*sub)]
 					var height=noise.get_noise_2d(p.x,p.y)
-					var coast=22.5+5.0*sin(p.x/9.0)
+					var coast=(22.5+5.0*sin(p.x/9.0))*(2.27 if size==87 else 1.)
 					var margin=coast-p.y
+					if size==87 and p.x>75.: margin=minf(margin,82.-p.x-.108*p.y)
 					var ridge=smoothstep(4.,24.,margin)*(1.0+smoothstep(16.,56.,d))
 					var ranges=pow(1.0-absf(height),2)*(.5+.5*sin(.36*p.y+.08*p.x+height*3.0))
 					var valley=.38+.62*smoothstep(-.8,.75,sin(p.x*.173+p.y*.085)+height*.54)
@@ -67,3 +69,7 @@ static func geometry(high:PackedFloat32Array,sub:int,sea:float,water:bool,backdr
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return mesh
+
+
+
+

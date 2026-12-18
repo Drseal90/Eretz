@@ -16,3 +16,7 @@ missions/*/export/
 
 # Снимки питомника деревьев (собираются заново, в git не храним)
 blender/flora_vid/
+
+/runs/
+/rtx/.build/
+

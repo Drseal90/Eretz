@@ -53,10 +53,10 @@ func height_at(g:Vector2,inner:float,talus:float,_massif:FastNoiseLite,_crags:Fa
 	var height=maxf(0.,talus*.72+rise+shelf*.35)
 	# Keep the test stand's exact water boundary. Break up the straight quay
 	# and the square island core into separate, wind-worn outcrops.
-	if g.y>24. and g.x<24.:
+	if g.y>32. and g.x<24.:
 		var ledges=0.
 		for slab in [Vector4(20.68,26.86,1.49,.63),Vector4(21.33,28.09,1.22,.31),Vector4(20.86,30.28,.62,.18),Vector4(20.75,32.24,1.7,.52),Vector4(21.29,33.10,.81,.83),Vector4(20.8,34.62,.74,.25)]:
-			var local=(g-Vector2(slab.x,slab.y)).rotated((slab.y-31.)*.18)
+			var local=(g-Vector2(slab.x,slab.y+9.)).rotated((slab.y-31.)*.18)
 			var edge=Vector2(local.x/.83,local.y/slab.z).length()+fold*.27
 			ledges=maxf(ledges,(1.-smoothstep(.49,1.06,edge))*slab.w)
 		height=minf(height,.045+ledges*(1.98+.3*fold))
@@ -65,4 +65,5 @@ func height_at(g:Vector2,inner:float,talus:float,_massif:FastNoiseLite,_crags:Fa
 		var second=1.-smoothstep(.23,1.26,g.distance_to(Vector2(45.32,44.83)))
 		height=minf(height,.04+.94*peak+.58*second+.22*head)
 	return height
+
 

@@ -36,7 +36,15 @@ func plant(x:int,y:int,kind:int,pick:int,normal:Array)->Array:
 	var pocket=sin(.37*p.x+.61*p.y+seed_value*.031)+cos(.73*p.x-.26*p.y)
 	r-=int(6.*pocket)
 	var pond=p.distance_to(Vector2(12.5,9.5))
-	var shore=22.5+5.0*sin(x/9.0)-p.y
+	var shore=(22.5+5.0*sin(x/9.0))*(1.+.323*smoothstep(2.,8.,absf(x-66.)))-p.y
+	if p.x>60. and p.y<26.:
+		var bank_distance=-River.shore(p)
+		if bank_distance<.47: return []
+		if bank_distance<2.9:
+			if r<8: return ["palm" if pick%3==0 else "tamarisk"]
+			if r<25: return ["oleander" if pick%2==0 else "burnet"]
+			if r<34: return ["sage"]
+			return []
 	if pond<6.6 and pond>3.65:
 		if Vector2i(x,y) in [Vector2i(8,10),Vector2i(9,12),Vector2i(12,14),Vector2i(15,6),Vector2i(14,5),Vector2i(7,9)]: return ["palm"]
 		if r<8: return ["tamarisk"]
@@ -58,7 +66,9 @@ func plant(x:int,y:int,kind:int,pick:int,normal:Array)->Array:
 	if preset=="spring" and shore>3. and pocket>1.15 and r<12: return ["broom" if r%2==0 else "sage"]
 	return normal
 
+const River=preload("res://view/east_river.gd")
 func humidity(p:Vector2)->float:
+	if p.x>60. and p.y<26.: return .14+.84*(1.-smoothstep(.05,2.9,absf(River.shore(p))))
 	var pond=1.-smoothstep(4.,6.65,p.distance_to(Vector2(12.5,9.5)))
 	var bank=1.-smoothstep(.8,2.15,absf(p.x-27.-2.3*sin(p.y*.32)-.9*sin(p.y*.64)))
 	return clampf(.13+.87*pond+.54*bank+.11*sin(p.x*2.4+p.y*1.4)+.046*cos(p.y*4.),0.,1.)
@@ -85,6 +95,16 @@ func roots(world:RefCounted,spots:Array)->ImageTexture:
 func margins(world:RefCounted,spots:Array,variants:int):
 	var rng=RandomNumberGenerator.new()
 	rng.seed=59797+seed_value
+	if world.width==River.SIZE:
+		var bank_rng=RandomNumberGenerator.new()
+		bank_rng.seed=seed_value+724
+		for j in int(2650*coverage()):
+			var z=bank_rng.randf_range(3.,25.4)
+			var sign_side=1. if j%2 else -1.
+			var p=Vector2(River.axis(z)+sign_side*(River.width(z)+bank_rng.randf_range(.27,1.87)),z)
+			if River.shore(p)>-.28 or world.terrain_at(Vector2i(p))!=Terrain.PLAIN: continue
+			if sin(z*2.7+sign_side)+cos(p.x*3.2)<-.56: continue
+			spots.append([p,bank_rng.randf_range(.39,.98)*humidity(p),bank_rng.randf()*TAU,bank_rng.randi_range(0,variants-1),bank_rng.randf()])
 	for i in 336:
 		var pool=i<142 or i>=215
 		var center=Vector2(12.5,9.5)+Vector2.from_angle(i*2.39996)*rng.randf_range(3.9,5.62)
@@ -112,5 +132,6 @@ func margins(world:RefCounted,spots:Array,variants:int):
 			var strength:=clampf(.20+.68*humidity(p)+.125*growth,.08,1.)
 			var height:=rng.randf_range(.52,1.)*(strength if pool else .24+.73*strength)
 			spots.append([p,height,rng.randf()*TAU,rng.randi_range(0,variants-1),rng.randf()])
+
 
 
