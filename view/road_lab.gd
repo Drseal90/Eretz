@@ -5,7 +5,7 @@ var homes=preload("res://view/housing_lab.gd").new()
 var port=preload("res://view/harbor.gd").new()
 var quarter="--quarter" in OS.get_cmdline_user_args()
 var shot_index=0
-var slot="user://quarter79.dat" if quarter else "user://homes79.dat"
+var slot="user://quarter80.dat" if quarter else "user://homes80.dat"
 var m=Trails.new()
 var game
 var land
@@ -692,3 +692,4 @@ func build_input(e):
 		held=false
 		if drag or i!=start: finish_build(c)
 	return true
+

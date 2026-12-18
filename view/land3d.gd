@@ -379,6 +379,13 @@ void fragment() {
 		lagoon=max(lagoon,nature_lab && map_size.x>70. ? max(0.,sf.a) : 0.);
 		float reach = 0.05 * sea_swash(g)*(1.0-.86*lagoon);
 		vec3 wet_sand = texture(sand_wet, g / 6.0).rgb * sand_tone;
+		if(nature_lab && sea_map_size.x==96.){
+			float marine=1.-clamp(lagoon,0.,1.);
+			float cliff=smoothstep(.04,.51,sf.b);
+			reach=mix(reach,runup80(g,cliff),marine);
+			float damp80=smoothstep(-.59,-.12,sf.r+reach+.12*(n2-.5))*marine*soft;
+			col=mix(col,wet_sand*.83,damp80*.62);
+		}
 		vec3 dryCoast=col;
 		col = mix(col, wet_sand, smoothstep(-0.60, -0.12, sf.r) * 0.6 * soft);
 		col = mix(col, col * 0.80, smoothstep(-0.16 - reach, -0.05 - reach, sf.r) * soft);
@@ -759,6 +766,11 @@ var _sea_field := {}
 var _sea_map: ImageTexture
 var _sea_key := 0
 var _sea_level := 0.0
+const Surf80=preload("res://view/surf80.gd")
+var surf80
+func wave_height80(pos:Vector3)->float:
+	if not is_instance_valid(surf80): return 0.
+	return Surf80.height(Vector2(pos.x,pos.z),_sea_field,sea.slow(),sea.amp)
 ## Материалы моря: простое качество и полное.
 var _sea_mats := {}
 var _sea_low := false
@@ -1341,6 +1353,7 @@ func _prepare_sea() -> void:
 
 ## Сетка моря: куски по CHUNK клеток, материал — по качеству.
 func _build_sea() -> void:
+	surf80=null
 	for child in _sea.get_children():
 		child.queue_free()
 	if _sea_field.is_empty():
@@ -1355,6 +1368,10 @@ func _build_sea() -> void:
 	_sea_low = sea.quality == 0
 	if _sea_low:
 		Sea3D.prepare(_sea_mats[true], assets, true)
+	if nature_mode and world.width==96:
+		surf80=Surf80.new()
+		_sea.add_child(surf80)
+		surf80.setup(world,_sea_level)
 	var surfaces=Sea3D.build(_sea_field, _sea_level, CHUNK)
 	for mat in _sea_mats.values(): mat.set_shader_parameter("nature_lab",nature_mode)
 	if nature_mode:
@@ -1373,6 +1390,7 @@ func _sync_sea(delta: float, rain: float) -> void:
 	var dust: float = weather.dust() if weather != null else 0.0
 	sea.advance(0.0 if sea_paused else delta, wind.power, 1.0 - clampf(maxf(rain, dust * 0.7), 0.0, 1.0), wind.angle)
 	Sea3D.share_time(_land_mat, sea)
+	if is_instance_valid(surf80): surf80.sync(sea.slow(),sea.amp)
 	if _sea_field.is_empty():
 		return
 	var low: bool = sea.quality == 0

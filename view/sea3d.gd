@@ -73,6 +73,22 @@ vec4 sea_field(vec2 g) {
 	return mix(original,vec4(coast, clamp(coast*.77,0.0,22.0),0.0,0.0),smoothstep(0.0,5.0,outside));
 }
 
+// Wave phase in cycles. Positive distance is seaward, so fronts travel towards shore.
+// Time frequencies are integral over the shared 409.6 s simulation clock.
+float surf_phase80(vec2 g){
+	return sea_slow*(128./409.6)+dot(g,vec2(.047,.031))+.085*sin(g.x*.67-g.y*.52+sea_slow*(6.2831853*17./409.6));
+}
+float tide80(){ return sin(sea_slow*(6.2831853*8./409.6)); }
+float runup80(vec2 g,float rockiness){
+	float p=6.2831853*surf_phase80(g);
+	return (.29*tide80()+.154*cos(p-.64)+.041*cos(2.*p-1.9))*(1.-.78*rockiness);
+}
+float breaker80(vec2 g,float d){
+	return 6.2831853*(surf_phase80(g)+.32*d);
+}
+float swell80(vec2 g){
+	return 6.2831853*(dot(g,vec2(.124,.099))+sea_slow*(93./409.6))+.49*sin(.31*g.x-.27*g.y);
+}
 // Накат: от -1 (вода отошла) до 1 (набежала); круг — 6,4 секунды, вдоль берега вразнобой.
 float sea_swash(vec2 g) {
 	float n = texture(sea_wob, g * 0.05 + vec2(0.2, 0.6)).r;
@@ -129,6 +145,22 @@ varying float side;
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	side = COLOR.r;
+	if(nature_lab && sea_map_size.x==96. && side<.5){
+		vec2 g=wp.xz;
+		vec4 field80=textureLod(sea_map,g/sea_map_size,0.);
+		float d=field80.r;
+		float sea80=(1.-clamp(field80.a,0.,1.))*smoothstep(5.,7.,length(g-vec2(12.5,9.5)));
+		float p=breaker80(g,d);
+		float shoal=1.-smoothstep(1.,6.,d);
+		float wave=mix(.071*cos(swell80(g))+.019*sin(p),.107*cos(p)+.026*cos(2.*p),shoal);
+		float dy=sea80*(.008+.027*tide80()+wave*clamp(sea_amp,.45,1.3));
+		dy=mix(max(dy,sea80*.005),dy,smoothstep(.94,2.18,d));
+		// The coarse horizon skirt and the map meet at a common zero-height seam.
+		vec2 to_rim=min(g,sea_map_size-g);
+		dy*=smoothstep(0.,1.6,min(to_rim.x,to_rim.y));
+		VERTEX.y+=dy;
+		wp.y+=dy;
+	}
 }
 
 // Кадр f (0..64) листа: два соседних слоя плавно смешаны; после 63-го идёт нулевой.
@@ -224,6 +256,9 @@ void fragment() {
 	wake=mix(wake,textureLod(sea_wob,vec2(lane*.77,reach*.34+.17*current-sea_slow*(116./409.6)),0.).r,bank_speed);
 	}
 	float edge = fld.r + (1.0-fresh*.94)*0.05 * sea_swash(g) * (1.0 - 0.7 * rock);
+	float ocean80=(nature_lab && sea_map_size.x==96.) ? (1.-clamp(fresh,0.,1.)):0.;
+	float hard80=smoothstep(.04,.51,rock);
+	edge=mix(edge,fld.r+runup80(g,hard80),ocean80);
 	float coastWidth=nature_lab ? clamp(.69*fwidth(edge),.03,.105) : .03;
 	float cover = smoothstep(-coastWidth, coastWidth, edge);
 	if (side < 0.5 && cover < 0.004) {
@@ -267,6 +302,15 @@ void fragment() {
 		 +drop_wave(g*1.66+vec2(12.3,.7),rain_event.x*1.21,rain_event.y*.74);
 		drops*=smoothstep(.0,.055,depth);
 		slope+=.135*drops.xy;
+	}
+	float front80=breaker80(g,fld.r);
+	float open80=swell80(g);
+	float inner80=1.-smoothstep(1.,5.8,fld.r);
+	if(ocean80>.001){
+		vec2 grad80=vec2(texture(sea_map,(g+vec2(.54,0.))/sea_map_size).r-texture(sea_map,(g-vec2(.54,0.))/sea_map_size).r,
+			texture(sea_map,(g+vec2(0.,.54))/sea_map_size).r-texture(sea_map,(g-vec2(0.,.54))/sea_map_size).r);
+		vec2 toward80=grad80*.296+vec2(.047,.031);
+		slope-=ocean80*clamp(sea_amp,.45,1.3)*mix(vec2(.054,.044)*sin(open80),toward80*(.67*sin(front80)+.32*sin(2.*front80)),inner80);
 	}
 	vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -390,6 +434,21 @@ void fragment() {
 		col+=vec3(1.,.66,.31)*sunset*visible*(.13*path+.81*glints);
 		col*=mix(vec3(1.),bay_light,smoothstep(.0,.75,depth));
 		col=mix(col,bay_horizon*light,(.021+.24*reflected)*(.38+sunset)*smoothstep(.02,.52,depth));
+	}
+	if(ocean80>.001){
+		float cloud80=texture(sea_wob,g*.217+vec2(.0,.033)*sin(front80)).r;
+		float fizz80=smoothstep(.078,.414,lace+.19*cloud80);
+		float ridge80=cos(front80+.75*(cloud80-.5)+.27*sin(2.1*g.y+1.4*g.x));
+		float curl80=smoothstep(.68,.992,ridge80)*(.28+.72*fizz80);
+		float hit80=smoothstep(-.54,.98,cos(6.2831853*surf_phase80(g)-.32));
+		float spill80=1.-smoothstep(.045,.31+.43*hard80+.24*hit80,edge);
+		float rebound80=smoothstep(.48,.99,cos(6.2831853*surf_phase80(g)-3.6*max(edge,0.)-.45));
+		float white80=curl80*(1.-smoothstep(.56,4.8,edge))*(.68+.25*hard80);
+		white80+=spill80*(.16+.75*hit80)*(.42+.58*fizz80);
+		white80+=hard80*(1.-smoothstep(.25,1.58,edge))*fizz80*(.35*rebound80+.45*hit80);
+		white80+=smoothstep(.865,.999,cos(open80))*(1.-inner80)*smoothstep(.42,.74,cloud80)*fizz80*.39;
+		foam+=white80*ocean80*clamp(.47+sea_foam*.65,.55,1.1);
+		col+=vec3(.049,.145,.153)*ocean80*(.5+.5*mix(cos(open80),ridge80,inner80))*smoothstep(.0,.68,edge);
 	}
 	foam = clamp(foam, 0.0, 1.0);
 	col = mix(col, c_foam * light, foam * (1.0-fresh*.99));
@@ -575,9 +634,16 @@ static func build(fld: Dictionary, level: float, chunk: int) -> Array[ArrayMesh]
 					var b := Vector3(i + 1, y, j)
 					var c := Vector3(i + 1, y, j + 1)
 					var d := Vector3(i, y, j + 1)
-					verts.append_array([a, b, c, a, c, d])
-					for k in 6:
-						colors.append(Color(0, 0, 0))
+					var divs:=2 if w==96 else 1
+					var step:=1.0/divs
+					for iz in divs:
+						for ix in divs:
+							var origin:=a+Vector3(ix*step,0,iz*step)
+							var right:=origin+Vector3.RIGHT*step
+							var bottom:=origin+Vector3.BACK*step
+							var corner:=right+Vector3.BACK*step
+							verts.append_array([origin,right,corner,origin,corner,bottom])
+							for k in 6: colors.append(Color.BLACK)
 					if shore[at] <= 0.0:
 						continue
 					# Срез по краю карты: от воды вниз до дна.

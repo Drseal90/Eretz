@@ -52,9 +52,9 @@ void fragment(){
 	float roof=step(.28,height)*max(axis.y,0.);
 	float stone=step(.23,height)*smoothstep(.07,.38,light);
 	float ink=smoothstep(.34,1.,k);
-	if(rank>1.1 && rank<1.5) c=mix(c,vec3(.98,.76,.43),ink*.94);
+	if(rank>1.1 && rank<1.5) c=mix(c,vec3(.99,.885,.69),ink*.94);
 	else if(rank<1.5){ c*=mix(vec3(1.),vec3(.47,.41,.49),ink); }
-	else if(rank>2.1 && rank<2.5) c=mix(c,local.x>-.074?vec3(1.,.66,.125):vec3(.55,.043,.016),ink*roof*.86);
+	else if(rank>2.1 && rank<2.5) c=mix(c,local.x>-.074?vec3(1.,.69,.133):vec3(.60,.038,.015),ink*(roof*.45+.51));
 	else if(rank<2.5){ c=mix(c,vec3(.96,.49,.087),ink*roof*.61); }
 	else if(rank<3.5){ c=mix(c,vec3(.39,.47,.49),ink*(.35*stone+.49*roof)); }
 	else if(rank<4.5){

@@ -94,7 +94,8 @@ func cottage():
 	super.cottage()
 	if plan==2:
 		part=1
-		shade62(-.447,-.436,.896,.916,.586,.512,RED)
+		shade62(-.447,-.226,.904,1.334,.586,.557,RED)
+		box(.765,.945,-.217,.126,.167,1.207,BRICK)
 		box(.392,.957,-.709,.901,.196,.168,BRICK)
 	part=0
 	for s in [-1,1]:
@@ -146,7 +147,7 @@ func roof_point(i,j):
 		2: p.y+=.103*ridge*pow(cos(TAU*2.*u),2.)
 		3: p.y+=.091*j/16.
 		4: p.y+=ridge*(.124*pow(sin(TAU*u),2.)-.092*pow(cos(TAU*u),2.))
-		5: p.y+=ridge*(.253*(1.-u)+.129*pow(sin(PI*u),2.))
+		5: p.y+=ridge*(.372*(1.-u)+.129*pow(sin(PI*u),2.))
 	return p
 
 

@@ -38,13 +38,15 @@ func panel(a,b,c,d,mat,tone=1.):
 				mat=WOOL if x<0. else REED
 				if absf(x)<.055: mat=ASH
 			5:
-				mat=WOOL if z<-.467 or z>.052 else FLAX
-				if absf(z+.19)<.061: mat=REED
+				mat=FLAX if x>-.614 and x<.198 and z>-.648 and z<.316 else WOOL
+				if absf(x+.34)<.06: mat=REED
 	super.panel(a,b,c,d,mat,tone)
 func camp():
 	super.camp()
 	if plan==5:
-		reed_fence(-.837,-.036,1.295,.586)
+		reed_fence(-.837,-.036,1.501,.737)
+		for j in 9: box(-.884+j*.051,.271,.741,.048,.543,.066,REED)
+		box(-.682,.493,.747,.483,.043,.081,WOOD)
 	if plan==3:
 		box(0,.523,.744,1.043,.045,.053,WOOD)
 func weaving_yard():

@@ -1,14 +1,29 @@
 extends "res://view/range78.gd"
 func fabric(i,j):
-	if plan==5: return "ffdda1" if j in [4,6,8,10] else "231817"
+	if plan==5: return "ffdda1" if i>=4 and i<20 and j>=2 and j<14 else "231817"
 	return super.fabric(i,j)
+func cloth(i,j):
+	var p=super.cloth(i,j)
+	if plan==5:
+		p.x*=1.058
+		p.y+=.17*sin(PI*j/16.)*(1.-i/32.)
+	return p
+func tent():
+	super.tent()
+	if plan==5:
+		# Turn the high windbreak around the sheltered entrance.
+		mass(-.684,.758,.526,.118,.0,.614,WOOD,REED_COLOR)
+		mass(-.863,-.069,.152,1.692,.578,.785,REED_COLOR,BASKET)
+		mass(-.816,-.082,.065,.064,floor_y,cloth(2,8).y,WOOD)
 func cottage():
 	super.cottage()
 	if plan==2:
 		mass(-.466,-.51,.871,.748,.487,.706,TAN,"e99e3c")
 		for j in 3: mass(-.74+.266*j,-.506,.221,.46,.704,.779,WOOD,"9f4524")
 		mass(.408,-.266,.936,1.332,.926,1.017,CLAY,"fbb04d")
-		cover(-.459,-.43,.948,.965,.568,1.119,MADDER)
+		cover(-.454,-.218,.96,1.39,.574,1.158,MADDER)
+		mass(.423,-.187,.953,1.439,1.011,1.086,CLAY,BASKET)
+		mass(.791,-.167,.191,1.415,1.079,1.23,CLAY,SLIP)
 		mass(.414,-.761,.957,.235,1.012,1.314,CLAY,"bd5528")
 func relief(factor,tint,strength):
 	if home.rank==4:
@@ -39,7 +54,7 @@ func finish_map(arrays):
 			if home.rank==1 and colors[i].g>.56:
 				colors[i]=Color("ffdd9c")
 				uv[i].y=1.2
-			if home.rank==2 and normals[i].y>.6 and p.y>.68:
+			if home.rank==2 and p.y>.68:
 				uv[i].y=2.2
 				colors[i]=Color("ffbc51") if p.x>-.074 else Color("ac3921")
 			if home.rank==4 and p.y>1.56:

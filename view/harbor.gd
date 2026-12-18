@@ -142,9 +142,10 @@ func animate(h):
 		var normal=Vector3(tangent.z,0,-tangent.x)
 		var offset=(1.04 if j<2 else -1.04) if count>k+2 else .37
 		ship.position=a.lerp(b,v)+normal*offset*(.69+.31*sin(v*PI) if count>k+2 else sin(v*PI))
-		ship.position.y=h.land._sea_level+.041+.019*sin(ages[j]*3.14)
+		var wave=h.land.wave_height80(ship.position)
+		ship.position.y=h.land._sea_level+.041+wave
 		var yaw=atan2(tangent.x,tangent.z)+atan(offset*PI*cos(v*PI)/a.distance_to(b))
-		ship.rotation=Vector3(.016*sin(ages[j]*2.),yaw,.028*cos(ages[j]*2.7))
+		ship.rotation=Vector3(atan(h.land.wave_height80(ship.position-tangent*.5)-h.land.wave_height80(ship.position+tangent*.5)),yaw,.034*cos(h.land.sea.slow()*TAU/3.2))
 		var pilot=hulls[j][1]
 		pilot.position=ship.position+ship.basis*Vector3(.213,.14,.392)
 		pilot.rotation.y=yaw+PI*smoothstep(.93,1.08,u)*(1.-smoothstep(1.92,2.,u))
@@ -155,6 +156,6 @@ func animate(h):
 		oar.rotation=Vector3(.19*sin(ages[j]*3.8),yaw+.35*cos(ages[j]*3.8),0.)
 		var foam=hulls[j][3]
 		foam.visible=v>.04 and v<.96
-		foam.position=Vector3(ship.position.x,h.land._sea_level+.014,ship.position.z)
+		foam.position=Vector3(ship.position.x,h.land._sea_level+.014+wave,ship.position.z)
 		foam.rotation.y=yaw+(PI if u>1. else 0.)
 		foam.scale.z=.83+.12*cos(ages[j]*5.)
