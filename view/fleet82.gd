@@ -3,6 +3,7 @@ const Cutter=preload("res://view/cutter82.gd")
 var ships=[]
 var visuals=[]
 var label
+var hydro=preload("res://view/hydro85.gd").new()
 var wake84=preload("res://view/wake84.gd").new()
 var age=0.
 var message=""
@@ -20,6 +21,7 @@ func setup(h,body):
 	row.add_child(label)
 	label.add_theme_color_override("font_color",Color("ffe0a6"))
 	wake84.setup(h)
+	hydro.setup(h)
 	spawn(h,"Тир",{"money":75,"stone":6})
 	start83(h,body,row)
 
@@ -55,6 +57,7 @@ func restore(h,data):
 	notice=""
 	following=-1
 	wake84.clear(h)
+	hydro.reset(h)
 	message=""
 	for s in data: add_ship(h,s.duplicate(true))
 
@@ -78,13 +81,18 @@ func navigate(s):
 	s.pos=Vector3(49.+7.*sin(s.angle),0,68.+3.*cos(s.angle))
 	s.yaw=atan2(7.*cos(s.angle),-3.*sin(s.angle))
 
-func pose(h,s,root):
+func pose(h,s,root,id=-1):
 	root.visible=s.phase!="taken"
 	if not root.visible: return
 	var dir=Vector3(sin(s.yaw),0,cos(s.yaw))
 	s.pos.y=h.land._sea_level+h.land.wave_height80(s.pos)+.046
 	root.position=s.pos
 	root.rotation=Vector3(atan((h.land.wave_height80(s.pos-dir)-h.land.wave_height80(s.pos+dir))*.5),s.yaw,.093*h.land.sea.amp*sin(h.land.sea.cycles81*TAU))
+	if id>=0:
+		var delta85=hydro.tilt(id)
+		s.pos.y+=delta85.x
+		root.position=s.pos
+		root.rotation+=Vector3(delta85.y,0.,delta85.z)
 	var land=1. if s.phase in ["beach","post"] or s.landed else 0.
 	if s.phase=="surf": land=smoothstep(0.,2.65,s.waited)
 	if s.phase=="launch": land=1.-smoothstep(0.,3.,s.waited)
@@ -157,9 +165,11 @@ func step(h,dt):
 		if s.phase=="taken": continue
 		var danger=sea.amp>=1.38 and (h.game.weather.sea_event or h.game.weather.force=="storm" or h.game.weather.rain()>.25)
 		pilot.move_ship(h,s,dt,danger)
-		pose(h,s,visuals[i])
 		if i==chosen or chosen<0 and (report=="" or s.phase in ["shoal","beach","wreck"]):
 			report=s.origin+"  ·  "+STATES[s.phase]+"  ·  %d / 100"%ceili(s.hp)
+	hydro.step(h,ships,dt)
+	for i in ships.size(): pose(h,ships[i],visuals[i],i)
+	if hydro.live: h.port.animate(h)
 	if following>=0 and ships[following].phase=="taken": following=-1
 	if following>=0:
 		var orbit=h.land.orbit
@@ -177,6 +187,13 @@ func step(h,dt):
 
 var pilot=preload("res://view/pilot83.gd").new()
 var chosen=-1
+var contours=false
+var contour_button
+func toggle85(h):
+	contours=not contours
+	for mat in h.land._sea_mats.values(): mat.set_shader_parameter("contours85",contours)
+	contour_button.text="Обычный вид" if contours else "Высота волн"
+
 var actions
 var note
 var buttons={}
@@ -191,6 +208,8 @@ const STATES={"sail":"На воде","shoal":"На мели","surf":"Прибо�
 func start83(h,body,row):
 	pilot.build(h)
 	h.button(row,"Далее",cycle.bind(h))
+	contour_button=h.button(row,"Высота волн",toggle85.bind(h))
+	contour_button.tooltip_text="Светлые гребни и тёмные впадины волн от судов"
 	note=Label.new()
 	body.add_child(note)
 	note.add_theme_color_override("font_color",Color("bfe4da"))
@@ -227,6 +246,28 @@ func start83(h,body,row):
 	var town=spawn(h,"Город",{},PI)
 	town.auto=false
 	pilot.place(town,Vector2(34.5,64.5))
+	if "--hydro85" in args:
+		h.game.wind.fixed_power=0.
+		trader.auto=false
+		pilot.place(trader,Vector2(38.5,70.5))
+		trader.yaw=PI*.5
+		pilot.place(town,Vector2(45.5,68.45))
+		town.yaw=PI*.5
+		pilot.route(trader,Vector2(53.5,70.5))
+		toggle85(h)
+		if "--cross85" in args:
+			pilot.place(town,Vector2(53.5,68.5))
+			town.yaw=-PI*.5
+			pilot.route(town,Vector2(38.5,68.5))
+	if "--cliff85" in args:
+		h.game.wind.fixed_power=0.
+		trader.auto=false
+		pilot.place(trader,Vector2(92.5,27.5))
+		trader.yaw=PI
+		pilot.place(town,Vector2(89.5,33.5))
+		town.yaw=PI
+		pilot.route(trader,Vector2(92.5,18.5))
+		toggle85(h)
 	if "--own83" in args:
 		pilot.place(trader,Vector2(64.5,74.5))
 		pilot.place(town,Vector2(44.5,68.5))

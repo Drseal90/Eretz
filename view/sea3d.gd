@@ -132,7 +132,11 @@ uniform float sea_turn_b = 0.0;
 uniform float sea_turn_mix = 0.0;
 uniform sampler2D wake_map84 : filter_linear, repeat_disable;
 uniform bool wake_live84 = false;
+uniform sampler2D basin85 : filter_linear, repeat_disable;
+uniform bool use85=false;
+uniform bool contours85=false;
 float wakeHeight84(vec2 uv){
+	if(use85) return textureLod(basin85,uv,0.).r;
 	vec2 h84=textureLod(wake_map84,uv,0.).rg;
 	return (h84.r-h84.g)*.071;
 }
@@ -179,7 +183,7 @@ void vertex() {
 		// The coarse horizon skirt and the map meet at a common zero-height seam.
 		vec2 to_rim=min(g,sea_map_size-g);
 		dy*=smoothstep(0.,1.6,min(to_rim.x,to_rim.y));
-		if(wake_live84) dy+=wakeHeight84(g/sea_map_size)*smoothstep(.12,.74,d);
+		if(wake_live84 || use85) dy+=wakeHeight84(g/sea_map_size)*smoothstep(.12,.74,d);
 		VERTEX.y+=dy;
 		wp.y+=dy;
 	}
@@ -337,11 +341,11 @@ void fragment() {
 		slope-=ocean80*state81.z*mix(gradwind81,toward80*exposure81(g)*(.67*sin(front80)+.32*sin(2.*front80)),inner80);
 	}
 	vec3 wake84=vec3(0.);
-	if(wake_live84 && side<.5){
+	if((wake_live84 || use85) && side<.5){
 		vec2 pos84=g/sea_map_size;
 		vec2 dx84=vec2(.061,0.)/sea_map_size;
 		vec2 dy84=dx84.yx;
-		wake84=textureLod(wake_map84,pos84,0.).rgb;
+		if(wake_live84) wake84=textureLod(wake_map84,pos84,0.).rgb;
 		vec2 grad84=vec2(wakeHeight84(pos84+dx84)-wakeHeight84(pos84-dx84),
 			wakeHeight84(pos84+dy84)-wakeHeight84(pos84-dy84))/.122;
 		slope+=grad84*.69*smoothstep(.04,.55,depth);
@@ -488,13 +492,13 @@ void fragment() {
 		col=mix(col,col*vec3(.42,.57,.65)+vec3(.016,.039,.054),state81.w*ocean80);
 		col+=vec3(.049,.145,.153)*ocean80*strength81*(.5+.5*mix(open80*(.48+.52*cloud80),ridge80,inner80))*smoothstep(.0,.68,edge);
 	}
-	if(wake_live84 && side<.5){
-		float ridge84=wake84.r-wake84.g;
+	if((wake_live84 || use85) && side<.5){
+		float ridge84=use85?clamp(wakeHeight84(g/sea_map_size)*11.,-1.,1.):wake84.r-wake84.g;
 		vec2 foamUV84=g*.365+drift.yx*2.4;
 		float patches84=texture(sea_foam_tex,foamUV84).g;
 		float broken84=smoothstep(.16,.58,lace*.76+patches84*.52);
 		float water84=smoothstep(.025,.48,depth);
-		float white84=(.084+.83*broken84)*wake84.b+.165*max(0.,ridge84)*broken84;
+		float white84=(.084+.83*broken84)*wake84.b+.21*max(0.,ridge84)*broken84;
 		col+=water84*(vec3(.065,.181,.198)*ridge84+vec3(.016,.085,.102)*wake84.b);
 		foam+=white84*water84;
 	}
@@ -547,6 +551,12 @@ void fragment() {
 		// Срез воды по краю карты.
 		col = mix(c_turq, c_deep, clamp(depth / 12.0, 0.0, 1.0)) * light * 0.85;
 		alpha = 0.92;
+	}
+	if (use85 && contours85 && side<.5){
+		float surface85=textureLod(basin85,g/sea_map_size,0.).r;
+		float contrast85=1.-exp(-abs(surface85)*56.);
+		vec3 tint85=surface85>0.?vec3(.62,1.,.92):vec3(.013,.062,.235);
+		col=mix(col,tint85,contrast85*smoothstep(.0,.22,depth));
 	}
 	if (sea_debug == 1) {
 		col = vec3(depth / 20.0, depth / 5.0, depth / 1.5);

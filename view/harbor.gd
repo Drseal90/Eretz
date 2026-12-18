@@ -154,11 +154,15 @@ func animate(h):
 		ship.position.y=h.land._sea_level+.041+wave
 		var yaw=atan2(tangent.x,tangent.z)+atan(offset*PI*cos(v*PI)/a.distance_to(b))
 		ship.rotation=Vector3(atan(h.land.wave_height80(ship.position-tangent*.5)-h.land.wave_height80(ship.position+tangent*.5)),yaw,.034*h.land.sea.amp*cos(h.land.sea.cycles81*TAU))
+		var delta85=h.fleet.hydro.tilt(-1-j)
+		ship.position.y+=delta85.x
+		ship.rotation+=Vector3(delta85.y,0,delta85.z)
 		var pilot=hulls[j][1]
 		pilot.position=ship.position+ship.basis*Vector3(.213,.14,.392)
+		pilot.rotation=Vector3(ship.rotation.x,yaw,ship.rotation.z)
 		pilot.rotation.y=yaw+PI*smoothstep(.93,1.08,u)*(1.-smoothstep(1.92,2.,u))
 
 
 		var oar=hulls[j][2]
 		oar.position=ship.position+ship.basis*Vector3(.397,.471,.328)
-		oar.rotation=Vector3(.19*sin(ages[j]*3.8),yaw+.35*cos(ages[j]*3.8),0.)
+		oar.rotation=Vector3(.19*sin(ages[j]*3.8)+delta85.y,yaw+.35*cos(ages[j]*3.8),delta85.z)

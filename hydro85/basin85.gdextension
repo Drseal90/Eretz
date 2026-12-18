@@ -1,0 +1,5 @@
+[configuration]
+entry_symbol="basin_init"
+compatibility_minimum="4.7"
+[libraries]
+windows.x86_64="res://hydro85/basin85.dll"
