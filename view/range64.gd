@@ -339,6 +339,7 @@ func palace():
 			if j==0:
 				mass(s*1.1,z+.076,.53,.149,h-.178,h-.106,WOOD)
 				mass(s*1.1,z+.076,.452,.111,.436,h-.171,RED)
+func finish_map(_arrays): pass
 func make(n,small):
 	home=n
 	plan=n.plan
@@ -361,6 +362,7 @@ func make(n,small):
 	a[3]=colors
 	a[4]=uv
 	a[12]=indices
+	finish_map(a)
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
 	return mesh

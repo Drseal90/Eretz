@@ -109,6 +109,6 @@ static func courtyards(life):
 			for z in range(-1,2): tiles.append(c+Vector2i(x,z))
 		if not life.bazaar.free_cells(life,tiles): continue
 		var p=life.h.ground(life.h.w.index_of(c))
-		life.prop(["court",c],"well_square",[],p)
+		life.prop(["court",c],"well_square",[COURTS.find(c)%3],p)
 		life.walk(["water",c],p+Vector3(.48,.03,1.38),p+Vector3(.12,.03,.53),life.Props.RED,false)
 		life.walk(["guest",c],p+Vector3(-1.19,.03,.14),p+Vector3(-.48,.03,.23),life.Props.FLAX,true)

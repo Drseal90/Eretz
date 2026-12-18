@@ -175,6 +175,9 @@ func shade62(x,z,w,d,foot,h,cloth):
 		var top=y+.042-.053*sin(u*PI)
 		var m=cloth
 		if j in [1,16]: m=FLAX if cloth!=FLAX else RED
+		if rank==5 and foot>1.9:
+			if plan==1 and j in [3,4,13,14]: m=RED
+			if plan==5 and j in [7,8,9,10]: m=FLAX
 		if rank==5 and plan==9 and foot>1.95 and (j<5 or j>12): m=FLAX
 		box(at,top,z,w/18.+.004,.038,d,m,0.,.94+.05*(j%2))
 		motion=3.

@@ -392,6 +392,8 @@ func prop(key,method,args,pos):
 		result.begin()
 		result.callv(method,args)
 		result.finish_prop()
+		if method=="well_square":
+			for ch in result.get_children(): ch.visibility_range_end=0.
 		cached[key]=result
 	for ch in result.get_children():
 		ch.material_override=Props.warm if t.previous else Props.silk
@@ -449,7 +451,7 @@ func rebuild():
 			if f.age==3: prop([c,"gate"],"gate",[],pos).rotation.y=n.rotation.y
 		else:
 			var work=n.workshop if n.get("workshop")!=null else Vector2.ZERO
-			prop([c,l,n.style,work,f.job,mini(f.age,3),f.stock/2,f.stock>0,f.scar,str(f.pots),hot],"family",[l,n.style,f,hot,work],pos).rotation.y=n.rotation.y
+			prop([c,l,n.style,n.get_meta("variant",0),work,f.job,mini(f.age,3),f.stock/2,f.stock>0,f.scar,str(f.pots),hot],"family",[l,n.style,f,hot,work,n.get_meta("variant",0)],pos).rotation.y=n.rotation.y
 		if l!=7 and f.age<2:
 			var door=pos+n.basis*Vector3(0,0,t.size(l)*.5)
 			walk([c,"arrival"],door+n.basis*Vector3(0,0,.8),door+n.basis*Vector3(0,0,-.11),Props.REED,true)

@@ -119,6 +119,8 @@ uniform float plant_clock=-1.;
 uniform float plant_sway=1.;
 uniform vec3 plant_tone=vec3(1.);
 uniform bool plant_debug=false;
+uniform sampler2D town_edge : filter_linear, repeat_disable, hint_default_black;
+uniform float town_fade=0.;
 uniform bool miniature=false;
 uniform bool date_palm=false;
 uniform vec3 bark_tone = vec3(1.0);
@@ -149,6 +151,13 @@ varying vec3 grain;
 varying vec3 grain_n;
 
 void vertex() {
+	if(town_fade>0.001 && miniature){
+		vec2 center=MODEL_MATRIX[3].xz/vec2(textureSize(town_edge,0));
+		float near_wall=textureLod(town_edge,center,0.).r*town_fade;
+		float leaf_tip=smoothstep(.08,.7,VERTEX.y);
+		VERTEX.xz*=1.-.19*near_wall*leaf_tip;
+		VERTEX.y*=1.-.14*near_wall;
+	}
 	grain = VERTEX;
 	grain_n = NORMAL;
 	vec3 foot = MODEL_MATRIX[3].xyz;

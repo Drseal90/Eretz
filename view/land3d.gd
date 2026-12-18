@@ -83,6 +83,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 " + Wind.GLSL + Water3D.GLSL + Sea3D.GLSL + Env.GLSL + Mountain3D.LAND_GLSL + Rays.GLSL + Rays.GROUND + "
 uniform bool living_street=false;
+uniform float overview78=0.;
 uniform sampler2D court_mask : hint_default_black, filter_linear, repeat_disable;
 uniform vec2 court_size=vec2(1.);
 uniform sampler2D road_map : hint_default_black, filter_linear, repeat_disable;
@@ -559,10 +560,15 @@ void fragment() {
 			float grit=texture(noise,g*5.21).r;
 			float street_dust=clamp(.38*powder+.22*pad+.28*lane.r,0.,.72);
 			col=mix(col,clay*(.836+.27*grit),street_dust);
-			col*=1.-pad*(.28+.20*grit);
+			col*=1.-pad*(.32+.18*grit+.18*overview78);
 			float shade=1.-smoothstep(.02,.20,abs(lane.r-.52));
 			clay*=.97+.16*(grit-.5)-.056*shade;
 			paving=mix(paving,clay,.21+.22*grit);
+			float shoulder=smoothstep(.04,.37,lane.r)*(1.-smoothstep(.4,.82,lane.r));
+			col*=1.-shoulder*(.09+.14*overview78);
+			float walk=smoothstep(.46,.91,lane.r);
+			clay=mix(clay,vec3(.73,.524,.313)*(.91+.16*gritRoad),walk*.46);
+			paving=mix(paving,vec3(.55,.45,.33)*(.94+.12*gritRoad),.32*overview78);
 		}
 		col=mix(col,mix(clay,paving,lane.g)*(1.-.35*lane.b),lane.r*.91);
 	}

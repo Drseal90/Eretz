@@ -1,5 +1,5 @@
 extends "res://view/skyline63.gd"
-const Reduced=preload("res://view/range77.gd")
+const Reduced=preload("res://view/range78.gd")
 const Plan75=preload("res://view/plan75.gd")
 const Manor=preload("res://view/estate76.gd")
 const Royal=preload("res://view/royal77.gd")
@@ -12,7 +12,7 @@ func build(l,n,land=null,variant=0):
 	super.build(l,n,land,variant)
 	if not land: return
 	original=get_children()
-	for ch in original: ch.scale.y=Royal.HEIGHT[plan] if l==7 else [1.,1.,1.,.83,1.075,1.16,1.22,1.][l]
+	for ch in original: ch.scale.y=Royal.HEIGHT[plan] if l==7 else [1.,1.,1.,.83,1.175,1.16,1.22,1.][l]
 	for ch in original:
 		ch.visibility_range_end=0.
 		if l==4:
@@ -24,7 +24,7 @@ func build(l,n,land=null,variant=0):
 			ch.position.z+=Plan75.GALLERY_OFFSET
 	if not map_material:
 		map_material=ShaderMaterial.new()
-		map_material.shader=preload("res://view/range74.gdshader")
+		map_material.shader=preload("res://view/range78.gdshader")
 	for k in 2:
 		var child=MeshInstance3D.new()
 		child.name="Distant" if k==0 else "Overview"
@@ -57,6 +57,17 @@ func pillared_house():
 		part=1 if p[4]>1.4 else 0
 		box(p[0],(p[4]+p[5])*.5,p[1],p[2],p[5]-p[4],p[3],[LIME,WOOD,ROOF,CUT][p[6]])
 	part=0
+	for s in [-1,1]:
+		var end=1.294 if s>0 or plan not in [1,3,8] else 1.121
+		var top=a[4]-.103 if s>0 else a[4]-.163
+		if s<0 and plan in [2,5,7]: top=maxf(2.054,a[4]+.045)
+		if plan==7 and s>0: top=2.061
+		part=1
+		box(s*1.063,top-.01,end-.05,.77,.314,.201,LIME)
+		box(s*.781,top+.152,(end+a[1])*.5,.153,.114,end-a[1]+.048,LIME)
+		part=0
+		drape(s*1.063,top-.315,end+.065,.568,.489,RED)
+		drape(s*1.126,a[4]-.213,-1.45,.394,.49,RED)
 	box(0,1.292,-1.443,1.568,.479,.048,RED)
 	for s in [-1,1]: box(s*.572,1.292,-1.472,.101,.459,.021,FLAX)
 	box(0,a[4]-.224,-1.396,2.659,.204,.064,WOOD)
@@ -81,6 +92,11 @@ func pillared_house():
 		part=0
 func cottage():
 	super.cottage()
+	part=0
+	for s in [-1,1]:
+		box(.84*s,.086,-.074,.141,.223,1.654,BRICK)
+		box(.635*s,.081,.745,.547,.221,.151,BRICK)
+	box(0,.101,-.852,1.788,.259,.158,BRICK)
 	if plan==0:
 		part=3
 		for j in 4: box(-.567+j*.177,.851,-.56,.158,.061,.169,BRICK)
@@ -132,6 +148,13 @@ func roof_point(i,j):
 
 func stair_house():
 	super.stair_house()
+	if plan==1:
+		part=1
+		box(-1.182,1.951,-.435,.186,.379,1.672,BRICK)
+	if plan==8:
+		part=1
+		box(.689,1.921,-.804,.19,.446,1.05,BRICK)
+		box(.081,1.874,-.782,.978,.099,.58,REED)
 	part=1
 	if plan==6:
 		box(.357,1.5,-1.207,.976,.177,.142,BRICK)
@@ -161,10 +184,12 @@ func compound():
 
 func mineral(mat):
 	var color=super.mineral(mat)
+	if rank==3 and mat in [NATIVE,CUT]: return color.lerp(Color("b6b19d"),.49)
+	if rank==2 and mat in [ROOF,EARTH]: return color.lerp(Color("d59246"),.26)
 	if rank==4 and plan==6 and mat==ROOF: return color.lerp(Color("913c24"),.73)
 	if rank==4 and mat in [BRICK,EARTH,ROOF]: return color.lerp(Color("a45632"),.55 if mat==ROOF else .31)
 	if rank==5 and mat in [LIME,ROOF]: return color.lerp(Color("fff1d8"),.59)
-	if rank==3 and mat==ROOF: return color.lerp(Color("eed4a5"),.38)
+	if rank==3 and mat==ROOF: return color.lerp(Color("d8c9a9"),.47)
 	return color
 
 

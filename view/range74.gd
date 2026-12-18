@@ -5,9 +5,9 @@ func relief(factor,tint,strength):
 		var p=vertices[i]
 		if p.y<=0.: continue
 		if normals[i].y>.9 and colors[i].r>colors[i].g and colors[i].b<colors[i].g:
-			if home.rank==4 and p.y>1.36: colors[i]=colors[i].lerp(Color("964729"),.69)
-			if home.rank==5 and p.y>1.76: colors[i]=colors[i].lerp(Color("ffedc3"),.53)
-			if home.rank==3 and p.y>.23: colors[i]=colors[i].lerp(Color("eed4a5"),.42)
+			if home.rank==4 and p.y>1.36 and colors[i].g>.38 and colors[i].r>colors[i].g: colors[i]=colors[i].lerp(Color("964729"),.46)
+			if home.rank==5 and p.y>1.76: colors[i]=colors[i].lerp(Color("ffedc3"),.3)
+			if home.rank==3 and p.y>.23: colors[i]=colors[i].lerp(Color("eed4a5"),.19)
 		if p.y>.21 and normals[i].y<.5 and colors[i].g>.48 and colors[i].r>colors[i].g:
 			colors[i]=colors[i].lerp(Color(tint),strength)
 		p.y*=factor

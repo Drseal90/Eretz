@@ -59,11 +59,11 @@ func weaving_yard():
 			shade62(-.993,.466,.679,1.128,.867,.392,WOOL)
 			box(0,y+.108,-1.228,1.914,.221,.137,NATIVE)
 		2:
-			arbor59(0,z,2.546,.696,y,.432,false)
+			arbor59(-.428,z,1.764,.696,y,.301,false)
 		3:
 			arbor59(-.336,z,1.792,1.042,y,.372,false,true)
 		4:
-			for s in [-1,1]: shade62(.877*s,z,.77,.692,y,.447,FLAX)
+			for s in [-1,1]: shade62(.877*s,z,.77,.692,y,.288,FLAX)
 		5:
 			shade62(-.714,z,.899,1.206,y,.442,RED)
 			regional_roof(.188,-1.251,y,.649)

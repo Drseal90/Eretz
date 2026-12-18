@@ -370,16 +370,25 @@ func create(q):
 	nodes[c]=node
 	dirty=true
 
+var shade78
 func contact():
 	dirty=false
 	var h=host.get_ref()
 	var land=h.land
 	var s=16
+	var neighbours=Image.create(h.w.width,h.w.height,false,Image.FORMAT_R8)
 	var img=Image.create(h.w.width*s,h.w.height*s,false,Image.FORMAT_RGBA8)
 	if modern:
 		for c in plots:
 			var n=size(plots[c])
 			var r=n*.5
+			for dx in range(-2,n+2):
+				for dz in range(-2,n+2):
+					var cell=c+Vector2i(dx,dz)
+					if not h.w.in_bounds(cell): continue
+					var dist=Vector2(maxi(0,maxi(-dx,dx-n+1)),maxi(0,maxi(-dz,dz-n+1))).length()
+					var coverage=maxf(neighbours.get_pixelv(cell).r,1.-smoothstep(.8,2.7,dist))
+					neighbours.set_pixelv(cell,Color(coverage,0,0))
 			var face=life.families[c].get("turn",0)
 			var forward=Vector2(DIRECTIONS[face])
 			var right=Vector2(forward.y,-forward.x)
@@ -390,8 +399,9 @@ func contact():
 					var z=delta.dot(forward)
 					var edge=minf(r-absf(x),r-absf(z))
 					var rough=.03*sin(17*x+12*z)+.04*sin(9*x-6*z)
-					var fade=smoothstep(.0,.28,edge+rough)
-					var path=(1.-smoothstep(.11,.45,absf(x)+rough))*smoothstep(-.4,.25,z)
+					var fade=smoothstep(.0,.33,edge+rough)
+					var threshold=.12+.036*plots[c]
+					var path=(1.-smoothstep(threshold,threshold+.24,absf(x)+rough))*smoothstep(-.4,.25,z)
 					var yard=fade*(.64+.20*cos(3*x+z)+.09*sin(8*z-x))
 					if plots[c]==1: yard*=.7
 					img.set_pixel(c.x*s+k,c.y*s+j,Color(maxf(yard,path),maxf(fade,path),img.get_pixel(c.x*s+k,c.y*s+j).b))
@@ -407,7 +417,7 @@ func contact():
 							var d=((Vector2(x+.5,y+.5)/s-center).abs()-half).max(Vector2.ZERO).length()
 							if d>.255: continue
 							var col=img.get_pixel(x,y)
-							col.b=maxf(col.b,1.-smoothstep(.0,.228,d))
+							col.b=maxf(col.b,1.-smoothstep(.014,.255,d))
 							img.set_pixel(x,y,col)
 			# A short approach is painted only across free ground leading to a road.
 			var mid=Vector2(c)+Vector2.ONE*r+forward*r
@@ -429,6 +439,8 @@ func contact():
 						var path=1.-smoothstep(.09,.44,absf((k+.5)/s+.041*sin(y*.25)))
 						img.set_pixel(px,py,Color(path,path,img.get_pixel(px,py).b))
 				break
+	if not shade78: shade78=ImageTexture.create_from_image(neighbours)
+	else: shade78.update(neighbours)
 	land._land_mat.set_shader_parameter("living_street",modern and not previous)
 	if not dust: dust=ImageTexture.create_from_image(img)
 	else: dust.update(img)
@@ -447,6 +459,12 @@ func update_range(force=false):
 	var span=cam.size if cam.projection==Camera3D.PROJECTION_ORTHOGONAL else h.land.orbit.span()
 	var unit=height/maxf(.1,span)
 	var goal=0
+	if shade78:
+		var distant=1.-smoothstep(8.,30.,unit)
+		for mat in h.land._flora_mats.values():
+			mat.set_shader_parameter("town_edge",shade78)
+			mat.set_shader_parameter("town_fade",distant)
+		h.land._land_mat.set_shader_parameter("overview78",distant)
 	# Hysteresis prevents repeated switching when the user stops on a boundary.
 	for edge in [46.,24.,12.5]:
 		var threshold=edge

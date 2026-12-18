@@ -41,12 +41,32 @@ func craft(job,x,z):
 func plant(x,z):
 	pole(x,.095,z,.115,.19,POT,121)
 	for j in 10: leaf(Vector3(x,.162,z),j*2.39,.15+.048*cos(j),.121+.066*sin(j))
-func family(l,variant,f,evening,work=Vector2.ZERO):
+func family(l,variant,f,evening,work=Vector2.ZERO,plan_id=0):
 	var n=[0,2,2,3,3,3,4,5][l]
 	var sign_x=-1. if variant==2 and l in [2,3,4,5,6] else 1.
 	var front=n*.5-.085
 	if f.age>0:
 		if f.job<5 and f.stock>0:
+			# Different products are displayed beside the gate. The centre aisle stays free.
+			var u=sign_x*(n*.5-.365)
+			var v=front-.292
+			var dye=[RED,WOOD,REED,POT,FLAX][f.job]
+			box(u,.046,v,.448,.054,.332,EARTH)
+			match f.job:
+				0,4:
+					for j in 3:
+						box(u,.099+j*.053,v,.401-.034*j,.05,.242,dye if j!=1 else WOOL)
+					box(u-.114,.236,v,.045,.018,.243,FLAX if f.job==0 else RED)
+				1:
+					box(u,.14,v,.394,.15,.261,WOOD)
+					for j in 3:
+						pole(u-.116+j*.116,.232,v,.059,.096,WOOL if (plan_id+j)%2 else RED)
+				2:
+					for j in 3:
+						pole(u-.113+j*.113,.219,v,.061,.33,REED)
+						pole(u-.113+j*.113,.247,v,.066,.043,WOOD)
+				3:
+					for j in 2: storage(u-.103+j*.206,.078,v,.76+.15*((j+plan_id)%2))
 			var at=[Vector2.ZERO,Vector2(.62,.785),Vector2(-.63,.885),Vector2(.831,.371),Vector2(-1.,1.331),Vector2(-.506,.275)][l]
 			if work!=Vector2.ZERO: craft(f.job,work.x,work.y)
 			else: craft(f.job,sign_x*at.x,at.y)
@@ -137,14 +157,16 @@ func visitor(color,cargo):
 
 # Communal well, a paved apron and a shaded place to sit. Origin at the
 # centre of the 3 by 3 square, the four edges are open to pedestrians.
-func well_square():
-	rng.seed=1581
+func well_square(kind=0):
+	rng.seed=1581+kind*17
 	for j in 12:
 		for i in 10:
 			var x=(i-4.5)*.286+.05*(j%2)
 			var z=(j-5.5)*.233
 			if absf(x)+absf(z)>2.38: continue
-			box(x,-.01,z,.278,.072+rng.randf_range(-.007,.007),.223,NATIVE,0,rng.randf_range(.83,1.09))
+			var radial=Vector2(x,z).length()
+			var trim=(radial>.62 and radial<.85) if kind==0 else (absf(x)<.18 or absf(z)<.18 if kind==1 else absf(x)+absf(z)>1.65)
+			box(x,-.01,z,.278,.072+rng.randf_range(-.007,.007),.223,CUT if trim else NATIVE,0,rng.randf_range(.83,1.09))
 	for j in 2:
 		for i in 16:
 			var a=TAU*(i+.5*j)/16.
@@ -166,8 +188,8 @@ func well_square():
 		for z in [-1.26,-.684]: post(x,z,.02,.85,WOOD,.031)
 		box(x,.86,-.965,.049,.047,.735,WOOD)
 	for j in 13:
-		box(-1.23+j*.102,.907-.061*sin(j*PI/12.),-.983,.105,.038,.814,FLAX if j in [1,2,6,10,11] else RED)
-		box(-1.23+j*.102,.843-.061*sin(j*PI/12.),-.576,.101,.125,.03,FLAX if j in [1,2,6,10,11] else RED)
+		box(-1.23+j*.102,.907-.061*sin(j*PI/12.),-.983,.105,.038,.814,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
+		box(-1.23+j*.102,.843-.061*sin(j*PI/12.),-.576,.101,.125,.03,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
 	bench(-.626,-1.147,.878,.21,.203)
 	bench(1.167,-.214,.22,1.165,.217)
 	plant(1.148,.574)
