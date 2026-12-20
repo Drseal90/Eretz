@@ -27,6 +27,7 @@ func free_cells(life,cells):
 	return true
 func at(h,c): return h.ground(h.w.index_of(c))
 func layout(life):
+	if life.h.quarter: return
 	var h=life.h
 	walkers.clear()
 	used.clear()
@@ -116,6 +117,7 @@ func animate(life):
 		smoke.surface_get_material(0).set_shader_parameter("breeze",h.land.wind.dir()*h.land.wind.power)
 	for actor in walkers:
 		var node=actor[0]
+		if not is_instance_valid(node): continue
 		var path=actor[1]
 		var id=actor[2]
 		var length=path.size()-1
@@ -134,6 +136,7 @@ func animate(life):
 		node.rotation.y=atan2(dir.x,dir.z)+PI*turn
 		for k in actor[3].size():
 			var leg=actor[3][k]
+			if not is_instance_valid(leg): continue
 			var swing=.381*sin(phase)*(1-2*k)
 			leg.rotation.y=node.rotation.y
 			leg.position=node.position+Vector3(0,.192,swing*.174).rotated(Vector3.UP,node.rotation.y)*actor[4]

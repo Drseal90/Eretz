@@ -101,8 +101,8 @@ static func plant_district(t,h):
 
 
 static func shared_space(life):
+	if "--empty89" in OS.get_cmdline_user_args(): return
 	var h=life.h
-	City.courtyards(life)
 	var count=0
 	for c in life.families:
 		if c.distance_to(Vector2i(15,20))<9: count+=1
@@ -114,7 +114,4 @@ static func shared_space(life):
 			for line in h.m.lines:
 				if idx in line.path: return
 	var origin=h.ground(h.w.index_of(Vector2i(15,20)))
-	life.prop("well","well_square",[],origin)
-	life.walk("water",origin+Vector3(-1.918,0,.512),origin+Vector3(-.527,.031,.407),life.Props.FLAX,false)
-	life.walk("cloth",origin+Vector3(1.943,0,1.117),origin+Vector3(.397,.025,.578),life.Props.RED,false)
-	life.walk("child",origin+Vector3(-.117,0,1.99),origin+Vector3(-.039,.03,.684),life.Props.REED,false)
+	life.prop("cistern","cistern_square",[],origin)

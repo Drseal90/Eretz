@@ -176,9 +176,11 @@ func accept_offer():
 func remember():
 	h.builder.history.append({homes=t.plots.duplicate(),district=snapshot()})
 	if h.builder.history.size()>32: h.builder.history.pop_front()
+var shared89=preload("res://sim/rain89.gd").fresh(60.)
 func snapshot():
-	return {families=families.duplicate(true),reserves=reserves.duplicate()}
+	return {families=families.duplicate(true),reserves=reserves.duplicate(),shared89=shared89.duplicate(true)}
 func load_state(data):
+	shared89=data.get("shared89",shared89).duplicate()
 	selected=null
 	handoffs.clear()
 	proposed=null

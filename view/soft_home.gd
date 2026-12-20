@@ -1,5 +1,6 @@
 extends "res://view/gallery_house.gd"
 # Reusable patches of a sphere swept around the core of each block.
+var edge_limit89=1.0
 static var patterns={}
 static var warm
 const HONEY=["e2bd8d","f2d7a4","ca8559","e7b782","ffdfae","d9a66d","925130","e2ad58","704131","c9472b","ffe6b6","da653a","6f3622","573321"]
@@ -61,6 +62,7 @@ func shape(pos,dims,mat,rot=Vector3.ZERO,key=0,tone=1.):
 			radii.z=corner
 		elif mat<=ROOF and dims.length()>.49:
 			for ax in 3: radii[ax]=minf(.066,half[ax]*.915)
+		radii=radii.min(Vector3.ONE*edge_limit89)
 		var core=half-radii
 		for k in a[0].size():
 			var dir=a[1][k]

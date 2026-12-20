@@ -46,7 +46,7 @@ func conditions81():
 		elif w.shore89[i]>0.:
 			weather_label.text+="   ·   Глубина %.2f м"%fleet.pilot.field.depth[i]
 var shot_index=0
-var slot="user://quarter89.dat" if quarter else "user://homes89.dat"
+var slot="user://quarter90.dat" if quarter else "user://homes89.dat"
 var m=Trails.new()
 var game
 var land
@@ -75,6 +75,7 @@ var worker=0.
 var actors=[]
 var spans={}
 var previous={}
+var rain89
 var ready_map=false
 var pin
 var trees={}
@@ -146,7 +147,13 @@ func setup(host):
 	choose(0)
 
 	if quarter:
-		preload("res://view/quayside.gd").plant_district(homes,self)
+		print("EMPTY89 houses=",homes.plots.size()," families=",homes.life.families.size()," roads=",m.cells.size()," buildings=",w.buildings.size()," terrain=",hash(w.terrain)," levels=",hash(w.levels))
+		assert(homes.plots.is_empty() and homes.life.families.is_empty() and w.buildings.is_empty() and w.houses.is_empty() and m.cells.is_empty())
+		if not "--empty89" in OS.get_cmdline_user_args(): preload("res://view/town89.gd").build(self)
+		panel.hide()
+		if not homes.plots.is_empty() and not "--town-only" in OS.get_cmdline_user_args():
+			rain89=preload("res://view/rain89.gd").new()
+			rain89.setup(self)
 		port.start(self,body)
 		fleet.setup(self,body)
 		body.add_child(weather_label)
@@ -160,7 +167,7 @@ func setup(host):
 		if "--surf86" in OS.get_cmdline_user_args(): game.wind.fixed_angle=PI
 		if "--sand81" in OS.get_cmdline_user_args(): weather81("sand")
 		conditions81()
-		box.hide()
+		box.visible=rain89!=null
 		panel.reset_size.call_deferred()
 		game._view_hint.hide()
 	elif "--exhibit" in OS.get_cmdline_user_args():
@@ -190,7 +197,7 @@ func choose(value):
 		tools_row[l].modulate=Color("ffcf78") if mode==5 and l==target else Color.WHITE
 	start=-1
 	if pin: pin.hide()
-	hint.text=["Обзор","Укажите начало пути на суше","Выберите рейс для укладки покрытия","Щёлкните по воде восточной реки","Выберите рейс, чтобы остановить его","Протяните ЛКМ или укажите две точки","Снос · Зажмите ЛКМ и выделите участок",""][mode]
+	hint.text=["Обзор","Укажите начало пути на суше","Выберите рейс для укладки покрытия","Щёлкните по воде восточной реки","Выберите рейс, чтобы остановить его","Протяните ЛКМ или укажите две точки","Снос · Зажмите ЛКМ и выделите участок","","Водозапасник 3×3"][mode]
 	homes.update_mode(mode==7)
 	homes.life.show_tools(mode==7 and homes.level==10)
 
@@ -235,6 +242,8 @@ func visit_plan(step):
 
 func handle(e):
 	if not ready_map or not visible: return false
+	if rain89 and rain89.net.input(self,e): return true
+	if rain89 and rain89.handle(self,e): return true
 	if quarter and fleet.input83(self,e): return true
 	if quarter and e is InputEventKey and e.pressed and e.ctrl_pressed and e.keycode==KEY_J:
 		fleet.focus(self)
@@ -286,7 +295,7 @@ func handle(e):
 		box.show()
 		homes.select(10)
 		return true
-	if not box.visible or (quarter and not stats.is_visible_in_tree()): return false
+	if not box.visible or (quarter and not rain89 and not stats.is_visible_in_tree()): return false
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.ctrl_pressed and e.keycode==KEY_Z:
 			undo_build()
@@ -294,7 +303,11 @@ func handle(e):
 		if e.keycode==KEY_ESCAPE and mode:
 			choose(mode if start>=0 or clearing.anchor>=0 else 0)
 			return true
-	if mode==7: return homes.handle(e)
+	if mode==8: return false
+	if mode==7:
+		var result=homes.handle(e)
+		if result and rain89: rain89.net.refresh(self)
+		return result
 	if mode==6: return clearing.handle(e)
 	if mode==5: return build_input(e)
 	if not mode: return false
@@ -419,7 +432,7 @@ func restore():
 	m.setup(w,trees)
 	if quarter and data.size()>14:
 		port.restore(data[14])
-		port.reserve(self)
+		if not quarter: port.reserve(self)
 		port.status(self)
 	m.stock=100000
 	for i in data[5]:
@@ -432,6 +445,11 @@ func restore():
 	m.delivered=data[6]
 	elapsed=data[7]
 	if data.size()>=13: homes.restore(data[12],data[13] if data.size()>13 else {})
+	if rain89:
+		for walker in rain89.walkers: walker.actor.queue_free()
+		rain89.walkers.clear()
+		rain89.flash_time=0.
+		rain89.net.sync(self)
 	for i in m.cells:
 		if m.net.has_point(i): m.refresh(i)
 	draw_map()
@@ -601,6 +619,7 @@ func animals():
 		if i!=old and old>=0 and m.net.has_point(old) and m.net.has_point(i) and m.net.are_points_connected(i,old): m.visit(i,.5,old)
 		previous[k]=i
 
+var first90=1.
 func _process(delta):
 	if not ready_map: return
 	if road_job87.is_started() and not road_job87.is_alive():
@@ -613,6 +632,15 @@ func _process(delta):
 	pin.visible=start>=0 and visible and box.visible
 	var dt=0. if land.nature_paused or not land.nature_mode else delta*rate
 	var real_dt=delta if dt>0. else 0.
+	if rain89:
+		rain89.net.tick(self,delta)
+		if dt==0. and rain89.net.timer>.14: rain89.update(self,0.)
+		if first90>0.:
+			first90-=delta
+			if first90<=0. and not FileAccess.file_exists(slot):
+				save()
+				print("START90 ",hint.text)
+				choose(0)
 	if quarter and dt>0.: shelter.warning(self,real_dt)
 	if dt>0.:
 		if quarter: port.step(self,dt)
@@ -622,6 +650,7 @@ func _process(delta):
 			advance88=false
 			homes.life.advance()
 			homes.life.daily88=true
+		if rain89: rain89.update(self,dt)
 		elapsed+=dt
 		worker+=dt
 		while worker>=.45:
@@ -629,6 +658,7 @@ func _process(delta):
 			m.work()
 		while elapsed>=15.:
 			elapsed-=15.
+
 			m.next_day(game.weather.rain())
 			if quarter:
 				update_mud88()
@@ -721,9 +751,13 @@ func toggle_path():
 	last_cell=-1
 
 func undo_build():
+	if rain89 and builder.history and builder.history.back() is Dictionary and builder.history.back().has("basin"):
+		rain89.net.undo(self,builder.history.pop_back())
+		return
 	if builder.history and builder.history.back() is Dictionary and builder.history.back().has("homes"):
 		var old=builder.history.pop_back()
 		homes.restore(old.homes,old.get("district",{}))
+		if rain89: rain89.net.sync(self)
 		hint.text="Изменение дома отменено"
 		return
 	choose(6 if mode==6 else 5)
@@ -735,6 +769,8 @@ func undo_build():
 		hint.text=clearing.undo()
 		return
 	hint.text="Изменение отменено" if builder.undo(m) else "Нет доступных изменений"
+
+	if rain89: rain89.net.refresh(self)
 
 func clear_preview():
 	drag=false
@@ -806,6 +842,7 @@ func finish_build(c):
 		held=false
 		drag=false
 		return
+	if rain89: rain89.net.refresh(self)
 	var count=estimate.changes.size()
 	var price=estimate.cost
 	choose(5)

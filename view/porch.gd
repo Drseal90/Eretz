@@ -45,11 +45,15 @@ func family(l,variant,f,evening,work=Vector2.ZERO,plan_id=0):
 	var n=[0,2,2,3,3,3,4,5][l]
 	var sign_x=-1. if variant==2 and l in [2,3,4,5,6] else 1.
 	var front=n*.5-.085
+	var yard_right=l==4 and plan_id==3 and "--quarter" in OS.get_cmdline_user_args() and not "--town-only" in OS.get_cmdline_user_args()
 	if f.age>0:
 		if f.job<5 and f.stock>0:
 			# Different products are displayed beside the gate. The centre aisle stays free.
 			var u=sign_x*(n*.5-.365)
 			var v=front-.292
+			if yard_right:
+				u=-1.226*sign_x
+				v=1.259
 			var dye=[RED,WOOD,REED,POT,FLAX][f.job]
 			box(u,.046,v,.448,.054,.332,EARTH)
 			match f.job:
@@ -67,17 +71,18 @@ func family(l,variant,f,evening,work=Vector2.ZERO,plan_id=0):
 						pole(u-.113+j*.113,.247,v,.066,.043,WOOD)
 				3:
 					for j in 2: storage(u-.103+j*.206,.078,v,.76+.15*((j+plan_id)%2))
-			var at=[Vector2.ZERO,Vector2(.62,.785),Vector2(-.63,.885),Vector2(.831,.371),Vector2(-1.,1.331),Vector2(-.506,.275)][l]
-			if work!=Vector2.ZERO: craft(f.job,work.x,work.y)
+			var at=[Vector2.ZERO,Vector2(.62,.785),Vector2(-.63,.885),Vector2(.831,.371),Vector2(-1.,1.331),Vector2(-.506,.275),Vector2(.864,1.609),Vector2(1.56,1.81)][l]
+			if l==4 and "--quarter" in OS.get_cmdline_user_args(): craft(f.job,(-.667 if yard_right else .61)*sign_x,1.38)
+			elif work!=Vector2.ZERO: craft(f.job,work.x,work.y)
 			else: craft(f.job,sign_x*at.x,at.y)
 		if l>=3 and f.stock>=2:
 			plant(sign_x*(n*.5-.236),front-.148)
 		for i in f.pots.size():
 			var px=sign_x*(.368+.196*i)
 			if l==2: px=sign_x*(.476+.183*i)
-			if l==4: px=sign_x*(.411+.202*i)
+			if l==4: px=sign_x*(.411+.202*i)*(-1. if yard_right else 1.)
 			vessel(px,front+.012,f.pots[i].pattern)
-	if f.age>1 and f.stock>0:
+	if f.age>1 and f.stock>0 and l!=4:
 		for j in mini(1 if l<3 else 2,f.stock/2):
 			basket(-sign_x*(.254+.162*j),front+.025,0,.61)
 	if f.scar:
@@ -163,49 +168,24 @@ func visitor(color,cargo):
 
 # Communal well, a paved apron and a shaded place to sit. Origin at the
 # centre of the 3 by 3 square, the four edges are open to pedestrians.
-func well_square(kind=0):
+func cistern_square(kind=0):
 	rng.seed=1581+kind*17
-	for j in 12:
-		for i in 10:
-			var x=(i-4.5)*.286+.05*(j%2)
-			var z=(j-5.5)*.233
-			if absf(x)+absf(z)>2.38: continue
-			var radial=Vector2(x,z).length()
-			var trim=(radial>.62 and radial<.85) if kind==0 else (absf(x)<.18 or absf(z)<.18 if kind==1 else absf(x)+absf(z)>1.65)
-			box(x,-.01,z,.278,.072+rng.randf_range(-.007,.007),.223,CUT if trim else NATIVE,0,rng.randf_range(.83,1.09))
-	for j in 2:
-		for i in 16:
-			var a=TAU*(i+.5*j)/16.
-			shape(Vector3(.342*sin(a),.108+.158*j,.342*cos(a)),Vector3(.135,.156,.135),CUT,Vector3(0,a,0),0,rng.randf_range(.92,1.05))
-	for i in 16:
-		var a=TAU*i/16.
-		shape(Vector3(.346*sin(a),.394,.346*cos(a)),Vector3(.139,.101,.168),EARTH,Vector3(0,a,0))
-	pole(0,.16,0,.309,.04,SHADE)
-	for s in [-1,1]:
-		post(.46*s,0,.03,1.198,WOOD,.052)
-		rod(Vector3(s*.46,.859,0),Vector3(s*.254,1.14,0),.052,WOOD)
-	rod(Vector3(-.593,1.183,0),Vector3(.593,1.183,0),.113,WOOD)
-	for i in 6:
-		rod(Vector3(-.056+.019*i,1.183,0),Vector3(-.038+.019*i,1.183,0),.144,REED)
-	rod(Vector3(.013,1.18,.059),Vector3(.013,.542,.059),.016,WOOD)
-	pole(.013,.526,.059,.103,.16,POT,116)
-	pole(.013,.605,.059,.098,.013,SHADE)
-	for x in [-1.167,-.075]:
-		for z in [-1.26,-.684]: post(x,z,.02,.85,WOOD,.031)
-		box(x,.86,-.965,.049,.047,.735,WOOD)
-	for j in 13:
-		box(-1.23+j*.102,.907-.061*sin(j*PI/12.),-.983,.105,.038,.814,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
-		box(-1.23+j*.102,.843-.061*sin(j*PI/12.),-.576,.101,.125,.03,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
-	bench(-.626,-1.147,.878,.21,.203)
-	bench(1.167,-.214,.22,1.165,.217)
-	plant(1.148,.574)
-	plant(-1.2,.51)
-	plant(.989,-1.111)
-	vessel(-1.03,.847,1)
-	vessel(-.8,.875,0)
-	basket(.624,-.966,.03,.95)
-	basket(.851,-.849,.03,.815)
+	edge_limit89=.033
+	if "--town-only" in OS.get_cmdline_user_args():
+		for j in 14:
+			for i in 12:
+				var x=(i-5.5)*.286+.028*(j%2)
+				var z=(j-6.5)*.231
+				if absf(x)<1.21 and absf(z)<1.19: continue
+				if absf(x)+absf(z)>2.94: continue
+				box(x,-.006,z,.282,.068+rng.randf_range(-.006,.005),.228,NATIVE,0,rng.randf_range(.76,.99))
+	edge_limit89=1.
+	storage(-1.38,.032,.89,1.17)
+	storage(-1.57,.032,.77,.79)
+	storage(.96,.032,1.35,.91)
+	storage(1.17,.032,1.33,.68)
 
+	part=0
 
 
 func apron(east):
@@ -372,3 +352,45 @@ func carrier61(kind):
 		storage(.139,.152,.074,.681)
 	else:
 		for i in 3: box(0,.19+i*.039,.139,.221,.041,.106,FLAX if i!=1 else RED)
+func well_square(kind=0):
+	rng.seed=1581+kind*17
+	for j in 12:
+		for i in 10:
+			var x=(i-4.5)*.286+.05*(j%2)
+			var z=(j-5.5)*.233
+			if absf(x)+absf(z)>2.38: continue
+			var radial=Vector2(x,z).length()
+			var trim=(radial>.62 and radial<.85) if kind==0 else (absf(x)<.18 or absf(z)<.18 if kind==1 else absf(x)+absf(z)>1.65)
+			box(x,-.01,z,.278,.072+rng.randf_range(-.007,.007),.223,CUT if trim else NATIVE,0,rng.randf_range(.83,1.09))
+	for j in 2:
+		for i in 16:
+			var a=TAU*(i+.5*j)/16.
+			shape(Vector3(.342*sin(a),.108+.158*j,.342*cos(a)),Vector3(.135,.156,.135),CUT,Vector3(0,a,0),0,rng.randf_range(.92,1.05))
+	for i in 16:
+		var a=TAU*i/16.
+		shape(Vector3(.346*sin(a),.394,.346*cos(a)),Vector3(.139,.101,.168),EARTH,Vector3(0,a,0))
+	pole(0,.16,0,.309,.04,SHADE)
+	for s in [-1,1]:
+		post(.46*s,0,.03,1.198,WOOD,.052)
+		rod(Vector3(s*.46,.859,0),Vector3(s*.254,1.14,0),.052,WOOD)
+	rod(Vector3(-.593,1.183,0),Vector3(.593,1.183,0),.113,WOOD)
+	for i in 6:
+		rod(Vector3(-.056+.019*i,1.183,0),Vector3(-.038+.019*i,1.183,0),.144,REED)
+	rod(Vector3(.013,1.18,.059),Vector3(.013,.542,.059),.016,WOOD)
+	pole(.013,.526,.059,.103,.16,POT,116)
+	pole(.013,.605,.059,.098,.013,SHADE)
+	for x in [-1.167,-.075]:
+		for z in [-1.26,-.684]: post(x,z,.02,.85,WOOD,.031)
+		box(x,.86,-.965,.049,.047,.735,WOOD)
+	for j in 13:
+		box(-1.23+j*.102,.907-.061*sin(j*PI/12.),-.983,.105,.038,.814,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
+		box(-1.23+j*.102,.843-.061*sin(j*PI/12.),-.576,.101,.125,.03,FLAX if j in [1,2,6,10,11] else [RED,REED,WOOL][kind])
+	bench(-.626,-1.147,.878,.21,.203)
+	bench(1.167,-.214,.22,1.165,.217)
+	plant(1.148,.574)
+	plant(-1.2,.51)
+	plant(.989,-1.111)
+	vessel(-1.03,.847,1)
+	vessel(-.8,.875,0)
+	basket(.624,-.966,.03,.95)
+	basket(.851,-.849,.03,.815)

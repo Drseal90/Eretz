@@ -129,7 +129,7 @@ func restore(ids):
 	end=-1
 
 func eligible(i):
-	return i not in lab.get_ref().homes.taken and i not in lab.get_ref().homes.life.reserved and i in cells and i not in cleared and w.is_free(w.cell_of(i)) and not w.has_roadblock(w.cell_of(i))
+	return (not lab.get_ref().rain89 or i not in lab.get_ref().rain89.net.occupied) and i not in lab.get_ref().homes.taken and i not in lab.get_ref().homes.life.reserved and i in cells and i not in cleared and w.is_free(w.cell_of(i)) and not w.has_roadblock(w.cell_of(i))
 
 var groups=[]
 var nature=[]
@@ -313,7 +313,7 @@ func toggle_grid():
 
 func update_grid():
 	var active=lab.get_ref().mode==6 and lab.get_ref().visible
-	land.show_grid=grid or active or (lab.get_ref().mode==7 and lab.get_ref().homes.level!=10 and lab.get_ref().visible)
+	land.show_grid=grid or active or lab.get_ref().mode==8 or (lab.get_ref().mode==7 and lab.get_ref().homes.level!=10 and lab.get_ref().visible)
 	grid_btn.modulate=Color("ffcf78") if grid else Color.WHITE
 	btn.modulate=Color("ffcf78") if active else Color.WHITE
 

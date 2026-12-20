@@ -68,14 +68,20 @@ func stair_house():
 		ladder(x-.367,front+.041,high-deck,false,deck+.022)
 		wrapped_mat(x+.187,high+.057,z-.163,.308)
 	if a[3]!=1:
-		kiln(.461,1.082)
-		woodpile(-1.197,1.009)
+		if plan==3 and "--quarter" in OS.get_cmdline_user_args() and not "--town-only" in OS.get_cmdline_user_args():
+			kiln(-.851,1.078)
+			woodpile(-1.264,1.011)
+		else:
+			kiln(.461,1.082)
+			woodpile(-1.197,1.009)
 	else:
 		kiln(-.859,1.019)
 		workshop=Vector2(.461,1.344)
 	if workshop==Vector2.ZERO: workshop=Vector2(-.69,1.347)
 	path59(1.35,end,.403)
-	basket(-.424,1.012,ground(-.424,1.012),.828)
+	var bx=-.424
+	if plan==1 and "--quarter" in OS.get_cmdline_user_args() and not "--town-only" in OS.get_cmdline_user_args(): bx=.187
+	basket(bx,1.012,ground(bx,1.012),.828)
 	pot(.273,.012,.867,.684)
 # Columns, end of gallery, left aisle, access, crown, gallery return, outer gate
 const COURT=[[],[3,.223,1,0,1.968,0,0],[4,-.084,2,1,2.127,0,1],
@@ -146,7 +152,9 @@ func pillared_house():
 	path59(1.423,front,.439)
 	workshop=Vector2(-.464,.376)
 	mill(-.486,.837)
-	if a[3]==1:
+	if "--quarter" in OS.get_cmdline_user_args():
+		pass
+	elif a[3]==1:
 		kiln(.51,.485)
 	elif a[3]==2:
 		kiln(.476,.866)

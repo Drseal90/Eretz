@@ -42,7 +42,6 @@ func reserve(h):
 			if h.clearing.eligible(i): h.clearing.set_cleared(i,true)
 			if h.m.net.has_point(i): h.m.net.remove_point(i)
 func start(h,body):
-	reserve(h)
 	var row=HBoxContainer.new()
 	body.add_child(row)
 	label.add_theme_color_override("font_color",Color("ffd98f"))
@@ -124,6 +123,7 @@ func step(h,dt):
 			else: life.pending=true
 	status(h)
 func layout(life):
+	if life.h.quarter: return
 	var h=life.h
 	var water=h.land._sea_level
 	var p=h.ground(h.w.index_of(SITE))

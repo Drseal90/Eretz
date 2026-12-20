@@ -74,12 +74,15 @@ func compound():
 	if plan!=3: path59(1.818,-.713,.472)
 	else: path59(1.831,.945,.486)
 	var light=1.18 if plan==3 else 1.097
-	if a[4]==2: stall59(1.225,.061,.853,.911,.744,true)
+	if "--quarter" in OS.get_cmdline_user_args():
+		pass
+	elif a[4]==2: stall59(1.225,.061,.853,.911,.744,true)
 	else:
 		arbor59(light,.015,1.123,1.138,.033,.978,a[4]==0,a[4]==1)
 		table(light,-.09,.716,.267,.204)
 		bench(light,.26,.712,.183,.152)
-	for j in 3: vines(.672+j*.372,.748)
+	if not "--quarter" in OS.get_cmdline_user_args():
+		for j in 3: vines(.672+j*.372,.748)
 	if plan in [2,3]: arbor59(-1.247,.577,.814,1.042,.045,.855,false,true)
 	elif plan==1:
 		base(-1.344,.858,.796,1.073,.218)

@@ -7,4 +7,4 @@ if not exist "C:\Godot\Godot.exe" (
  pause
  exit /b 1
 )
-start "" "C:\Godot\Godot.exe" --path . --windowed --resolution 1920x1080 -- --sea-stand --nature --view --cam=42,29 --dist=96 --yaw=-60 --tilt=36 --quarter
+start "" "C:\Godot\Godot.exe" --path . --windowed --resolution 1600x900 --disable-vsync --max-fps 100 -- --sea-stand --nature --view --quarter --weather=rain

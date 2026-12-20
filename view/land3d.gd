@@ -1,4 +1,5 @@
 extends Node3D
+var offset89=0.
 ## Объёмная карта: та же земля, те же высоты и те же постройки, что в плоском виде,
 ## но как настоящая объёмная сцена. Камеру можно плавно поворачивать вокруг любой
 ## точки, наклонять, приближать и отдалять (view/orbit.gd) — как в Caesar IV и
@@ -341,7 +342,7 @@ void fragment() {
 			col=mix(col,sward,coverRoots*(.36+.54*oasis));
 			col=mix(col,turf*grass_tone*vec3(.99,1.04,.71),oasis*(.09+.21*rootZone));
 		}
-		
+
 		if(flat_coast) stone=0.;
 	}
 	col = mix(col, rocky, stone);
@@ -780,6 +781,7 @@ const MT_AIR_REACH := 420.0
 var water_reflection
 var riparian
 var _sea_field := {}
+var town_perf := "--quarter" in OS.get_cmdline_user_args() and not "--classic-render" in OS.get_cmdline_user_args()
 var _sea_map: ImageTexture
 var _sea_key := 0
 var _sea_level := 0.0
@@ -827,7 +829,7 @@ func _ready() -> void:
 	_sun.shadow_blur = Look.SHADOW_BLUR
 	_sun.shadow_bias = 0.06
 	_sun.shadow_normal_bias = 1.2
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if town_perf else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
 	add_child(flock)
@@ -1048,7 +1050,7 @@ func _process(delta: float) -> void:
 		orbit.goal_target=lead.position
 		orbit.target=lead.position
 	elif not track_ship82:
-		orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE
+		orbit.goal_target.y = relief.height_at(Vector2(orbit.goal_target.x, orbit.goal_target.z)) * RISE+offset89
 	orbit.step(delta)
 	_sync_camera()
 	if nature_mode and not _sea_field.is_empty() and _sea.visible:
@@ -1059,6 +1061,12 @@ func _process(delta: float) -> void:
 		live.update(self,delta)
 		# A steep, foam-covered sea loses its coherent planar reflection.
 		var coherence88=(1.-smoothstep(1.24,1.76,sea.amp))*(1.-smoothstep(35.,46.,orbit.dist))
+		if town_perf and coherence88>.001:
+			# Зеркальный проход нужен у воды. На удалении используется
+			# отражение неба из материала моря, как при общем плане.
+			var shore89:float=Sea.at(_sea_field,Vector2(orbit.target.x,orbit.target.z))[0]
+			var reach89:=clampf(orbit.span()*.71,2.,9.)
+			coherence88*=smoothstep(-reach89-1.,-reach89+.6,shore89)*(1.-smoothstep(15.,23.,orbit.dist))
 		var near_water=coherence88>.001
 		if near_water: water_reflection.sync(camera,_sea_level+Sea3D.LIFT,sea.quality)
 		else: water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -1072,7 +1080,7 @@ func _process(delta: float) -> void:
 		for kind in _fauna_mats: rtx.bind(_fauna_mats[kind],sun_from(),trace_enabled)
 		water_mat.set_shader_parameter("reflection_view",water_reflection.get_texture())
 		water_mat.set_shader_parameter("reflect_world",near_water)
-		water_mat.set_shader_parameter("mirror87",coherence88)
+		water_mat.set_shader_parameter("mirror87",coherence88 if near_water else 0.)
 	elif water_reflection:
 		if live.display: live.display.hide()
 		water_reflection.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -1098,7 +1106,7 @@ func _sync_camera() -> void:
 			camera.near = 0.5
 			camera.far = 900.0
 	camera.transform = Transform3D(orbit.basis(), orbit.eye())
-	_sun.directional_shadow_max_distance = orbit.depth()
+	_sun.directional_shadow_max_distance = minf(orbit.depth(),orbit.dist*1.8+3.) if town_perf and not orbit.level() else orbit.depth()
 
 
 ## Откуда светит солнце. Привязано к карте — всегда с одной стороны света; привязано
@@ -1271,6 +1279,8 @@ func _build_land() -> void:
 			normals[at] = Vector3((l - r) * SUB * 0.5, 1.0, (u - d) * SUB * 0.5).normalized()
 			var around := (high[j * nx + maxi(i - far, 0)] + high[j * nx + mini(i + far, nx - 1)] + high[maxi(j - far, 0) * nx + i] + high[mini(j + far, ny - 1) * nx + i]) * 0.25
 			shade[at] = clampf(1.0 - 1.1 * maxf(around - high[at], 0.0), 0.62, 1.0)
+	var args_pit=OS.get_cmdline_user_args()
+	var cut_pit=false
 	for cy in range(0, h, CHUNK):
 		for cx in range(0, w, CHUNK):
 			var i0 := cx * SUB
@@ -1289,6 +1299,8 @@ func _build_land() -> void:
 					colors.append(Color(shade[at], 0, relief.apron(Vector2(i0+i,j0+j)/SUB)))
 			for j in rows:
 				for i in cols:
+					# Проём под площадь (15,20), края скрыты каменной кладкой.
+					if cut_pit and i0+i>=72 and i0+i<83 and j0+j>=97 and j0+j<108: continue
 					var a := j * (cols + 1) + i
 					var b := a + 1
 					var c := a + cols + 2
@@ -1309,6 +1321,7 @@ func _build_land() -> void:
 			var node := MeshInstance3D.new()
 			node.mesh = mesh
 			node.material_override = _land_mat
+			node.set_meta("patch90",[i0,j0,cols,rows,mesh])
 			_land.add_child(node)
 	if nature_mode and not _sea_field.is_empty():
 		var surround := MeshInstance3D.new()
@@ -1571,6 +1584,7 @@ func _build_skirt(high: PackedFloat32Array, nx: int, ny: int) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = _build_mat
+
 	_land.add_child(node)
 
 
@@ -1654,6 +1668,7 @@ func _build_plants() -> void:
 				var n := Vector2i(i % w + dx, i / w + dy)
 				if world.in_bounds(n):
 					wet[n.y * w + n.x] = 1
+	var chunk89:=8 if town_perf else PLANT_CHUNK
 	var lists := {}
 	_blooms.clear()
 	_plant_spots.clear()
@@ -1688,7 +1703,7 @@ func _build_plants() -> void:
 					_plant_spots.append(Vector3(spot.x, spot.y, 0.26 if Flora.is_bush(species) else 0.20))
 				var v := 0.90 + ((roll >> 11) % 21) / 100.0
 				var tint := Color(v * (0.95 + ((roll >> 15) % 11) / 100.0), v, v * (0.88 + ((roll >> 18) % 17) / 100.0))
-				var key := [species, roll % Flora.SHAPES, x / PLANT_CHUNK, y / PLANT_CHUNK]
+				var key := [species, roll % Flora.SHAPES, x / chunk89, y / chunk89]
 				if not lists.has(key):
 					lists[key] = []
 				var at := Vector3(spot.x, relief.height_at(spot) * RISE, spot.y)
@@ -1697,7 +1712,7 @@ func _build_plants() -> void:
 		for peak:Vector3 in ledge_plants:
 			var seed_id=hash(peak)
 			var species="sage" if seed_id%3==0 else "burnet"
-			var key=[species,seed_id%Flora.SHAPES,int(peak.x)/PLANT_CHUNK,int(peak.z)/PLANT_CHUNK]
+			var key=[species,seed_id%Flora.SHAPES,int(peak.x)/chunk89,int(peak.z)/chunk89,1]
 			if not lists.has(key): lists[key]=[]
 			var scale=lerpf(.32,.62,(seed_id%91)/90.)*canopy.coverage()
 			lists[key].append([Transform3D(Basis(Vector3.UP,float(seed_id%300)*.1).scaled(Vector3.ONE*scale),peak-Vector3.UP*.061),Color(.90,1.,.92)])
@@ -1725,13 +1740,14 @@ func _build_plants() -> void:
 			node.multimesh = multi
 			node.set_meta("flora", [species, key[1]])
 			node.set_meta("far", far)
+			var limit89:= (10. if Flora.is_bush(species) else 16.) if town_perf else PLANT_FAR
 			if far:
-				node.visibility_range_begin = PLANT_FAR
+				node.visibility_range_begin = limit89
 			elif light != full:
-				node.visibility_range_end = PLANT_FAR
+				node.visibility_range_end = limit89
 			node.material_override = _flora_mats[species]
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			node.extra_cull_margin = 4.0
+			node.extra_cull_margin = (.37 if town_perf else 4.0)
 			_plants.add_child(node)
 
 

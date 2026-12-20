@@ -117,6 +117,7 @@ func check(c,l,old):
 		if h.w.beach_blocks(p): q.error=h.w.refusal89(p)
 		elif h.quarter and h.port.inside(p): q.error="Здесь работает верфь"
 		elif i in life.reserved and life.reserved[i]!=old: q.error="Место для будущего двора"
+		elif h.rain89 and i in h.rain89.net.occupied: q.error="Здесь водозапасник"
 		elif i in taken and taken[i]!=old: q.error="Здесь уже есть дом"
 		elif h.w.terrain[i] in [T.SEA,T.WATER,T.SPRING,T.ROCK] or not h.w.is_free(p): q.error="Нужна свободная суша"
 		elif h.m.level(i)>=2 or h.w.has_road(p) or i in h.m.bridges: q.error="Мешает дорога"

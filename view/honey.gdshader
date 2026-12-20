@@ -69,6 +69,8 @@ void vertex(){
 		}
 	}
 }
+uniform float basin_level=-20.;
+uniform bool courtyard_bowl=false;
 void fragment(){
 	vec3 an=abs(normalize(n));
 	vec2 uv=an.y>.68?p.xz:vec2(an.x>an.z?p.z:p.x,p.y);
@@ -95,6 +97,7 @@ void fragment(){
 		float dist=.139-length(max(q*vec2(1.76,1.),0.))-min(max(q.x*1.76,q.y),0.);
 		float aa=clamp(length(fwidth(uv)) * 3.8,.008,.31);
 		float reveal=typ<2.5?1.:(typ>4.5?0.:smoothstep(.07,.32,.82*big+.41*mid+.25*fine+.117-p.y*.124));
+		if(basin_level>-2.) reveal=0.;
 		reveal*=(1.-smoothstep(.04,.21,bevel))*smoothstep(.1,.63,detail+.24);
 		float face=smoothstep(-.033-aa,.055+aa,dist);
 		float lip=smoothstep(-aa,.063+aa,dist)*(1.-smoothstep(.07,.154+aa,dist));
@@ -139,6 +142,28 @@ void fragment(){
 	float water=wet*clamp(.22+.57*an.y+.51*foot+.41*big,.0,1.);
 	base=mix(base,vec3(.59,.39,.218)*(.77+.47*earth),foot*(typ<5.5?.53:.17));
 	base*=mix(vec3(1.),vec3(.79,.691,.643),.66*foot);
+	if(basin_level>-2.){
+		float wetline=p.y-basin_level+.019*mid+.009*fine;
+		float inside=courtyard_bowl?1.-smoothstep(-.55,.05,dot(p.xz,n.xz)):1.;
+		float damp=inside*(1.-smoothstep(.01,.105,wetline));
+		float moss=smoothstep(.12,.41,mid+.45*big+.21*fine)*(1.-smoothstep(-.23,.04,p.y));
+		base=mix(COLOR.rgb,vec3(.29,.32,.15),moss*(courtyard_bowl?.21:.72));
+		base*=mix(vec3(1.),vec3(.61,.66,.64),damp);
+		vec2 rock_uv=uv+vec2(.032*mid,.009*big);
+		float pores=texture(grain,rock_uv*7.4).r-.5;
+		float pit=smoothstep(.215,.40,-pores-.43*mid)*detail;
+		float seam=abs(p.y-basin_level-.027+.016*mid+.008*fine);
+		float salt=(1.-smoothstep(.003,.021,seam))*smoothstep(-.23,.16,fine+.34*big);
+		float track=(1.-smoothstep(.034,.153,abs(abs(p.x)-.27)))*smoothstep(.06,.3,p.z)*an.y;
+		float strata=texture(grain,rock_uv*vec2(.91,5.61)).r-.5;
+		h+=.0022*mid+.0015*pores-.0033*pit+.0018*strata;
+		tone+=.206*mid+.119*fine+.11*strata-.22*pit+.106*bevel;
+		base*=.81+.19*smoothstep(-.56,.05,p.y);
+		base=mix(base,vec3(.86,.73,.49),salt*.28*inside);
+		water=max(water,.32*track+.23*damp);
+		rough-=.13*track;
+		water=max(water,damp*.67);
+	}
 	if(typ<11.5){
 		float chroma=dot(base,vec3(.26,.62,.12));
 		base=mix(vec3(chroma),base,1.+.18*distance_mix);
@@ -148,6 +173,7 @@ void fragment(){
 	ROUGHNESS=clamp(rough+.09*mid-water*.34,.37,1.);
 	SPECULAR=.21+.16*water;
 	EMISSION=vec3(.026,.015,.012)*base;
+	if(courtyard_bowl) EMISSION+=base*(.102-.075*an.y);
 	if(typ>11.5 && typ<12.5 && abs(code.y-.77)<.01){
 		float flicker=1.+.079*sin(clock_s*5.24+world.x)+.047*cos(clock_s*9.14+world.z);
 		EMISSION+=vec3(.082,.032,.012)+evening*vec3(1.09,.42,.072)*flicker;

@@ -191,7 +191,7 @@ func compound():
 	part=0
 	arbor59(-1.48,1.351,.721,.678,.037,.886,false,true)
 	arbor59(1.278,1.391,1.17,.755,.035,1.231,false,true)
-	arbor59(1.47,.399,.798,1.311,.035,1.23,false,true)
+	if not "--quarter" in OS.get_cmdline_user_args(): arbor59(1.47,.399,.798,1.311,.035,1.23,false,true)
 	part=0
 
 
