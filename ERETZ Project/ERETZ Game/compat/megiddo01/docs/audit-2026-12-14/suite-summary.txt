@@ -1,0 +1,5 @@
+ERROR: Error opening file '<work>/audit/no_such_dir/rock_rust_fractured_pack_a.png'.
+ERROR: Failed to load image. Error 7
+ERROR: Error opening file '<work>/audit/no_such_dir/rock_rust_fractured_pack_a.png'.
+ERROR: Failed to load image. Error 7
+Пройдено: 1574, провалено: 0

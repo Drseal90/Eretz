@@ -1,0 +1,246 @@
+"path","area","status","base_blob","main_blob","release_blob"
+"CLAUDE.md","Документация","Конфликт","c70211e9c794d4697fa671f80c91dc59a457eb86","84758da491913b6bd8c821fa113b7080a08b246d","dd92f628c0aa43f05e11bbd02730600e94a46e64"
+"IDEAS.md","Документация","Конфликт","9e6f6e255487d52e3143642397632dd6c6615f89","2cd5e7b6a79617712371c987938a66c8252dac72","aadca6f04703ac080f8d5c5f68f9612116a81fdb"
+"STATUS.md","Документация","Конфликт","033d0fd51acc3673b51a78801d738caf150e3886","1d86d17148983782898501b78d82c207ba2ef174","0799753685fdb0584d36696aaac7bcd74e9dd649"
+"assets/houses/README.md","Дома","Взято из main",,"c3e988703c3a340bfb830a5837ac0a16a62d897e",
+"assets/houses/artisan_closed.png","Дома","Взято из main",,"97e35ffa2585ca1d4d6b8f366d202bcacd398c13",
+"assets/houses/artisan_closed.png.import","Дома","Взято из main",,"46af5d31c223fd6c8ea74bb365d483901dd3fbce",
+"assets/houses/four_room_open.png","Дома","Взято из main",,"5f3076c8e4b5cfc3b9a82c3ab91fabdf26b98d67",
+"assets/houses/four_room_open.png.import","Дома","Взято из main",,"2020ed71dfc7efad8c8f880a1c2440c11ab98792",
+"assets/houses/hut_closed.png","Дома","Взято из main",,"e0cebea862a3a8140203825ed54dadfbdbed7efe",
+"assets/houses/hut_closed.png.import","Дома","Взято из main",,"caa8524bc500f315ebf651c50332cfef75825ffe",
+"assets/houses/noble_open.png","Дома","Взято из main",,"bcc68dd52bbd3f3fefe66364090744e0fb03ae80",
+"assets/houses/noble_open.png.import","Дома","Взято из main",,"546c75a4e45c793e2bfd0a0eedc4ba93446de9d4",
+"assets/houses/palace_closed.png","Дома","Взято из main",,"79d720edab5a9dd29c1d88c0fb266e7807da4c24",
+"assets/houses/palace_closed.png.import","Дома","Взято из main",,"ff97602c8ec263e320704280f7f2fa576caf9b69",
+"assets/houses/tent_open.png","Дома","Взято из main",,"809366d225113f81178040434bada7db9c582907",
+"assets/houses/tent_open.png.import","Дома","Взято из main",,"8a68982d49e93f95619614fba9626e695c5a604a",
+"assets/houses/three_room_open.png","Дома","Взято из main",,"ceb146a2d59c9d9bf6c40ff8b599e7ddea59a60c",
+"assets/houses/three_room_open.png.import","Дома","Взято из main",,"09ac46ed0f9134c3b01645123949feae104614bc",
+"assets/houses/two_room_closed.png","Дома","Взято из main",,"a96495f5d4ca8e8d12675b42ba451b4c6658c06c",
+"assets/houses/two_room_closed.png.import","Дома","Взято из main",,"b02686b98af3f5902572e467bd3727e053c57562",
+"assets/houses/two_storey_open.png","Дома","Взято из main",,"474096c5ba8508de9b834fa4814d02f868764d6d",
+"assets/houses/two_storey_open.png.import","Дома","Взято из main",,"c297754f4419cbdc1d4f9d261875686bd4f29ac6",
+"assets/objects/boulder_0.png","Ресурсы","Взято из main",,"d2646ffaeea7b1a90f4b16352f9653c190d4840e",
+"assets/objects/boulder_0.png.import","Ресурсы","Взято из main",,"1edcc6408bebb5d58a7ec859ba63502ed69769af",
+"assets/objects/boulder_1.png","Ресурсы","Взято из main",,"c119340ed95cdfb0fe9a9bda19fe353e6ce7850f",
+"assets/objects/boulder_1.png.import","Ресурсы","Взято из main",,"4989ac2e5f08f8e325285109e7b10d862463d8f8",
+"assets/objects/boulder_2.png","Ресурсы","Взято из main",,"842b9a38620893267b5d3129e19096a1cc2a867f",
+"assets/objects/boulder_2.png.import","Ресурсы","Взято из main",,"9148e26b55641c60a93dbec9a7d49d2c2b9b9cd0",
+"assets/objects/boulder_3.png","Ресурсы","Взято из main",,"2c55c1139453be8f22f6b03e03e46f9011b7d0cd",
+"assets/objects/boulder_3.png.import","Ресурсы","Взято из main",,"087c72db157fd2621ce0034728f7fd841e0e3a7e",
+"assets/objects/bush_0.png","Ресурсы","Взято из main",,"c4ecedbae100bcfae48dae119916b03294161d42",
+"assets/objects/bush_0.png.import","Ресурсы","Взято из main",,"e515c64299dd7b9483e14afff531dc05c2dae04b",
+"assets/objects/bush_1.png","Ресурсы","Взято из main",,"6cb3be8ce7af2cbd4a8fe469362c0758fc6aaf2c",
+"assets/objects/bush_1.png.import","Ресурсы","Взято из main",,"87221c725c3f83aad3b2a95a624bb46c2378a76a",
+"assets/objects/bush_2.png","Ресурсы","Взято из main",,"93f64f6b925deb43f902d7c0699793f4fdac6002",
+"assets/objects/bush_2.png.import","Ресурсы","Взято из main",,"f935ae9f5e3e4887950e9f2e0852c5e6c084d744",
+"assets/objects/bush_3.png","Ресурсы","Взято из main",,"409e9001e577313d12bdfb866bb751abe9f44053",
+"assets/objects/bush_3.png.import","Ресурсы","Взято из main",,"363a2b01b17bf426d4027082b49e0f8eaff92e1e",
+"assets/objects/oak_0.png","Ресурсы","Совпадает",,"14702c22bbf4143e6ab730a1d65fbf361b170fd1","14702c22bbf4143e6ab730a1d65fbf361b170fd1"
+"assets/objects/oak_0.png.import","Ресурсы","Совпадает",,"39368910245a59740f7ae3639e394ab0272c2266","39368910245a59740f7ae3639e394ab0272c2266"
+"assets/objects/oak_1.png","Ресурсы","Совпадает",,"3337af4571875af532a68bec4f69d77f10df8856","3337af4571875af532a68bec4f69d77f10df8856"
+"assets/objects/oak_1.png.import","Ресурсы","Совпадает",,"f2d03f4c83e7756efe84d45cb25e2b472d71bb69","f2d03f4c83e7756efe84d45cb25e2b472d71bb69"
+"assets/objects/oak_2.png","Ресурсы","Совпадает",,"bf10327cbbf1dc9b40a2694adb4916ce4d3715a6","bf10327cbbf1dc9b40a2694adb4916ce4d3715a6"
+"assets/objects/oak_2.png.import","Ресурсы","Совпадает",,"cca072150a149d1244ff58b12c1a51c154788dd2","cca072150a149d1244ff58b12c1a51c154788dd2"
+"assets/objects/oak_3.png","Ресурсы","Совпадает",,"914ac8052c88b8ea4243f0701826a15f221d9087","914ac8052c88b8ea4243f0701826a15f221d9087"
+"assets/objects/oak_3.png.import","Ресурсы","Совпадает",,"fc0f831c54034154021389dfcc12843b99f35c4a","fc0f831c54034154021389dfcc12843b99f35c4a"
+"assets/objects/olive_0.png","Ресурсы","Совпадает",,"7a5778755b485e2479542e3fcca7839c36792d11","7a5778755b485e2479542e3fcca7839c36792d11"
+"assets/objects/olive_0.png.import","Ресурсы","Совпадает",,"3f9815e799a99ac2c5390e45ae4205e21deb44cb","3f9815e799a99ac2c5390e45ae4205e21deb44cb"
+"assets/objects/olive_1.png","Ресурсы","Совпадает",,"8efe21f11981531f707009f6650fd5f2f55f2fcc","8efe21f11981531f707009f6650fd5f2f55f2fcc"
+"assets/objects/olive_1.png.import","Ресурсы","Совпадает",,"971c2c2c30dc05b3e11f67b2690e07f1803bbcc5","971c2c2c30dc05b3e11f67b2690e07f1803bbcc5"
+"assets/objects/olive_2.png","Ресурсы","Совпадает",,"535e55eae20cbd13971d18cf7a4d62078e2ee7cf","535e55eae20cbd13971d18cf7a4d62078e2ee7cf"
+"assets/objects/olive_2.png.import","Ресурсы","Совпадает",,"2bf5022383a72977f57b7bac3854fc0b63ef1230","2bf5022383a72977f57b7bac3854fc0b63ef1230"
+"assets/objects/olive_3.png","Ресурсы","Совпадает",,"5d3e1945782a09e66ab8edfeb185df8d519d7c8d","5d3e1945782a09e66ab8edfeb185df8d519d7c8d"
+"assets/objects/olive_3.png.import","Ресурсы","Совпадает",,"5300885db592d64b50da23118cd4ba48d3915ec5","5300885db592d64b50da23118cd4ba48d3915ec5"
+"assets/objects/spring_0.png","Ресурсы","Совпадает",,"fd6d434393bed310628c2f92989dedc701d20515","fd6d434393bed310628c2f92989dedc701d20515"
+"assets/objects/spring_0.png.import","Ресурсы","Совпадает",,"9a6ab88b17c05672def55e0decaca640df5ffe76","9a6ab88b17c05672def55e0decaca640df5ffe76"
+"assets/objects/spring_1.png","Ресурсы","Совпадает",,"78ac1c550d52dc26c966b51b145de424b49c6549","78ac1c550d52dc26c966b51b145de424b49c6549"
+"assets/objects/spring_1.png.import","Ресурсы","Совпадает",,"408c6cebbb425062eca80abf18d9ebcbbcae2ec6","408c6cebbb425062eca80abf18d9ebcbbcae2ec6"
+"assets/objects/spring_2.png","Ресурсы","Совпадает",,"fe4a570f4e58fd769f7a7df4195d1af03a286851","fe4a570f4e58fd769f7a7df4195d1af03a286851"
+"assets/objects/spring_2.png.import","Ресурсы","Совпадает",,"fcb02fbc32509b5564ab6f13ed4ce63c417ca551","fcb02fbc32509b5564ab6f13ed4ce63c417ca551"
+"assets/objects/spring_3.png","Ресурсы","Совпадает",,"00bccfbaa92a908c14d4c05f217f6eecb1b11106","00bccfbaa92a908c14d4c05f217f6eecb1b11106"
+"assets/objects/spring_3.png.import","Ресурсы","Совпадает",,"d23686236abdbae2fedf6568923784c8a1a83c1b","d23686236abdbae2fedf6568923784c8a1a83c1b"
+"assets/source/.gdignore","Ресурсы","Совпадает",,"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+"assets/source/boulder.png","Ресурсы","Взято из main",,"12b2e21abb30b214da72dc4e9e93fcbed6a24254",
+"assets/source/bush.png","Ресурсы","Взято из main",,"b12bbef39789ac844e966658e1aa3795bef08088",
+"assets/source/cliff.png","Ресурсы","Совпадает",,"d13f9ab3fd06a34c4af75b0c4a828b9212d88853","d13f9ab3fd06a34c4af75b0c4a828b9212d88853"
+"assets/source/fertile.png","Ресурсы","Взято из main",,"21795463840db12a2e2b094d05e0594072aad2db",
+"assets/source/forest.png","Ресурсы","Взято из main",,"5eb9b2d29f9a7f168e5917062d76648ac74f7917",
+"assets/source/oak.png","Ресурсы","Совпадает",,"4cdba228e2d5c624ede69c5562ffaa840b1777ae","4cdba228e2d5c624ede69c5562ffaa840b1777ae"
+"assets/source/olive.png","Ресурсы","Совпадает",,"0585cdc7ee47c431a59c6cf36e811fb571451a17","0585cdc7ee47c431a59c6cf36e811fb571451a17"
+"assets/source/pasture.png","Ресурсы","Взято из main",,"9a04f1b3a431b5c722056aef0faa2b954d71bb0a",
+"assets/source/plain.png","Ресурсы","Взято из main",,"e11fc6cd971bd83f8c9beaf1c62b3a0e62245274",
+"assets/source/road.png","Ресурсы","Совпадает",,"9ef1778d0d1dfb915cee1a767c3f3ace8c43ebdd","9ef1778d0d1dfb915cee1a767c3f3ace8c43ebdd"
+"assets/source/rock.png","Ресурсы","Совпадает",,"03a746dd3a291d564b840a5050d55b2d30451ff4","03a746dd3a291d564b840a5050d55b2d30451ff4"
+"assets/source/sand.png","Ресурсы","Совпадает",,"03ee633e05edab7bb143ccb709be890bae05c5d5","03ee633e05edab7bb143ccb709be890bae05c5d5"
+"assets/source/scrub.png","Ресурсы","Взято из main",,"c4593e22b512009279c373854e5dce342da613dc",
+"assets/source/spring.png","Ресурсы","Совпадает",,"e3346730472e0d77fd854afcab4773e3d69290a8","e3346730472e0d77fd854afcab4773e3d69290a8"
+"assets/source/wadi.png","Ресурсы","Взято из main",,"acb3f907fce35d6984fa2d60c065a97a80ee836f",
+"assets/source/water.png","Ресурсы","Совпадает",,"28c13fb45d02f70e6a78403c26a09ab589febc52","28c13fb45d02f70e6a78403c26a09ab589febc52"
+"assets/terrain/README.md","Ресурсы","Взято из main",,"1868b3cb60a75f615d2a11609a5c9cee3dae4c7e",
+"assets/terrain/cliff.png","Ресурсы","Конфликт",,"6f0c8dbe50bb342408c1031395afeeec4232665c","c6f2e66839915da628ab89294bb3ffcc4031fa40"
+"assets/terrain/cliff.png.import","Ресурсы","Совпадает",,"7c96abf98b610643f93bf573fa4d081935235597","7c96abf98b610643f93bf573fa4d081935235597"
+"assets/terrain/fertile.png","Ресурсы","Взято из main",,"798510d84d466381326d44eb52a031ce5bf8d261",
+"assets/terrain/fertile.png.import","Ресурсы","Взято из main",,"db6742bdd8703d67fbc253418ba20dd567f923c8",
+"assets/terrain/forest.png","Ресурсы","Взято из main",,"172969ce43a1357437701d2a6a9b5f73c03587f7",
+"assets/terrain/forest.png.import","Ресурсы","Взято из main",,"251eb9a0e716ef5ab3629f6ebedbf5372c5ede0e",
+"assets/terrain/pasture.png","Ресурсы","Взято из main",,"d56076506ec1e41bf53de66caf4e3e2396044065",
+"assets/terrain/pasture.png.import","Ресурсы","Взято из main",,"8cb00cc85393c645a146502afea6aea156a3625a",
+"assets/terrain/plain.png","Ресурсы","Взято из main",,"fb9a8c07cf6d5f12f8b1e23baee3952872bb37ab",
+"assets/terrain/plain.png.import","Ресурсы","Взято из main",,"0b708fbe5a39641dae5628e01ad721c87b6e6575",
+"assets/terrain/road.png","Ресурсы","Совпадает",,"242b5e08a37229b2cd75ccce5e12a75c2ced07ff","242b5e08a37229b2cd75ccce5e12a75c2ced07ff"
+"assets/terrain/road.png.import","Ресурсы","Совпадает",,"bca9ebfd28c29d9301fac8676171f206692ee758","bca9ebfd28c29d9301fac8676171f206692ee758"
+"assets/terrain/rock.png","Ресурсы","Конфликт",,"9785b017030bc20caf5f2c2dbe75ff1caea4c26d","ad68304c926684edbb353ed5dad149955113d38f"
+"assets/terrain/rock.png.import","Ресурсы","Совпадает",,"7011cb8e02ccdb14244d4896c7c780672a19fb35","7011cb8e02ccdb14244d4896c7c780672a19fb35"
+"assets/terrain/sand.png","Ресурсы","Совпадает",,"c1388224b1e680f28040677253357243009778b1","c1388224b1e680f28040677253357243009778b1"
+"assets/terrain/sand.png.import","Ресурсы","Совпадает",,"9ab37d0adccd80cd5492d3fcd11dcb927f95de1b","9ab37d0adccd80cd5492d3fcd11dcb927f95de1b"
+"assets/terrain/scrub.png","Ресурсы","Взято из main",,"198358afe0921605ec8950943835f89b55f94f23",
+"assets/terrain/scrub.png.import","Ресурсы","Взято из main",,"0ad49292d296a6db427af3215d35c413eaf21c5a",
+"assets/terrain/wadi.png","Ресурсы","Взято из main",,"d8f15c709d8f78098f3f383e3da299a01eaf145c",
+"assets/terrain/wadi.png.import","Ресурсы","Взято из main",,"02121e6905ff17c0b0a777863ee6b0b0ab768667",
+"assets/terrain/water.png","Ресурсы","Совпадает",,"df6d80646647a7ed4537e6af3e476fb86e0d202a","df6d80646647a7ed4537e6af3e476fb86e0d202a"
+"assets/terrain/water.png.import","Ресурсы","Совпадает",,"54adce7e747abe8fa09a01c1f0653674c36646ac","54adce7e747abe8fa09a01c1f0653674c36646ac"
+"assets/water/README.md","Вода и мир","Взято из main",,"7883dae7be084186428cbdad9e49a851cdd1d8d7",
+"assets/water/catchment_dry.png","Вода и мир","Взято из main",,"afc26cfbd4c1ed220ecc5ede8fdcd74acab87810",
+"assets/water/catchment_dry.png.import","Вода и мир","Взято из main",,"10ade75ff011562b9b4274544d9e811d10cc4de9",
+"assets/water/catchment_wet.png","Вода и мир","Взято из main",,"eccff8eeb66dc0149b936cc9b71dccd6b4125208",
+"assets/water/catchment_wet.png.import","Вода и мир","Взято из main",,"28eaba9d93c6b69d2b29de5ad83610de233d2852",
+"assets/water/channel_broken.png","Вода и мир","Взято из main",,"693626a5dfb4ec66df5da9988007fc69fb8e5e20",
+"assets/water/channel_broken.png.import","Вода и мир","Взято из main",,"00b3cc5b9511146c3d330f3e23eff59b36f827e5",
+"assets/water/channel_end.png","Вода и мир","Взято из main",,"9326b253997279b98feb1aea393862a70a30bd02",
+"assets/water/channel_end.png.import","Вода и мир","Взято из main",,"df08cc601374deba5a80d04341a1a1f6e886ef7d",
+"assets/water/channel_ne_dry.png","Вода и мир","Взято из main",,"0f30038ca52cb5d9e152abb55d07950411daa638",
+"assets/water/channel_ne_dry.png.import","Вода и мир","Взято из main",,"bb60eeb13917597e9552ded0570184f0ee8c8828",
+"assets/water/channel_ne_wet.png","Вода и мир","Взято из main",,"85dfc0c98cca1f04f15f476c638a470b74951aa8",
+"assets/water/channel_ne_wet.png.import","Вода и мир","Взято из main",,"59bf4cc63442bc0bd39392d4f3cad0fc82c8bebd",
+"assets/water/channel_nw_dry.png","Вода и мир","Взято из main",,"c4b374f3888049098091d434e4482d541627ecbd",
+"assets/water/channel_nw_dry.png.import","Вода и мир","Взято из main",,"52bc90e33e21ba60c1d09908e8c413bd96001602",
+"assets/water/channel_nw_wet.png","Вода и мир","Взято из main",,"46c975e0350f086a52e60d102f3cb7107f05ebab",
+"assets/water/channel_nw_wet.png.import","Вода и мир","Взято из main",,"bba5847d12621f8568069128419d0db4832a1600",
+"assets/water/channel_tee_dry.png","Вода и мир","Взято из main",,"d66e4dac868fc8f44eca344ce6d182a1202f6b8a",
+"assets/water/channel_tee_dry.png.import","Вода и мир","Взято из main",,"ddf5ad80bd72d30144742eb862ccf2690bcc628a",
+"assets/water/channel_tee_wet.png","Вода и мир","Взято из main",,"574c12e9ff73a076d02d804a4a5f9c2c0142433d",
+"assets/water/channel_tee_wet.png.import","Вода и мир","Взято из main",,"1a7fc73823e9445db8851efebb31903b21967b8a",
+"assets/water/channel_turn_dry.png","Вода и мир","Взято из main",,"7df93f0c1d97cc93a8a1635932f9a9437bb262cb",
+"assets/water/channel_turn_dry.png.import","Вода и мир","Взято из main",,"765cfea1ada818acaf8c6588cf7c5ecca11ff0f2",
+"assets/water/channel_turn_wet.png","Вода и мир","Взято из main",,"7bc1f47338221fdc55f41620bdd2132e2ce520ce",
+"assets/water/channel_turn_wet.png.import","Вода и мир","Взято из main",,"0ac96a87de076a05f642e0d8d5c6e5c05ea40b8c",
+"assets/water/cistern_cut_chalk.png","Вода и мир","Взято из main",,"d228e2e779d20ce9d3bfe865ba3aa1d67fbc5382",
+"assets/water/cistern_cut_chalk.png.import","Вода и мир","Взято из main",,"3225819b2a080498323bea21b75d57249535876b",
+"assets/water/cistern_cut_full.png","Вода и мир","Взято из main",,"6053b60b2cfae4db4751f421ba02b107b27e1215",
+"assets/water/cistern_cut_full.png.import","Вода и мир","Взято из main",,"8dd65b84495422737744565472730a506be5102f",
+"assets/water/cistern_cut_granary.png","Вода и мир","Взято из main",,"3ee24d18081a16ce97258c7ea9fd06ac344164fb",
+"assets/water/cistern_cut_granary.png.import","Вода и мир","Взято из main",,"025e8ec273356ee95b5827db8c05c127fd89cc98",
+"assets/water/cistern_cut_half.png","Вода и мир","Взято из main",,"aa7aff05850ff4eaf52db50af60e16821b1740ca",
+"assets/water/cistern_cut_half.png.import","Вода и мир","Взято из main",,"a3ff2843e6e5b96a58cf814e9cafb2f2dceb04e1",
+"assets/water/cistern_cut_leak.png","Вода и мир","Взято из main",,"c13330e2d0e00421acec7340bf2d93c7bf8c0baa",
+"assets/water/cistern_cut_leak.png.import","Вода и мир","Взято из main",,"30ae36d9d65888b02f184e3541e1950865248b66",
+"assets/water/cistern_cut_low.png","Вода и мир","Взято из main",,"3fa46bf66b3b696a06fab95af38bec2fcd61cec5",
+"assets/water/cistern_cut_low.png.import","Вода и мир","Взято из main",,"fbfd20de42de39f6533ae68bf642ad3e964ef805",
+"assets/water/cistern_empty.png","Вода и мир","Взято из main",,"0245f353b57c667dc9764d182b6679d1156b15e9",
+"assets/water/cistern_empty.png.import","Вода и мир","Взято из main",,"8cf34064b51066abe5c4923e85d39cd10e2acf2c",
+"assets/water/cistern_rain.png","Вода и мир","Взято из main",,"4045f101620ab1a422a95c34e40365fbd8de0033",
+"assets/water/cistern_rain.png.import","Вода и мир","Взято из main",,"7841f8bef6f5be8b0036236fa2f167b5dad311a0",
+"assets/water/cistern_summer.png","Вода и мир","Взято из main",,"ab7feb4ed3f77ab9342fdac52dad576f391ec6dd",
+"assets/water/cistern_summer.png.import","Вода и мир","Взято из main",,"cec1de770c7686a13e155fcde734fae2d3d5a819",
+"assets/water/gibeon_pool.png","Вода и мир","Взято из main",,"69b823943921f2912bddf61fbb887bc5ccc8ce2e",
+"assets/water/gibeon_pool.png.import","Вода и мир","Взято из main",,"2f0d56fa0aefa2c3af712c37ebfc404f0f8a87a2",
+"assets/water/gibeon_pool_cutaway.png","Вода и мир","Взято из main",,"fff9e70ee1312896f3e16cf7ea3129b8f10403c6",
+"assets/water/gibeon_pool_cutaway.png.import","Вода и мир","Взято из main",,"55d50837e99bcc82d95b671c5e8c238d68d39bb8",
+"assets/water/house_cistern_closed.png","Вода и мир","Взято из main",,"642d667a1bfff07126afb98f367653ae9cec2d59",
+"assets/water/house_cistern_closed.png.import","Вода и мир","Взято из main",,"6459e8000bc46780435e792394330508138cbdca",
+"assets/water/house_cistern_cutaway.png","Вода и мир","Взято из main",,"b541f315e50b6e255fb8ff57684e440fe569e38f",
+"assets/water/house_cistern_cutaway.png.import","Вода и мир","Взято из main",,"00c39bc3da5e9e9b81ac23fc1a63969c20295856",
+"assets/water/house_cistern_open.png","Вода и мир","Взято из main",,"e24f2a6a1bb95b4f2ff89fd63b21c98e9e09619b",
+"assets/water/house_cistern_open.png.import","Вода и мир","Взято из main",,"686f93d4a9ea6bd08511973487d4dae3698b675e",
+"assets/water/icon_drop.png","Вода и мир","Взято из main",,"c20c804d54a41b753638175b4165787159ccdc23",
+"assets/water/icon_drop.png.import","Вода и мир","Взято из main",,"b26237d885070e4b16f159407875a8c67959e5f5",
+"assets/water/icon_drought.png","Вода и мир","Взято из main",,"95073d3e93a980df289677251567ce91c426fff6",
+"assets/water/icon_drought.png.import","Вода и мир","Взято из main",,"9dce440b2abb93de1ed05f7f7881d369208a809e",
+"assets/water/icon_jar_empty.png","Вода и мир","Взято из main",,"8f98e0364acfb1d7710c5c76bc7c6ef4e1ace13f",
+"assets/water/icon_jar_empty.png.import","Вода и мир","Взято из main",,"b212176f2d6027617d3483db10842eb57f5b0873",
+"assets/water/icon_jar_full.png","Вода и мир","Взято из main",,"c46fc1d8b1ca3ca02cb646bdde794067c1f87308",
+"assets/water/icon_jar_full.png.import","Вода и мир","Взято из main",,"d05adb676cc7e699adf9c062f09c92822ab7bcd1",
+"assets/water/icon_jar_half.png","Вода и мир","Взято из main",,"48b34b7e7bd3197382755188ce13e29704173b5c",
+"assets/water/icon_jar_half.png.import","Вода и мир","Взято из main",,"4162a799af6f287a0727f047ffa4773a1a053580",
+"assets/water/icon_leak.png","Вода и мир","Взято из main",,"6438ab581a5e51192beedd4dbd65d357fb2c775b",
+"assets/water/icon_leak.png.import","Вода и мир","Взято из main",,"dde4829a012c729a14d76007afa1a27636d0cab0",
+"assets/water/icon_rain.png","Вода и мир","Взято из main",,"7f1bae9814ced9a17a4279520a0ad9dc44e78794",
+"assets/water/icon_rain.png.import","Вода и мир","Взято из main",,"415639e7a5f38be9c6c0b4e0209c86b4a5e8a09d",
+"assets/water/icon_silt.png","Вода и мир","Взято из main",,"a963a48b4059a7b166d97d1e54fba25d3d74b1f7",
+"assets/water/icon_silt.png.import","Вода и мир","Взято из main",,"cb747e2f18ff5c8c8bdb8fc7b66c4ef48adf2231",
+"assets/water/pool_dry.png","Вода и мир","Взято из main",,"0e8ef82b962daa1e0548aaf5b85b5daaf6278c1f",
+"assets/water/pool_dry.png.import","Вода и мир","Взято из main",,"52ff74a55e9a64ed992ee71cad5a1298d32fb6f2",
+"assets/water/pool_full.png","Вода и мир","Взято из main",,"ab1b1a41619c205aaa87904f3a71a9ef633a430a",
+"assets/water/pool_full.png.import","Вода и мир","Взято из main",,"33e670fed42a572a8e0ea681a946a094a7e4b543",
+"assets/water/pool_half.png","Вода и мир","Взято из main",,"805c875ef6524bb50cae74ff8a50849b21b4d410",
+"assets/water/pool_half.png.import","Вода и мир","Взято из main",,"4d175e3df815fcdd022b4cd3d9d1ebc84bcd2fd5",
+"assets/water/settling_dry.png","Вода и мир","Взято из main",,"2e14a2aeba1814a37bf4e83096259efd0f65aae7",
+"assets/water/settling_dry.png.import","Вода и мир","Взято из main",,"f25cdf6dba806656cfd4d59fca12a3af0af5f703",
+"assets/water/settling_silted.png","Вода и мир","Взято из main",,"24defa6f4cf2b10b9399fcf7b898232439b5e129",
+"assets/water/settling_silted.png.import","Вода и мир","Взято из main",,"388d41dae75191945487b751c1dcba102f951561",
+"assets/water/settling_wet.png","Вода и мир","Взято из main",,"bf1130fa451857828c735b46eed3e3051dd42d12",
+"assets/water/settling_wet.png.import","Вода и мир","Взято из main",,"ad99230124e6e37e4f9d52144328c5b1b48cf9c9",
+"assets/water/street_gutter.png","Вода и мир","Взято из main",,"b7a3285eab375bd79a4f1bf81798166b06d0baae",
+"assets/water/street_gutter.png.import","Вода и мир","Взято из main",,"3ebdf0e0f828e7f2ed5aaf7df2c0ab1468024ed4",
+"assets/water/walker_water_donkey.png","Вода и мир","Взято из main",,"79d6cfc6ed55bcc818cacdaa87c5969efc789f47",
+"assets/water/walker_water_donkey.png.import","Вода и мир","Взято из main",,"26b5d09037dae6a8fc1ee97a6a51f1a00f026a41",
+"assets/water/walker_water_woman.png","Вода и мир","Взято из main",,"7ddcadf5c2ce32c5b3c84a1a85637d2ec2f9772f",
+"assets/water/walker_water_woman.png.import","Вода и мир","Взято из main",,"65c3ce9109061c41e7e89d7fd43ef4758c485265",
+"assets/water/water_icons.png","Вода и мир","Взято из main",,"296df575479e110a0910c0b29b42100282dff357",
+"assets/water/water_icons.png.import","Вода и мир","Взято из main",,"ecdfd9dbccbca0fe55c43e703773065d789af6a3",
+"assets/water/water_mockup.png","Вода и мир","Взято из main",,"0b907b47a79160232371aad1e338e4b758e2972e",
+"assets/water/water_mockup.png.import","Вода и мир","Взято из main",,"e6afca7c1ddd1adc7c70663e3b64178a51230457",
+"assets/water/well_blocked.png","Вода и мир","Взято из main",,"e9667e9324e5611cd33cc374027fcabeae927df8",
+"assets/water/well_blocked.png.import","Вода и мир","Взято из main",,"af61fe8f619502efec3a1695257ddb1a95968246",
+"assets/water/well_closed.png","Вода и мир","Взято из main",,"7b7b9185c52bb13aab0a49b9ea97813e4c0ddfb3",
+"assets/water/well_closed.png.import","Вода и мир","Взято из main",,"131aa8c2dc156f543e37b98f5ae3d1080a0e459b",
+"assets/water/well_cutaway.png","Вода и мир","Взято из main",,"37511f29c7228aa5cfc377ee4f95c9c15796def0",
+"assets/water/well_cutaway.png.import","Вода и мир","Взято из main",,"da26f1e8f2579abc7e83e1b2b638b7a5a4383a0c",
+"assets/water/well_open.png","Вода и мир","Взято из main",,"f207028658405a235742369b6561b8e5e1793d0d",
+"assets/water/well_open.png.import","Вода и мир","Взято из main",,"b82a73e670d4df9c59843e6ec5de9b214591293c",
+"data/balance.gd","Вода и мир","Конфликт","a98b9853568f91255ba864ca1f4a8154a7a20fab","6a53ea76d3c685f8d030a4b4b227cbebac2055be","d24aab4363ef9376141e1e9672e14e77a4f00ffa"
+"locale/strings.csv","Интерфейс","Конфликт","8a03509bf9f466f4b7cc14d651088c2feec793da","4692dbb27f0e050c2e19d0c340ef90b45b2f12b8","c8da82031ab3a12d6828d5a0de8b621298120500"
+"locale/strings.ru.translation","Интерфейс","Конфликт","edfa2996b4aee064db2c7ed4dab49c96841e588c","696dc4516dc30b868960d7698a9df72110cb04ee","40e07ddd3e29688255360b363adcddd66b2ee328"
+"main.gd","Интерфейс","Конфликт","25f549852cb3c5b60d77797a1d418a11adcf6175","409f322f1c926350bd3a574ab78238d00da72180","e493b1283331e2650dc75c81e5b88ebbdd49dedb"
+"missions/giva_relief/README.md","Гива","Конфликт",,"8e1059a3134f19652f1bfbb2e652e71b6c3b522f","761dc2915136969e34e0d4ad2ffad187fe79461b"
+"missions/giva_relief/height.png","Гива","Конфликт",,"10357aa3941fb911bc955517e2df70978b597a08","70ae048ab1b4712705abd1406d4b700ca3e1f368"
+"missions/giva_relief/objects.json","Гива","Конфликт",,"bad51e20d077a548c3dccd0c5dc0c72d75c40497","c39bb242dba7039da1a67d860660068a21573610"
+"missions/giva_relief/preview.png","Гива","Конфликт",,"62abec7ce16d29e679c6d0aa3ec1d1e791186186","bc74404e471d16d5ce010ec5d4b30adfa29b2eab"
+"missions/giva_relief/shot_close.png","Гива","Взято из main",,"827a6a16b63b60163e604f28501db37ee67ee5ab",
+"missions/giva_relief/shot_editor.png","Гива","Взято из main",,"bc3cb300ac2768121c4d000dad1bc7be57c2e37b",
+"missions/giva_relief/shot_game.png","Гива","Взято из main",,"a026d92084e6a83d418e5ce8ac4296fc35923eae",
+"missions/giva_relief/shot_houses.png","Гива","Взято из main",,"08577414a54e70faeb74f394d36815ebe0cb2458",
+"missions/giva_relief/shot_water.png","Гива","Взято из main",,"8e0d3892163de69b82623036b8240a49f1e4f7da",
+"missions/giva_relief/source/giva_iso.png","Гива","Совпадает",,"f48ce6335639c9be2f2c3f3af29c6638cfbdba9f","f48ce6335639c9be2f2c3f3af29c6638cfbdba9f"
+"missions/giva_relief/source/giva_summit.png","Гива","Совпадает",,"a6ce5220be9d8c23d3928736106ef37e17cb8205","a6ce5220be9d8c23d3928736106ef37e17cb8205"
+"missions/giva_relief/source/mockup_houses.png","Гива","Взято из main",,"9fb9cdd5d0a879ec7967c9c0719eb85de46baf3b",
+"missions/giva_relief/terrain.png","Гива","Конфликт",,"db5aea2895c80f3fc67e97a17f61f83f6e4e5e40","52f9d4c37bcdb129327bb8109754546fc9c31135"
+"sim/house_info.gd","Дома","Взято из main",,"c3ce5c3403c9613192af54e63672428e6e67228a",
+"sim/house_info.gd.uid","Дома","Взято из main",,"0fc186933da2e38b212ad9bc0bfdc79e42cad68b",
+"sim/month.gd","Вода и мир","Конфликт","367611b1f0124609ae56f8dcb9fba838acaf957d","bdff6aef64e149e8463b2fe17fdfcf9331785340","aa36e046eba68cef1f5109fce66f9f7f3b0f4306"
+"sim/water.gd","Вода и мир","Конфликт",,"b5ba60bac8b80c7855522dff355261cb6b07c45c","d52dd010e28d06670bdd1287eb771e4f70fc10bc"
+"sim/water.gd.uid","Вода и мир","Конфликт",,"05b1126835db83a7a215917cd8a0a25f9f743d9f","712df6da0f6feed84ef8cc2a87db10cc1d84c063"
+"sim/world.gd","Вода и мир","Конфликт","c2ff5b4f74f3d263ec7e6825fcf0548916429b8f","7cedb594e943111b6dcbe2a35e5a84fe8280e031","dba406e1b072646d089ef22d0365c579a2bc9d30"
+"tests/run_tests.gd","Тесты","Конфликт","43876f1b013276bf055344f2503184b6f09240e3","7a37dfb96032f97342666b3dc14014c536edc988","3f2b4b61c45fccf883a84c8cad5e5e78279079f8"
+"tools/cut_water.py","Вода и мир","Взято из main",,"3232d351d2fe3e4f097f45730cb660ce9549ea5b",
+"tools/prepare_art.gd","Ресурсы","Конфликт",,"bb61f78315ad31e212cbe72cd9bc55c1a9cb4db5","6c348329a4f56cf4e9cf3cdcefbf561a7925f604"
+"tools/prepare_art.gd.uid","Ресурсы","Совпадает",,"95f84d5b48b5479926d1c6e6e5f96c94c1d8de49","95f84d5b48b5479926d1c6e6e5f96c94c1d8de49"
+"tools/relief/giva_blender.py","Гива","Совпадает",,"69acc3816fa6a3427dc6925d0f5378ebcd427a54","69acc3816fa6a3427dc6925d0f5378ebcd427a54"
+"tools/relief/relief_to_map.py","Гива","Совпадает",,"0b8e492e8a14f3bb439dac9c2780a1788e919530","0b8e492e8a14f3bb439dac9c2780a1788e919530"
+"tools/relief/terrain_tiles.py","Гива","Взято из main",,"77d8d86f10c85a1cc9a3546b1c5ee473bd977a6a",
+"ui/house_panel.gd","Дома","Взято из main",,"2d333c604c338c47e0d48a418ef6499f013d3b61",
+"ui/house_panel.gd.uid","Дома","Взято из main",,"1bb37ebb360e821727909e1fa317ff6395b82225",
+"ui/hud.gd","Интерфейс","Конфликт","afa1f57495aa19517662739685b98bcbe304af5f","6935bd45def7733025f129af43eac2c0df5d3925","2b926c23d3e2852d8f6956ffd57d508feb1d36e4"
+"view/house_art.gd","Дома","Взято из main",,"b822d5e7a1c883d7ef60bda2d06da73e0b729ba4",
+"view/house_art.gd.uid","Дома","Взято из main",,"88b156b4a79e2f01e20d085932ae9bc405dcee5d",
+"view/house_models.gd","Дома","Взято из main",,"9147a7d8e28d1e91196550b5887538b9d7d55d58",
+"view/house_models.gd.uid","Дома","Взято из main",,"c26a14db009d28e60c74f9d1ef033a5d41c220d1",
+"view/map_view.gd","Интерфейс","Конфликт","04b3b3aaec1a6c2a7776a8b9d584f1c9cda7d11a","9e6055a6d7b7aa8d1a33d8e6b598341afee3a2bb","2aa957a30fe9cb37342b85993dd4664f3e6791e2"
+"view/overlay_view.gd","Интерфейс","Конфликт","e4a0a3f2d6b5462c9811f1d0bec156d3d4f09fdb","52cc364a8dc6efdc79e8a6714e79e4e1b7835dc6","08875ce434ea4b2b92b30040e367182fbef4a290"
+"view/terrain_art.gd","Ресурсы","Взято из main",,"f1bdf624df39d8e66214b8b209ec80bef4b03293",
+"view/terrain_art.gd.uid","Ресурсы","Взято из main",,"e44bd2e46edb3ee454f2859ffd6d8059be6f694e",
+"view/walkers_view.gd","Интерфейс","Конфликт","36a6dd70d4d77bf3227c80f3869476c672134d87","df851da859d94760d458bd7f272cef422984c249","80bbb9e0b23a4aeaa5c1134f37f48db5148fba96"
+"view/water_art.gd","Вода и мир","Взято из main",,"22815ea6e017501cd2e2d150b59eef3d022ec256",
+"view/water_art.gd.uid","Вода и мир","Взято из main",,"e6e17f3bcabf74150d28e915fe4627577585b7b9",

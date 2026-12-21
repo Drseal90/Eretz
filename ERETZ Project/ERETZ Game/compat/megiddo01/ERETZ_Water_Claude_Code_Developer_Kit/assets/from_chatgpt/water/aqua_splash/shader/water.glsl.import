@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c1ektky0d6sf5"
+path="res://.godot/imported/water.glsl-36e85287edddb761beb1fc1d55ac3112.res"
+
+[deps]
+
+source_file="res://ERETZ_Water_Claude_Code_Developer_Kit/assets/from_chatgpt/water/aqua_splash/shader/water.glsl"
+dest_files=["res://.godot/imported/water.glsl-36e85287edddb761beb1fc1d55ac3112.res"]
+
+[params]
+

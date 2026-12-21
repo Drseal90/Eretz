@@ -1,0 +1,64 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform accelerationStructureEXT scene;
+layout(binding=1,std430) readonly buffer Terrain {float f[];};
+layout(binding=2,std430) writeonly buffer Light {uint outdata[];};
+layout(push_constant) uniform PC {uint offsetY;};
+bool visible(vec3 origin,vec3 d){
+ rayQueryEXT ray;
+ rayQueryInitializeEXT(ray,scene,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,255,origin,.002,d,45.);
+ while(rayQueryProceedEXT(ray)){}
+ return rayQueryGetIntersectionTypeEXT(ray,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+}
+void main(){
+ uvec2 p=gl_GlobalInvocationID.xy+uvec2(0,offsetY);
+ uint w=uint(f[2]),h=uint(f[3]),nx=uint(f[0]),ny=uint(f[1]);
+ if(p.x>=w||p.y>=h)return;
+ uint t=16+p.y/3*nx+p.x/3;
+ vec2 a=(vec2(p%3u)+.5)/3.;
+ float y0=f[t],y1=f[t+1],y2=f[t+nx],y3=f[t+nx+1];
+ vec2 slope=vec2(y1-y0,y2-y0);
+ float y=y0+dot(a,slope);
+ if(a.x+a.y>1.){slope=vec2(y3-y2,y3-y1);y=y3+dot(a-1.,slope);}
+ vec3 n=y<f[6]?vec3(0,1,0):normalize(vec3(-slope.x*5.,1.,-slope.y*5.));
+ vec3 center=vec3((float(p.x)+.5)/15.,max(y,f[6]),(float(p.y)+.5)/15.)+.018*n;
+ vec3 u=normalize(cross(n,abs(n.z)>.95?vec3(1,0,0):vec3(0,0,1))),v=cross(n,u);
+ vec3 suns[3];
+ vec3 direct=vec3(0),indirect=vec3(0);
+ float sky=0.;
+ float phase=6.2831853*fract(52.982*fract(dot(vec2(p),vec2(.06711056,.00583715))));
+ for(int j=0;j<3;j++){
+  int k=7+3*j;
+  vec3 sun=normalize(vec3(f[k],f[k+1],f[k+2]));
+  suns[j]=sun;
+  vec3 r=normalize(cross(sun,vec3(0,0,1))),s=cross(r,sun);
+  for(int i=0;i<12;i++){
+   float phi=phase+2.399963*float(i);
+   vec3 dir=normalize(sun+.045*sqrt((float(i)+.5)/12.)*(cos(phi)*r+sin(phi)*s));
+   if(visible(center,dir))direct[j]+=1./12.;
+  }
+ }
+ const int samples=36;
+ for(int i=0;i<samples;i++){
+  float phi=phase+2.399963*float(i);
+  float r=(float(i)+.5)/float(samples);
+  vec3 dir=sqrt(1.-r)*n+sqrt(r)*(u*cos(phi)+v*sin(phi));
+  rayQueryEXT ray;
+  rayQueryInitializeEXT(ray,scene,gl_RayFlagsOpaqueEXT,255,center,.002,dir,6.);
+  while(rayQueryProceedEXT(ray)){}
+  if(rayQueryGetIntersectionTypeEXT(ray,true)==gl_RayQueryCommittedIntersectionNoneEXT){sky+=1.;continue;}
+  float dist=rayQueryGetIntersectionTEXT(ray,true);
+  uint k=16+nx*ny+3*rayQueryGetIntersectionPrimitiveIndexEXT(ray,true);
+  vec3 normal=vec3(f[k],f[k+1],f[k+2]);
+  if(dot(normal,dir)>0.)normal=-normal;
+  vec3 hit=center+dir*dist+normal*.013;
+  for(int j=0;j<3;j++){
+   float incoming=max(0.,dot(normal,suns[j]));
+   if(incoming>0. && visible(hit,suns[j]))indirect[j]+=incoming/(1.+.24*dist);
+  }
+ }
+ uint i=p.y*w+p.x;
+ outdata[i]=packUnorm4x8(vec4(direct,sky/float(samples)));
+ outdata[i+w*h]=packUnorm4x8(vec4(indirect*4./float(samples),1.));
+}

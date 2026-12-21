@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+district 990.951
+road 255.901
+district 11.999
+DISPLAY (1920, 1080) GPU NVIDIA GeForce RTX 5070 Ti MSAA 3
+STORM 449 amplitude 1.96116081135588 rain 0.99996226339508 ticks 114.0 area 471.25
+STORM 899 amplitude 1.96177324930307 rain 0.99999313681427 ticks 182.0 area 550.25
+STORM 1349 amplitude 1.96193841300496 rain 0.99999874324782 ticks 250.0 area 592.5
+STORM 1799 amplitude 1.96198576163647 rain 0.99999981353376 ticks 326.0 area 616.25
+STORM 2249 amplitude 1.96199605328093 rain 0.999999964936 ticks 392.0 area 622.75
+FRAMES 2400 FPS 129.229652885383 p50/p95/p99/max ms 7.558 10.113 12.326 15.543 over 16.67ms 0
+DAYS 0 -> 1 ocean steps 371.0 game seconds 18.570241808561 solver p95 12.2475004196167 max drops 1058
+STORM 88 VERIFIED

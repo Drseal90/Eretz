@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "dataset": "ERETZ Mountain Reference Pack A",
+  "local_source_hint": "C:\\Users\\User\\Documents\\ארץ\\Eretz_Project\\assets\\mountains",
+  "scope": "Only files accessible in this chat runtime. Local filenames, originals and metadata may differ.",
+  "file_count": 20,
+  "unique_sha256_count": 18,
+  "records": [
+    {
+      "id": "REF-01",
+      "filename": "photo_2026-12-12_11-48-47 (2).webp",
+      "sha256": "92f2804ff6448a3e78b6c33d679659c95705f0d41c95702e6db1d9f4168c966d",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "scree_wadi",
+      "observations_ru": "Каменистое сухое русло, угловатая осыпь, кустарники",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-02",
+      "filename": "photo_2026-12-12_11-48-47 (3).webp",
+      "sha256": "35294f1009baec477273d1c54649878414a53373b569c9d51f5e9646ac8c7aa7",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "wadi_landscape",
+      "observations_ru": "Сухое русло, затенённый склон, открытая долина",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-03",
+      "filename": "photo_2026-12-12_11-48-47.webp",
+      "sha256": "7f3f3af030ff09cf54d758b8f0036b67ab9e53b8017330c25eaa275487b430a1",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "jagged_ridge",
+      "observations_ru": "Зубчатый хребет, расходящиеся отроги и осыпь",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-04",
+      "filename": "photo_2026-12-12_11-48-48 (2).webp",
+      "sha256": "61d7f50dbb6f295d23b401db50c2b254fcab9906eb314a2d1b439f5dd7271e55",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "slope_transition",
+      "observations_ru": "Длинный склон, переход осыпи в песчаную долину",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-05",
+      "filename": "photo_2026-12-12_11-48-48 (3).webp",
+      "sha256": "e808016918a5f87d2b3a3a7ca19634593a0c6726dac53671f31ab1aaec368ee2",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "desert_plain",
+      "observations_ru": "Светлая равнина, зонтичная крона дерева, уступы на фоне",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-06",
+      "filename": "photo_2026-12-12_11-48-48 (4).webp",
+      "sha256": "644dc19f24c3e85f6955d4efa032511542f3d478a58036c195c8885fdfb639bc",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "isolated_massif",
+      "observations_ru": "Отдельный красно-бурый массив на фоне светлых уступов",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-07",
+      "filename": "photo_2026-12-12_11-48-48 (5).webp",
+      "sha256": "32e69c2af1c48a450924a86317c27291c83107073ccc040294f13ef12628da7b",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "fractured_cliff",
+      "observations_ru": "Трещиноватая красно-бурая стена с тёмными участками",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-08",
+      "filename": "photo_2026-12-12_11-48-48.webp",
+      "sha256": "a286d0e178de11cd232d5f1ee206f414398caf0198a4549a11956b974f9a4d21",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "talus_slope",
+      "observations_ru": "Крутая осыпь, крупные угловатые обломки и кусты",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-09",
+      "filename": "photo_2026-12-12_11-48-49 (2).webp",
+      "sha256": "3dcbc49374c095bb8a35dde3b9a437bc43714d51deb6a3d1537133d9baed5f31",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "red_canyon",
+      "observations_ru": "Красноватые скальные стенки, выемки, раскрытие к долине",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-10",
+      "filename": "photo_2026-12-12_11-48-49 (3).webp",
+      "sha256": "3678475a9c9039668cd1c1c927b8d00893b937e0ef1b42a599ebe9cacee68a8b",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "layered_bedrock",
+      "observations_ru": "Красноватые пласты, плиты, уступы и мелкий гравий",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-11",
+      "filename": "photo_2026-12-12_11-48-49 (4).webp",
+      "sha256": "5d6f474231c8365c67945deaa257b6bde78999e0717a2358f9868641ae2bf5ef",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "rock_pillars",
+      "observations_ru": "Массивные скальные столбы, нависающие части, вертикальные расселины",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-12",
+      "filename": "photo_2026-12-12_11-48-49 (5).webp",
+      "sha256": "c37da78c3b768f578f1ae81d0b639d0b0bf4821a3818f37d6e29e1558b4ef50e",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "ochre_slot",
+      "observations_ru": "Узкое охристое ущелье, ниши и округлые стены",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-13",
+      "filename": "photo_2026-12-12_11-48-49 (6).webp",
+      "sha256": "0f60b3a905f0609d9c2ca79b42891fc26f3981349677dc2792ffc98c01d54b8e",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "slot_detail",
+      "observations_ru": "Узкое ущелье, зернистая поверхность; исключить современный поручень",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-14",
+      "filename": "photo_2026-12-12_11-48-49 (7).webp",
+      "sha256": "fae069424b2b238b500de40edd64d67f648783a82db8c5da2444e08b5e3bce22",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "eroded_outcrops",
+      "observations_ru": "Выветренные выступы, ниши, светлый грунт; исключить лестницу неустановленного происхождения",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-15",
+      "filename": "photo_2026-12-12_11-48-49 (8).webp",
+      "sha256": "7dcab5bfd58902ebae97a29bcd9bba0941a2a8751c27b4ef11fdcc312da75313",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "pale_scree",
+      "observations_ru": "Светлая осыпь, уступы и песчаное дно",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-16",
+      "filename": "photo_2026-12-12_11-48-49 (9).webp",
+      "sha256": "5d6f474231c8365c67945deaa257b6bde78999e0717a2358f9868641ae2bf5ef",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "rock_pillars",
+      "observations_ru": "Дубликат скальных столбов",
+      "duplicate_of": "REF-11",
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-17",
+      "filename": "photo_2026-12-12_11-48-49.webp",
+      "sha256": "19b66fa7a2b2bb4dc1140c2399d910a3549517a8f89ede4c8dbc7d21a9d02386",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "red_slot",
+      "observations_ru": "Красное тесное ущелье, ниши, трещины, округлые выступы",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-18",
+      "filename": "photo_2026-12-12_11-48-50 (2).webp",
+      "sha256": "9d031079447477a18388ffc4caae53c8ee82a692e85d17ceecbc4ade7b945a9b",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "slot_overhang",
+      "observations_ru": "Нависающие стены, слоистость; исключить металлические конструкции",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-19",
+      "filename": "photo_2026-12-12_11-48-50 (3).webp",
+      "sha256": "ba738a81834b9aa64046f738c67c18a62feb7803511b35e61c1fcc525b18f1b7",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "pillar_massif",
+      "observations_ru": "Панорама столбов, пустынная равнина, дальний хребет",
+      "duplicate_of": null,
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    },
+    {
+      "id": "REF-20",
+      "filename": "photo_2026-12-12_11-48-50 (4).webp",
+      "sha256": "ba738a81834b9aa64046f738c67c18a62feb7803511b35e61c1fcc525b18f1b7",
+      "width_px": 1280,
+      "height_px": 1280,
+      "exif_present": false,
+      "role": "pillar_massif",
+      "observations_ru": "Дубликат панорамы столбов",
+      "duplicate_of": "REF-19",
+      "provenance": "user_supplied_photo",
+      "location_verified": false,
+      "geology_verified": false
+    }
+  ],
+  "photo_color_samples": [
+    {
+      "name": "shadowed_brown",
+      "hex_srgb": "#443030",
+      "ref_id": "REF-03",
+      "center_xy_px": [
+        250,
+        590
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    },
+    {
+      "name": "reddish_ground",
+      "hex_srgb": "#A67A66",
+      "ref_id": "REF-03",
+      "center_xy_px": [
+        600,
+        740
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    },
+    {
+      "name": "red_rock",
+      "hex_srgb": "#BC9074",
+      "ref_id": "REF-10",
+      "center_xy_px": [
+        780,
+        820
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    },
+    {
+      "name": "pale_rock",
+      "hex_srgb": "#E3C3A4",
+      "ref_id": "REF-11",
+      "center_xy_px": [
+        330,
+        620
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    },
+    {
+      "name": "sand",
+      "hex_srgb": "#C0A383",
+      "ref_id": "REF-05",
+      "center_xy_px": [
+        1000,
+        980
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    },
+    {
+      "name": "ochre_wall",
+      "hex_srgb": "#9B6133",
+      "ref_id": "REF-12",
+      "center_xy_px": [
+        1050,
+        560
+      ],
+      "window_px": 50,
+      "method": "channelwise median of decoded RGB patch; not calibrated albedo"
+    }
+  ]
+}

@@ -1,0 +1,624 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform accelerationStructureEXT scene;
+layout(binding=1,std430) readonly buffer Inputs {float f[];};
+layout(binding=2,std430) buffer Light {uint pixels[];};
+layout(binding=3,std430) buffer Geometry {float pos[];};
+layout(push_constant) uniform PC {uint mode;};
+vec3 triple(uint i){return vec3(f[i],f[i+1],f[i+2]);}
+float heightAt(vec2 p){
+ vec2 t=clamp(p*5.,vec2(0),vec2(f[11],f[12])-1.001);
+ uint w=uint(f[11]),k=uint(f[13])+uint(t.y)*w+uint(t.x);
+ vec2 q=fract(t);
+ return mix(mix(f[k],f[k+1],q.x),mix(f[k+w],f[k+w+1],q.x),q.y);
+}
+vec3 hop(float i) {
+	return vec3(fract(sin(i * 12.9898) * 43758.5453), fract(sin(i * 78.233) * 24634.6345), fract(sin(i * 39.425) * 17431.3713)) * 2.0 - 1.0;
+}
+vec3 insectPath(float t,vec4 d,vec3 home,int mode){
+ float p=d.r*6.2832;
+if (mode == 4) {
+		// Стрекоза: висит на месте и рывком перелетает.
+		float tt = t * d.g + d.r * 50.0;
+		float i = floor(tt);
+		float f = fract(tt);
+		vec3 a = hop(i + d.a * 91.0);
+		vec3 b = hop(i + 1.0 + d.a * 91.0);
+		vec3 at = mix(a, b, smoothstep(0.0, 0.28, f));
+		return home + vec3(at.x * d.b, 0.30 + 0.22 * at.y + sin(t * 9.0 + p) * 0.012, at.z * d.b);
+	}
+	// Бабочка и пчела: вьются вокруг своего места.
+	float sp = d.g;
+	return home + vec3(
+		(sin(t * 0.9 * sp + p) + 0.5 * sin(t * 2.3 * sp + p * 3.0)) * d.b,
+		0.42 + 0.26 * sin(t * 1.7 * sp + p * 5.0) + 0.07 * sin(t * 7.0 * sp + p),
+		(cos(t * 0.7 * sp + p * 2.0) + 0.5 * cos(t * 2.9 * sp + p * 7.0)) * d.b);
+}
+
+
+float wing(float t,vec4 d,int mode){
+ float p=d.a*40.+d.r*13.;
+if (mode == 3) {
+		return 0.43 + .86 * sin(t * 20.0 + p + .53*sin(t*3.2+p))*(.68+.32*sin(t*4.1+p));
+	}
+	if (mode == 4) {
+		return sin(t * 55.0 + p) * 0.30;
+	}
+	return 0.25 + sin(t * 70.0 + p) * 0.45;
+}
+
+void deform(uint id){
+ if(id>=uint(f[16]))return;
+ uint k=uint(f[14])+6*id;
+ uint m=64+16*floatBitsToUint(f[k+5]);
+ vec3 v=triple(k), origin=triple(m+9);
+ mat3 axes=mat3(triple(m),triple(m+3),triple(m+6));
+ float kind=f[m+12],t=f[18],bend=f[k+3],head=f[k+4];
+ vec2 breeze=vec2(f[9],f[10]);
+ if(dot(axes[0],axes[0])<1e-16){pos[3*id]=pos[3*id+1]=pos[3*id+2]=-500.;return;}
+ if(kind==11.){
+  float u=clamp((.112-v.x)/.264,0.,1.);
+  float beat=sin(f[m+13]-u*4.65)*f[m+14];
+  v.z+=beat*(.002+.044*u*u*u);
+  v.x+=.012*u*u*abs(beat);
+ }
+ if(kind>=12.&&kind<=14.){
+  int species=int(kind)-9;
+  vec4 custom=vec4(f[m+13],f[m+14],f[m+15],axes[0].z);
+  t=f[58];
+  vec3 at=insectPath(t,custom,origin,species);
+  vec3 ahead=insectPath(t+.10,custom,origin,species)-at;
+  at.xz+=vec2(f[56],f[57])*.09*sin(t*.83+custom.x*6.28);
+  vec3 forward=length(ahead)>.0005?normalize(ahead):vec3(cos(custom.x*6.2832),0.,sin(custom.x*6.2832));
+  forward.y*=species==4?0.:.5;
+  forward=normalize(forward+vec3(.00001,0,0));
+  vec3 right=normalize(cross(vec3(0,1,0),forward));
+  axes=mat3(right,cross(forward,right),forward)*axes[1].y;
+  origin=at;
+  float a=species==5?wing(t-bend*.07,custom,species):(head<1.5?0.:wing(t-bend*(species==4?.005:.018)-(v.z<.073?.018:0.),custom,species));
+  v.y+=abs(v.x)*sin(a); if(abs(v.x)>.02)v.x*=cos(a);
+ }
+ if(kind==4. || kind==5.){
+  origin.y=heightAt(origin.xz);
+  float ph=f[m+13],walk=min(1.,f[m+14]),run=max(0.,f[m+14]-1.),pose=f[m+15];
+  if(kind==4.){
+   float fore=sign(v.z),joint=abs(bend);
+   float cycle=ph+mix(fore*.32+1.570796*(1.-fore*sign(v.x)),fore*1.38+sign(v.x)*.43,run);
+   float swing=smoothstep(.02,.98,cos(cycle));
+   float advance=mix(asin(.968*sin(cycle))*.8,sin(cycle),swing);
+   v.z+=(joint*advance*(.108+.155*run)+fore*4.*joint*(1.-joint)*swing*(.055+.035*run))*walk;
+   v.y+=joint*swing*(.067+.055*run)*walk;
+   float angle=(smoothstep(0.,1.,pose)*1.77-smoothstep(0.,1.,-pose)*.2+run*.4)*head;
+   vec2 d=v.yz-vec2(.6,.19);
+   v.yz=vec2(.6,.19)+mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*d;
+   v.y+=run*.104*pow(max(0.,sin(ph-.13)),2.);
+  }else{
+   v.z+=bend*sin(ph)*.16*walk;
+   float rear=smoothstep(0.,1.,-pose)*max(v.z+.28,0.);
+   v.yz+=vec2(.55,-.30)*rear;
+  }
+ }
+ vec3 p=origin+axes*v;
+ if(kind==10.){
+  float beat=sin(f[59]*2.81+dot(p.xz,vec2(2.3,-1.9)));
+  float gust=.49+.31*sin(dot(p.xz,vec2(1.92,1.33))-f[59]*2.4);
+  vec2 lean=(breeze*(.46+.64*gust)+vec2(-breeze.y,breeze.x)*beat*.16)*f[63];
+  lean*=inversesqrt(1.+1.5*dot(lean,lean));
+  float arm=.48*head*head*(1.42-.42*head);
+  p.xz+=arm*lean;
+  p.y-=dot(lean,lean)*arm*.45;
+ }else if(kind==1.){
+  t=f[59];
+  breeze*=f[63];
+  float seed=fract(dot(origin.xz,vec2(.37,.71)));
+  float rock=.5*sin(t*(1.3+seed)+seed*40.)+.25*sin(t*(2.9+seed*1.7)+seed*17.);
+  float h=clamp(v.y,0.,1.3);
+  vec2 across=vec2(-breeze.y,breeze.x);
+  p.xz+=length(axes[1])*h*h*((.75+.5*rock)*breeze+across*rock*.25)*f[m+13];
+  p.xz+=across*.023*sin(t*2.6+dot(v,vec3(17.1,9.3,13.7))+seed*30.)*length(v.xz);
+ }else if(kind==2.){
+  float a=dot(v.xz,vec2(2.1,1.3))-t*2.4;
+  float gust=.12+.071*sin(a)+.033*sin(a*1.83-.9*bend);
+  p.xz+=bend*bend*(breeze*gust+vec2(-breeze.y,breeze.x)*.026*cos(a*.81+bend*2.));
+ }
+ if(f[35]>.5){
+  uint old=3*(id+uint(f[16]));
+  pos[old]=pos[3*id];pos[old+1]=pos[3*id+1];pos[old+2]=pos[3*id+2];
+ }
+ pos[3*id]=p.x;pos[3*id+1]=p.y;pos[3*id+2]=p.z;
+}
+uint traceRay(vec3 p,vec3 d,bool shadow,out mat4x3 basis){
+ basis=mat4x3(1.);
+ rayQueryEXT ray;
+ rayQueryInitializeEXT(ray,scene,gl_RayFlagsOpaqueEXT|(shadow?gl_RayFlagsTerminateOnFirstHitEXT:0u),255,p,.001,d,52.);
+ while(rayQueryProceedEXT(ray)){}
+ if(rayQueryGetIntersectionTypeEXT(ray,true)==gl_RayQueryCommittedIntersectionNoneEXT)return 0;
+ basis=rayQueryGetIntersectionObjectToWorldEXT(ray,true);
+ return 1+rayQueryGetIntersectionInstanceCustomIndexEXT(ray,true)+rayQueryGetIntersectionPrimitiveIndexEXT(ray,true);
+}
+uint traceRay(vec3 p,vec3 d,bool shadow){
+ mat4x3 basis;
+ return traceRay(p,d,shadow,basis);
+}
+uint material(uint hit){return hit==0?0:floatBitsToUint(f[floatBitsToUint(f[15])+hit-1]);}
+vec3 vertexAt(uint index){
+ uint m=floatBitsToUint(f[15]);
+ uint v=3*floatBitsToUint(f[m+uint(f[m-1])+index]);
+ return vec3(pos[v],pos[v+1],pos[v+2]);
+}
+// Camera paths and world-space diffuse irradiance use the same acceleration structure.
+bool fullHD(){return f[35]>2.5;}
+uint width(){return fullHD()?1920u:960u;}
+uint seed;
+float rnd(){
+ seed=seed*747796405u+2891336453u;
+ uint w=((seed>>((seed>>28u)+4u))^seed)*277803737u;
+ return float((w>>22u)^w)/4294967296.;
+}
+vec3 hemisphere(vec3 n){
+ float phi=rnd()*6.2831853,r=sqrt(rnd());
+ vec3 t=normalize(cross(n,abs(n.y)>.95?vec3(1,0,0):vec3(0,1,0)));
+ return normalize(t*r*cos(phi)+cross(n,t)*r*sin(phi)+n*sqrt(max(0.,1.-r*r)));
+}
+float noise2(vec2 p){
+ vec2 k=floor(p),a=fract(p);a=a*a*(3.-2.*a);
+ vec4 h=fract(sin(dot(k,vec2(41.,289.))+vec4(0.,41.,289.,330.))*43758.5453);
+ return mix(mix(h.x,h.y,a.x),mix(h.z,h.w,a.x),a.y);
+}
+float shore(vec2 p, uint field){
+ vec2 t=clamp(p-.5,vec2(0),vec2(f[53],f[54])-1.001);
+ uint w=uint(f[53]),k=uint(f[13])+uint(f[11]*f[12])+field*w*uint(f[54])+uint(t.y)*w+uint(t.x);
+ vec2 q=fract(t);
+ float coast=p.y-22.5-5.*sin(p.x/9.);
+ float outside=length(max(abs(p-vec2(f[53],f[54])*.5)-vec2(f[53],f[54])*.5,vec2(0)));
+ float sampleValue=mix(mix(f[k],f[k+1],q.x),mix(f[k+w],f[k+w+1],q.x),q.y);
+ return mix(sampleValue,field==0?coast:field==1?max(0.,.77*coast):0.,smoothstep(0.,5.,outside));
+}
+float rainFilm(uint id,vec3 p,vec3 n){
+ if(id<7||id>9)return 0.;
+ float rock=id==7?smoothstep(.15,.62,1.-n.y):1.;
+ float grain=noise2(p.xz*2.3);
+ float pooling=smoothstep(.27,.68,grain)*smoothstep(.78,.99,n.y);
+ float channels=noise2(vec2((p.x+.71*p.z)*13.+.46*grain,p.y*1.7+f[34]*f[18]*.8));
+ return mix(f[33]*(.31+.69*pooling),f[62]*(.53+.22*abs(n.y)+.25*channels),rock);
+}
+vec3 texel(uint layer,uvec2 p){
+ uint base=uint(f[14])-(5u-layer)*512u*512u;
+ return unpackUnorm4x8(floatBitsToUint(f[base+(p.y&511u)*512u+(p.x&511u)])).rgb;
+}
+vec3 groundArt(uint layer,vec2 uv){
+ vec2 p=fract(uv)*512.+511.5;
+ uvec2 k=uvec2(p);
+ vec2 a=fract(p);
+ vec3 rgb=mix(mix(texel(layer,k),texel(layer,k+uvec2(1,0)),a.x),
+              mix(texel(layer,k+uvec2(0,1)),texel(layer,k+uvec2(1)),a.x),a.y);
+ return rgb*rgb;
+}
+vec2 terrainSlope(uint i){
+ uint m=floatBitsToUint(f[15]);
+ uint k=uint(f[14])+6u*floatBitsToUint(f[m+uint(f[m-1])+i]);
+ return vec2(f[k+3],f[k+4]);
+}
+vec3 finish(uint hit,vec3 p,vec3 n){
+ uint paint=material(hit),id=paint&255;
+ vec3 c=unpackUnorm4x8(paint>>8).rgb;
+ if(id==7 || id==8 || id==9){
+  vec2 st=p.xz+vec2(.53,.31)*p.y;
+  float broad=noise2(st*.92),grain=noise2(st*16.);
+  vec3 sand=mix(vec3(.535,.239,.074),vec3(.918,.563,.251),broad);
+  float edge=shore(p.xz,0);
+  float bank=smoothstep(-1.7,.0,edge);
+  sand*=mix(vec3(1.),vec3(.57,.633,.689),bank*.9);
+  float meadow=(1.-smoothstep(.05,2.2,abs(edge)))*smoothstep(.42,.71,broad+.18*grain);
+  if(p.z<22.||p.x>57.)sand=mix(sand,vec3(.18,.266,.058),meadow);
+  float seam=noise2(vec2((p.x+p.z)*1.3,p.y*4.)+.32*grain);
+  float beds=.88+.12*sin(p.y*52.+noise2(st*5.)*4.);
+  vec3 stone=beds*mix(vec3(.186,.114,.078),vec3(.693,.505,.359),.56*broad+.44*seam);
+  float rock=id==7?smoothstep(.15,.62,1.-n.y):1.;
+  if(id==8&&!fullHD())stone*=mix(vec3(1.11,.544,.321),vec3(1.,1.05,1.08),smoothstep(29.,42.,p.x));
+  if(fullHD()){
+   vec2 uv=p.xz+.13*vec2(grain,broad);
+   vec3 fine=groundArt(0u,uv/7.7);
+   vec3 wet=groundArt(4u,uv/6.1);
+   vec3 gravel=groundArt(3u,uv/2.25);
+   float edgeWet=smoothstep(-.89,.16,edge+.28*(grain-.5));
+   vec3 base=mix(fine,wet,edgeWet*.72);
+   sand=mix(mix(vec3(.89,.534,.228),vec3(.51,.293,.133),edgeWet),base,.51);
+   sand*=.9+.15*grain+.1*broad;
+   if(p.z<22.||p.x>57.)sand=mix(sand,vec3(.174,.186,.044),meadow*.65);
+   if(id==7)sand=mix(sand,gravel*.86,smoothstep(.06,.94,c.b+.24*(grain-.5)));
+   float grit=noise2(st*91.);
+   float ripple=sin(p.x*36.+p.z*15.+broad*10.+grain*.65);
+   sand*=.81+.31*grit+.035*ripple+.08*noise2(st*44.);
+   vec2 wall=vec2(p.x+.77*p.z,p.y);
+   float flutes=noise2(wall*vec2(11.,1.4)+.34*grain);
+   float recess=1.-smoothstep(.01,.095,abs(flutes-.52));
+   vec3 q=p+vec3(.17*p.y,.07*p.x,.12*p.y)+.017*grain;
+   vec3 weights=pow(abs(n),vec3(4.));
+   weights/=max(.001,dot(weights,vec3(1)));
+   vec3 rockTex=groundArt(1u,q.zy/vec2(1.75,3.4))*weights.x+
+      groundArt(2u,q.xz/2.7)*weights.y+groundArt(1u,q.xy/vec2(1.75,3.4))*weights.z;
+   float dip=.16*sin(.76*p.x+.47*p.z)+.063*sin(1.68*p.z-.31*p.x);
+   float strata=(p.y+dip+.078*(grain-.5))*3.3;
+   float line=1.-smoothstep(.01,.12,abs(fract(strata)-.5));
+   float contact=p.x+2.4*sin(.36*p.z+.12*p.x)+1.1*sin(.71*p.x-.48*p.z)+.57*(p.z-9.);
+   float iron=f[55]>1.5?1.-smoothstep(33.,46.,contact):f[55];
+   if(id==8)rock=1.;
+   vec3 tint=mix(vec3(.463,.364,.29),vec3(.69,.56,.44),max(0.,n.y));
+   stone=mix(tint,rockTex,.48)*(.80+.23*grit+.19*flutes-.18*recess-.13*line);
+   if(id==8)stone*=mix(vec3(1.),vec3(1.18,.49,.295),iron);
+   if(id==9)stone*=mix(vec3(.55,.47,.39),vec3(1.18,1.08,.95),grain);
+  }
+  return mix(sand,stone,rock)*(.86+.23*grain)*mix(vec3(1.),vec3(.52,.61,.69),rainFilm(id,p,n));
+ }
+ if(id<=2){
+  vec3 leaf=mix(vec3(.054,.133,.026),vec3(.28,.437,.067),clamp(c.g,.0,1.));
+  if(fullHD()){
+   float veins=noise2((p.xz+p.y*.61)*73.);
+   leaf*=vec3(1.12,.96,.83)*(.74+.35*veins+.18*c.g);
+   if(c.r>c.g*1.09)return vec3(.214,.109,.046)*(.65+.75*noise2(vec2((p.x+p.z)*47.,p.y*6.)));
+  }
+  return c.r>c.g*1.09?vec3(.242,.127,.052):leaf;
+ }
+ if(id==10)return mix(vec3(.073,.153,.02),vec3(.32,.39,.07),noise2(p.xz*5.));
+ if(id==11)return vec3(.047,.115,.082);
+ if(id==12)return vec3(.91,.49,.121);
+ if(id==13||id==15)return vec3(.094,.42,.393);
+ if(id==14)return vec3(.293,.12,.03);
+ if(id==4)return vec3(.537,.276,.124);
+ if(id==5)return vec3(.279,.152,.07);
+ return dot(c,c)>.015?max(c*c,vec3(.025)):(id==3?vec3(.78,.833,.82):vec3(.141,.102,.068));
+}
+vec3 sky(vec3 d){
+ return mix(vec3(.74,.82,.88),vec3(.296,.476,.764),max(0.,d.y))*(.77-.25*f[34])*(1.-.43*f[60]);
+}
+vec3 sunlight(){
+ return mix(vec3(1.91,1.64,1.35),vec3(.81,.53,.325),1.-smoothstep(.05,.65,f[4]))*(1.-.78*f[34])*(1.-.71*f[60]);
+}
+vec3 previousVertex(uint i){
+ uint m=floatBitsToUint(f[15]),v=3*(uint(f[16])+floatBitsToUint(f[m+uint(f[m-1])+i]));
+ return vec3(pos[v],pos[v+1],pos[v+2]);
+}
+vec2 project(vec3 p,uint k){
+ vec3 rel=p-triple(k);
+ vec2 xy=vec2(dot(rel,triple(k+3)),-dot(rel,triple(k+6)));
+ return xy*((fullHD()?540.:270.)/(f[k+12]*(f[19]>.5?1.:max(.01,dot(rel,triple(k+9))))));
+}
+// Thin leaf tissue transmits warm green light. Bark and rock stay opaque.
+bool leafFace(uint hit){
+ uint paint=material(hit),kind=paint&255;
+ vec3 c=unpackUnorm4x8(paint>>8).rgb;
+ return kind==10 || ((kind==1||kind==2) && c.r<=c.g*1.09);
+}
+vec3 canopyLight(vec3 origin,vec3 dir){
+ vec3 flux=vec3(1.);
+ for(int layer=0;layer<3;layer++){
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,255,origin,.001,dir,52.);
+  while(rayQueryProceedEXT(q)){}
+  if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT)return flux;
+  uint hit=1+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)+rayQueryGetIntersectionPrimitiveIndexEXT(q,true);
+  if(!leafFace(hit))return vec3(0.);
+  flux*=vec3(.32,.43,.18);
+  origin+=dir*(rayQueryGetIntersectionTEXT(q,true)+.001);
+ }
+ return vec3(0.);
+}
+float priorDepth=1.;
+uint primaryKind=0u;
+vec3 evaluatePath(vec3 origin, vec3 dir, int depth, bool camera, out float z, out vec2 mv,out vec3 pigment){
+ vec3 sum=vec3(0),weight=vec3(1);
+ z=1.;mv=vec2(0);pigment=vec3(1);
+ for(int stepNo=0;stepNo<depth;stepNo++){
+  rayQueryEXT ray;
+  rayQueryInitializeEXT(ray,scene,gl_RayFlagsOpaqueEXT,255,origin,.003,dir,210.);
+  while(rayQueryProceedEXT(ray)){}
+  bool found=rayQueryGetIntersectionTypeEXT(ray,true)!=gl_RayQueryCommittedIntersectionNoneEXT;
+  float distance=found?rayQueryGetIntersectionTEXT(ray,true):210.;
+  vec3 x=origin+dir*distance;
+  bool water=dir.y<-.001 && origin.y>f[17] && x.y<f[17];
+  if(water){
+   vec2 patchPos=origin.xz+dir.xz*((f[17]-origin.y)/dir.y);
+   water=shore(patchPos,0)+.3*(noise2(patchPos*2.)-.5)>.0;
+  }
+  if(water){
+   distance=(f[17]-origin.y)/dir.y;
+   x=origin+dir*distance;
+  }
+  if(!found&&!water){sum+=weight*sky(dir);break;}
+  uint tri=found?rayQueryGetIntersectionInstanceCustomIndexEXT(ray,true)+rayQueryGetIntersectionPrimitiveIndexEXT(ray,true):0;
+  mat4x3 basis=mat4x3(1.);
+  if(found)basis=rayQueryGetIntersectionObjectToWorldEXT(ray,true);
+  uint base=3*tri;
+  if(stepNo==0 && camera){
+   float linearDepth=max(.025,dot(x-triple(20),triple(29)));
+   z=clamp(1.-.025/linearDepth,0.,1.);
+   primaryKind=water?16u:(material(tri+1)&255u);
+   if(f[39]<.5){
+    vec3 prev=x;
+    if(!water){
+     vec2 uv=rayQueryGetIntersectionBarycentricsEXT(ray,true);
+     prev=(1.-uv.x-uv.y)*previousVertex(base)+uv.x*previousVertex(base+1)+uv.y*previousVertex(base+2);
+     uint row=floatBitsToUint(f[61])+12u*rayQueryGetIntersectionInstanceIdEXT(ray,true);
+     prev=vec3(dot(triple(row),prev)+f[row+3],dot(triple(row+4),prev)+f[row+7],dot(triple(row+8),prev)+f[row+11]);
+    }
+    priorDepth=1.-.025/max(.025,dot(prev-triple(40),triple(49)));
+    mv=project(prev,40)-project(x,20);
+   }
+  }
+  if(water){
+   float t=f[18];
+   vec2 flow=x.xz+vec2(.22,-.11)*t;
+   float gust=noise2(flow*1.77);
+   vec2 waves=.016*vec2(sin(x.x*8.+x.z*3.+t*1.4+gust*3.),sin(x.z*17.-x.x*2.-t*1.2+gust*4.));
+   waves+=.046*(vec2(noise2(flow*4.7),noise2(x.zx*3.2-.27*t))-.5);
+   vec2 r=fract(x.xz*2.4)-.5;
+   float ring=length(r)-.35*fract(t*1.6+noise2(floor(x.xz*2.4)));
+   waves+=f[34]*r*.58*exp(-ring*ring*1100.);
+   vec3 n=normalize(vec3(waves.x,1.,waves.y));
+   float fres=.085+.915*pow(1.-clamp(dot(n,-dir),0.,1.),5.);
+   float pond=1.-smoothstep(4.,6.,length(x.xz-vec2(12.5,9.5)));
+   float inland=clamp(shore(x.xz,2),0.,1.);
+   float stream=inland*smoothstep(6.5,10.,x.z);
+   float lake=inland-stream;
+   float silt=clamp(.10+.16*(noise2(x.xz*.83)-.5)+.19*f[34],0.,.45);
+   vec3 loss=mix(vec3(1.21,.52,.39),vec3(1.22,.56,.74),pond);
+   loss=mix(loss,vec3(1.38,.64,1.14),lake);
+   loss=mix(loss,vec3(1.72,.93,1.14)*(1.+silt),stream);
+   float deep=max(0.,shore(x.xz,1));
+   sum+=weight*f[34]*vec3(.18,.226,.249)*exp(-ring*ring*2750.)*(1.-smoothstep(.19,.35,length(r)));
+   vec3 through=refract(dir,n,1./1.333);
+   rayQueryEXT bottom;
+   rayQueryInitializeEXT(bottom,scene,gl_RayFlagsOpaqueEXT,255,x-.002*n,.001,through,14.);
+   while(rayQueryProceedEXT(bottom)){}
+   vec3 scatter=mix(vec3(.009,.18,.34),vec3(.013,.215,.20),pond);
+   scatter=mix(scatter,vec3(.017,.153,.135),lake);
+   scatter=mix(scatter,mix(vec3(.025,.203,.167),vec3(.29,.27,.126),silt),stream);
+   if(fullHD()){
+    float shallow=exp(-deep*1.72);
+    scatter=mix(scatter,vec3(.102,.47,.355),shallow);
+    float caustic=abs(noise2(flow*6.)+noise2((x.xz-flow*.23)*9.)-1.);
+    scatter*=.92+shallow*(.12+.37*exp(-caustic*30.));
+   }
+   vec3 bed=scatter;
+   if(rayQueryGetIntersectionTypeEXT(bottom,true)!=gl_RayQueryCommittedIntersectionNoneEXT){
+    float travel=rayQueryGetIntersectionTEXT(bottom,true);
+    uint id=1+rayQueryGetIntersectionInstanceCustomIndexEXT(bottom,true)+rayQueryGetIntersectionPrimitiveIndexEXT(bottom,true);
+    vec3 at=x+through*travel;
+    float path=max(travel,deep*mix(.72,.86,pond));
+    vec3 transmittance=exp(-loss*path*(1.+.17*f[34]));
+    vec3 floorColour=finish(id,at,vec3(0,1,0))*vec3(.89,1.15,1.23);
+    if((material(id)&255)==11){
+     transmittance=exp(-loss*travel*.50);
+     if(stepNo==0)primaryKind=11u;
+    }else{
+     float net=abs(noise2(at.xz*4.2+.19*t)+noise2(at.zx*5.3-.14*t)-1.);
+     floorColour*=mix(vec3(1.),vec3(.68,1.01,1.13),smoothstep(.05,.78,path));
+     floorColour*=1.+.24*exp(-net*32.-path)*(1.-.8*f[34]);
+    }
+    bed=mix(scatter,floorColour,transmittance);
+    if(fullHD() && (material(id)&255)!=11){
+     float shoreBlend=smoothstep(.0,.63,shore(x.xz,0)+.095*(noise2(x.xz*17.)-.5));
+     bed=mix(floorColour*vec3(1.07,.91,.77),bed,shoreBlend);
+     fres*=.12+.88*shoreBlend;
+    }
+   }
+   vec3 sun=normalize(triple(3));
+   float vis=.48+.52*canopyLight(x+vec3(0,.008,0),sun).g;
+   if(stepNo==0) pigment=bed;
+   float sparkle=pow(max(0.,dot(reflect(dir,n),sun)),230.);
+   sum+=weight*((1.-fres)*bed*(.4+vis*max(.0,sun.y))+vis*sunlight()*sparkle*.68);
+   weight*=fres;
+   origin=x+.008*n;dir=reflect(dir,n);
+   continue;
+  }
+  vec3 a=vertexAt(base);
+  vec3 normal=cross(basis*vec4(vertexAt(base+1)-a,0.),basis*vec4(vertexAt(base+2)-a,0.));
+  if(length(normal)<1.e-10)break;
+  vec3 n=faceforward(normalize(normal),dir,normal);
+  uint sid=material(tri+1)&255;
+  vec3 geometric=n;
+  if(fullHD() && (sid==7||sid==8)){
+   vec2 b=rayQueryGetIntersectionBarycentricsEXT(ray,true);
+   vec2 h=terrainSlope(base)*(1.-b.x-b.y)+terrainSlope(base+1)*b.x+terrainSlope(base+2)*b.y;
+   vec3 smoothN=vec3(h.x,sign(n.y)*sqrt(max(0.,1.-dot(h,h))),h.y);
+   if(dot(smoothN,n)>.48 && dot(smoothN,dir)<0.)n=normalize(mix(n,smoothN,.84));
+  }
+  vec3 albedo=finish(tri+1,x,n);
+  if(stepNo==0)pigment=albedo;
+  uint surfaceId=material(tri+1)&255;
+  origin=x+geometric*((surfaceId==1||surfaceId==10)?.0012:.004);
+  vec3 sun=normalize(triple(3));
+  vec3 light=normalize(sun+.027*hemisphere(sun));
+  bool thin=leafFace(tri+1);
+  float incidence=dot(n,light);
+  float cosine=max(0.,incidence);
+  if(stepNo==0 && thin){
+   float wrap=max(0.,(incidence+.34)/1.34);
+   vec3 tissue=vec3(1.09,1.03,.68)*.52*max(0.,-incidence);
+   vec3 side=x+geometric*(incidence>=0.?.0014:-.0014);
+   sum+=weight*albedo*(wrap+tissue)*sunlight()*canopyLight(side,light);
+  }else if(cosine>0.){
+   vec3 flux=stepNo==0?canopyLight(origin,light):vec3(traceRay(origin,light,true)==0?1.:0.);
+   sum+=weight*albedo*cosine*sunlight()*flux;
+  }
+  float film=rainFilm(surfaceId,x,n);
+  float fresnel=.025+.975*pow(1.-clamp(-dot(dir,n),0.,1.),5.);
+  float spec=film*fresnel;
+  if(rnd()<spec){
+   dir=normalize(mix(reflect(dir,n),hemisphere(n),mix(.34,.045,film)));
+   weight*=.98;
+  }else{
+   if(thin && rnd()<.28){
+    origin=x-geometric*.0014;
+    dir=hemisphere(-n);
+    weight*=albedo*vec3(1.16,1.22,.8);
+   }else{
+    dir=hemisphere(n);
+    weight*=albedo;
+   }
+  }
+  if(stepNo>=2){
+   float prob=clamp(max(weight.x,max(weight.y,weight.z)),.15,.95);
+   if(rnd()>prob)break;
+   weight/=prob;
+  }
+ }
+ return sum;
+}
+vec3 tone(vec3 x){
+ x=max(vec3(0),x*.43);
+ return sqrt(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.));
+}
+void cameraPath(uvec2 j){
+ uint wpx=width(),hpx=wpx*9/16,N=wpx*hpx;
+ if(j.y>=hpx)return;
+ uint i=j.y*wpx+j.x;
+ vec2 screen=vec2(j)+.5+vec2(f[37],f[38])*(fullHD()?.54:1.)-vec2(wpx,hpx)*.5;
+ vec3 offset=(screen.x*triple(23)-screen.y*triple(26))*(2.*f[32]/float(hpx));
+ vec3 org=triple(20)+(f[19]>.5?offset:vec3(0));
+ vec3 dir=normalize(triple(29)+(f[19]>.5?vec3(0):offset));
+ float z;vec2 mv;vec3 albedo;
+ vec3 c=evaluatePath(org,dir,5,true,z,mv,albedo);
+ if(f[35]<1.5){
+  float zd;vec2 velocity;vec3 diffuse;
+  c=.5*(c+evaluatePath(org,dir,5,true,zd,velocity,diffuse));
+ }
+ if(fullHD()){
+  float haze=smoothstep(.0,1.,f[60])*(.57+.26*noise2(screen*.004+f[18]*.55));
+  c=mix(c,vec3(.98,.57,.245),haze);
+  vec2 rain=vec2(screen.x+.19*screen.y,screen.y+f[18]*730.);
+  float drops=step(.975,noise2(floor(rain/vec2(1.1,19.))))*f[34];
+  c=mix(c,vec3(.091,.137,.235),f[34]*.17);
+  c+=drops*.42*vec3(.75,.84,.95);
+ }
+ pixels[N+i]=floatBitsToUint(z);
+ pixels[2*N+i*2]=floatBitsToUint(mv.x);pixels[2*N+i*2+1]=floatBitsToUint(mv.y);
+ pixels[4*N+i]=packUnorm4x8(vec4(tone(c),1));
+ pixels[5*N+i]=packUnorm4x8(vec4(albedo,fullHD()?float(primaryKind)/255.:1.));
+ if(fullHD())pixels[12*N+i]=floatBitsToUint(priorDepth);
+}
+void resolve(uvec2 j){
+ uint wpx=width(),hpx=wpx*9/16,N=wpx*hpx;
+ if(j.y>=hpx)return;
+ uint i=j.y*wpx+j.x;
+ vec3 c=vec3(0);float total=0.;
+ uint guide=pixels[5*N+i],kind=guide>>24;
+ vec3 a=unpackUnorm4x8(guide).rgb;
+ vec3 moment=vec3(0.);
+ float d=uintBitsToFloat(pixels[N+i]);
+ for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+  ivec2 p=clamp(ivec2(j)+ivec2(x,y),ivec2(0),ivec2(wpx,hpx)-1);
+  uint k=uint(p.y)*wpx+uint(p.x);
+  uint nearGuide=pixels[5*N+k];
+  if((nearGuide>>24)!=kind)continue;
+  vec3 delta=unpackUnorm4x8(nearGuide).rgb-a;
+  float diff=(uintBitsToFloat(pixels[N+k])-d)*8500.;
+  float w=exp(-dot(delta,delta)*95.-diff*diff-.32*float(x*x+y*y));
+  vec3 tap=unpackUnorm4x8(pixels[4*N+k]).rgb;
+  c+=w*tap;moment+=w*tap*tap;total+=w;
+ }
+ vec3 filtered=c/total;
+ if(fullHD()){
+  // Alternating colour, depth and material histories. No reading this frame's writes.
+  uint current=(6u+3u*(uint(f[36])&1u))*N;
+  uint last=15u*N-current;
+  vec2 velocity=vec2(uintBitsToFloat(pixels[2*N+2*i]),uintBitsToFloat(pixels[2*N+2*i+1]));
+  vec2 q=vec2(j)+velocity;
+  float count=1.;
+  vec3 deviation=sqrt(max(vec3(0.),moment/total-filtered*filtered));
+  vec3 raw=unpackUnorm4x8(pixels[4*N+i]).rgb;
+  filtered=mix(filtered,raw,.12);
+  if(f[39]<.5 && all(greaterThanEqual(q,vec2(0))) && all(lessThan(q,vec2(wpx,hpx)-1.))){
+   float expected=uintBitsToFloat(pixels[12*N+i]);
+   float threshold=max(.000001,abs(1.-expected)*.017);
+   vec2 frac=fract(q);
+   vec4 history=vec4(0.);
+   float support=0.;
+   for(uint b=0;b<4;b++){
+    uvec2 ofs=uvec2(b&1u,b>>1);
+    uvec2 old=uvec2(q)+ofs;
+    uint k=last+old.y*wpx+old.x;
+    uint paint=pixels[k+2*N];
+    if((paint>>24)!=kind)continue;
+    vec2 blend=mix(1.-frac,frac,vec2(ofs));
+    float distance=abs(expected-uintBitsToFloat(pixels[k+N]));
+    vec3 diff=unpackUnorm4x8(paint).rgb-a;
+    float weight=blend.x*blend.y*(1.-smoothstep(.45,2.,distance/threshold))*exp(-5.*dot(diff,diff));
+    history+=weight*unpackUnorm4x8(pixels[k]);
+    support+=weight;
+   }
+   if(support>.045){
+    history/=support;
+    float motion=smoothstep(.35,14.,length(velocity));
+    float cap=mix(24.,14.,motion);
+    if(kind==16u)cap=mix(8.,5.,motion);
+    if(kind==11u||kind==3u||kind>=12u&&kind<16u)cap=3.;
+    vec3 radius=clamp(deviation*2.1+.086,vec3(.06),vec3(.23));
+    vec3 delta=history.rgb-filtered;
+    vec3 ratio=abs(delta)/radius;
+    float drift=max(ratio.x,max(ratio.y,ratio.z));
+    float valid=smoothstep(.01,.39,support)*(1.-smoothstep(1.6,4.,drift));
+    count+=valid*min(cap,history.a*255.);
+    filtered+=delta*(1.-1./count)/max(1.,drift);
+   }
+  }
+  // At a thin silhouette a subpixel shift can swap surface IDs.
+  // Only admit a short, bounded coverage history when the local edge is stable.
+  if(count<1.25 && f[39]<.5 && kind!=11u && all(greaterThanEqual(q,vec2(0))) && all(lessThan(q,vec2(wpx,hpx)-1.))){
+   uvec2 at=uvec2(q+.5);
+   vec3 prior=unpackUnorm4x8(pixels[last+at.y*wpx+at.x]).rgb;
+   filtered+=clamp(prior-filtered,vec3(-.24),vec3(.24))*.58;
+  }
+  pixels[current+2*N+i]=guide;
+  pixels[current+i]=packUnorm4x8(vec4(filtered,count/255.));
+  pixels[current+N+i]=floatBitsToUint(d);
+ }
+ pixels[i]=packUnorm4x8(vec4(filtered,1.));
+}
+void main(){
+ if(mode==0){deform((gl_WorkGroupID.x+256*gl_WorkGroupID.y)*64+gl_LocalInvocationIndex);return;}
+ uvec2 j=gl_GlobalInvocationID.xy;
+ seed=(j.x+1137*j.y)^((uint(f[36])+1)*9187231u);
+ if(mode==2){cameraPath(j);return;}
+ if(mode==3){resolve(j);return;}
+ vec2 xz=vec2(f[6],f[7])+((vec2(j)+.5)/640.-.5)*f[8];
+ float h=max(heightAt(xz),f[17]);
+ vec3 p=vec3(xz.x,h+.018,xz.y);
+ vec3 view=normalize(f[19]>.5?triple(0):triple(0)-p);
+ vec3 dir=reflect(-view,vec3(0,1,0));
+ vec3 sun=normalize(triple(3));
+ float occ=0.;
+ for(int i=0;i<4;i++){
+  vec3 r=normalize(sun+vec3((i&1)==0?-.009:.009,0,i<2?-.009:.009));
+  uint hit=traceRay(p,r,true);
+  occ+=hit==0?0.:((material(hit)&255)<=2?.18:.25);
+ }
+ mat4x3 basis;
+ uint hit=traceRay(p,dir,false,basis);
+ uint paint=material(hit),id=paint&255;
+ vec3 rgb=unpackUnorm4x8(paint>>8).rgb;
+ vec3 tint=id==0?vec3(0):id==10?vec3(.21,.31,.061):id<=2?vec3(.155,.241,.092):id==3?vec3(.78,.8,.77):id==4?vec3(.71,.461,.244):id==5?vec3(.42,.3,.2):id==6?vec3(.337,.302,.248):id==7?vec3(.75,.51,.3):vec3(.48,.326,.21);
+ if(hit!=0){
+  if(dot(rgb,rgb)>.002 && (id==1||id==2||id==3||id==6)) tint=mix(tint,rgb,.58);
+  uint base=(hit-1)*3;
+  vec3 a=vertexAt(base);
+  vec3 normal=cross(basis*vec4(vertexAt(base+1)-a,0.),basis*vec4(vertexAt(base+2)-a,0.));
+  normal/=max(1e-10,length(normal));
+  tint*=.69+.39*max(0.,dot(faceforward(normal,dir,normal),sun));
+ }
+ pixels[j.y*640+j.x]=packUnorm4x8(vec4(tint,occ));
+ if(((j.x|j.y)&1)==0){
+  vec3 gi=vec3(0);
+  vec3 n=normalize(vec3(heightAt(xz-vec2(.08,0))-heightAt(xz+vec2(.08,0)),.16,heightAt(xz-vec2(0,.08))-heightAt(xz+vec2(0,.08))));
+  for(int k=0;k<3;k++){
+   float z;vec2 mv;vec3 a;
+   gi+=evaluatePath(p,hemisphere(n),3,false,z,mv,a);
+  }
+  uint giIndex=640*640+(j.y/2)*320+j.x/2;
+  vec3 light=clamp(gi/4.5,vec3(0),vec3(1));
+  if(f[39]<.5)light=mix(light,unpackUnorm4x8(pixels[giIndex]).rgb,.78);
+  pixels[giIndex]=packUnorm4x8(vec4(light,1.));
+ }
+}

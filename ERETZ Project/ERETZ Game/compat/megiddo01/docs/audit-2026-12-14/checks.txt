@@ -1,0 +1,62 @@
+base-town.txt
+CHECK size=80x24 name= houses=56 init_ms=5958
+CHECK classic_flat_errors=[0, 9]
+CHECK save_ms=3 bytes=31411
+CHECK load_ms=11 replaced=true
+CHECK 36 months identical
+CHECK DONE
+fix-town.txt
+CHECK size=80x24 name= houses=56 init_ms=4751
+CHECK classic_flat_errors=[0, 0]
+CHECK save_ms=2 bytes=31411
+CHECK load_ms=10 replaced=true
+CHECK 36 months identical
+CHECK DONE
+orig14-etzion_gever.txt
+CHECK size=280x280 name=etzion_gever houses=0 init_ms=8169
+CHECK classic_flat_errors=[0, 9]
+CHECK save_ms=6 bytes=732574
+CHECK load_ms=37 replaced=true
+CHECK DONE
+orig14-giva_relief.txt
+CHECK size=140x140 name=giva_relief houses=0 init_ms=3431
+CHECK classic_flat_errors=[0, 9]
+CHECK save_ms=1 bytes=79221
+CHECK load_ms=7 replaced=true
+CHECK DONE
+orig14-megiddo.txt
+CHECK size=140x140 name=megiddo houses=0 init_ms=3458
+CHECK classic_flat_errors=[0, 9]
+CHECK save_ms=2 bytes=184005
+CHECK load_ms=11 replaced=true
+CHECK DONE
+orig14-sea-stand.txt
+CHECK size=64x64 name=more_stend houses=0 init_ms=2789
+CHECK classic_flat_errors=[0, 9]
+CHECK save_ms=1 bytes=17203
+CHECK load_ms=4 replaced=true
+CHECK DONE
+patch14-etzion_gever.txt
+CHECK size=280x280 name=etzion_gever houses=0 init_ms=8178
+CHECK classic_flat_errors=[0, 0]
+CHECK save_ms=6 bytes=732574
+CHECK load_ms=35 replaced=true
+CHECK DONE
+patch14-giva_relief.txt
+CHECK size=140x140 name=giva_relief houses=0 init_ms=3455
+CHECK classic_flat_errors=[0, 0]
+CHECK save_ms=1 bytes=79221
+CHECK load_ms=7 replaced=true
+CHECK DONE
+patch14-megiddo.txt
+CHECK size=140x140 name=megiddo houses=0 init_ms=3456
+CHECK classic_flat_errors=[0, 0]
+CHECK save_ms=2 bytes=184005
+CHECK load_ms=11 replaced=true
+CHECK DONE
+patch14-sea-stand.txt
+CHECK size=64x64 name=more_stend houses=0 init_ms=2779
+CHECK classic_flat_errors=[0, 0]
+CHECK save_ms=1 bytes=17203
+CHECK load_ms=4 replaced=true
+CHECK DONE
