@@ -1,0 +1,26 @@
+{
+	"title": "Хеврон",
+	"size": 140,
+	"climate": "hills",
+	"seed": 7,
+	"soil": 50,
+	"bands": [886.0, 906.0, 926.0, 946.0],
+	"ground": {"steep": 5.5, "crags": 0.25, "woods_from": 2, "woods_base": 0.3, "woods_per_level": 0.06},
+	"places": [
+		{"name": "tel", "label": "Тель-Хеврон (Тель-Румейда)", "at": [31.5242, 35.1017], "mark": "d02020"},
+		{"name": "spring", "label": "Родник Эйн-Джудейда", "at": [31.5246, 35.1034], "mark": "1848d0"},
+		{"name": "pool", "label": "Водоём Хеврона (2 Цар. 4:12)", "at": [31.5229, 35.1090], "mark": "58b8e8"},
+		{"name": "cave", "label": "Пещера Махпела", "at": [31.5247, 35.1108], "mark": "ffffff"}
+	],
+	"roads": [["@south", "@north"], ["@main", "tel"], ["@main", "cave"]],
+	"springs": ["spring"],
+	"pools": ["pool"],
+	"outcrops": ["cave"],
+	"old": {"attempts": 4000, "items": [
+		{"type": "vineyard", "around": "tel", "reach": 34, "keep_off": 12, "apart": 14, "min_level": 1},
+		{"type": "vineyard", "around": "tel", "reach": 34, "keep_off": 12, "apart": 14, "min_level": 1},
+		{"type": "vineyard", "around": "tel", "reach": 34, "keep_off": 12, "apart": 14, "min_level": 1},
+		{"type": "olive_grove", "around": "tel", "reach": 34, "keep_off": 12, "apart": 14, "min_level": 1},
+		{"type": "olive_grove", "around": "tel", "reach": 34, "keep_off": 12, "apart": 14, "min_level": 1}
+	]}
+}

@@ -14,7 +14,10 @@ const Water = preload("res://sim/water.gd")
 
 
 ## Завершает текущий месяц мира и переводит календарь. Возвращает итоги месяца.
+const CisternMonth = preload("res://giva8/sim/month.gd")
 static func advance(world: RefCounted) -> Dictionary:
+	if world.SAVE_VERSION == 8:
+		return CisternMonth.advance(world)
 	var m: int = world.month
 	var rep := {
 		"arrived": 0, "left_thirst": 0, "left_hunger": 0,
@@ -1061,6 +1064,8 @@ static func _immigration(world: RefCounted, rep: Dictionary, house_ids: Array) -
 
 ## Беды города для панели: пары [ключ перевода, число]. Пусто — всё спокойно.
 static func troubles(world: RefCounted) -> Array:
+	if world.SAVE_VERSION == 8:
+		return CisternMonth.troubles(world)
 	var list := []
 	var rep: Dictionary = world.report
 	var no_road := 0

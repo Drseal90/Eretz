@@ -36,7 +36,7 @@ static func put(kind:String,payload,validate:Callable)->bool:
 	if not validate.call(payload): return false
 	var folder=ROOT+kind+"/"
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))!=OK: return false
-	var raw=var_to_bytes({"magic":MAGIC,"schema":SCHEMA,"build":115,"kind":kind,"payload":payload})
+	var raw=var_to_bytes({"magic":MAGIC,"schema":SCHEMA,"build":116,"kind":kind,"payload":payload})
 	if raw.size()>LIMIT or raw.size()<16: return false
 	var seq=int(Time.get_unix_time_from_system()*1000000)
 	var old=names(kind)

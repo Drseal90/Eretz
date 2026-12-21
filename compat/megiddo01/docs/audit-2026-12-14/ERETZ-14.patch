@@ -1,0 +1,26 @@
+diff --git a/main.gd b/main.gd
+index daac229..5c6612d 100644
+--- a/main.gd
++++ b/main.gd
+@@ -474,6 +474,8 @@ func _set_3d(on: bool) -> void:
+ 		if seen != Iso.NO_CELL:
+ 			world3d.focus(seen, true)
+ 	elif world.in_bounds(world3d.seen_cell()):
++		# Compute the flat map center without the 3D projection.
++		relief.lens = null
+ 		camera.position = relief.center(world3d.seen_cell())
+ 	_mode3d = on
+ 	_orbiting = false
+diff --git a/tests/run_tests.gd b/tests/run_tests.gd
+index 3b89a5c..3f2b4b6 100644
+--- a/tests/run_tests.gd
++++ b/tests/run_tests.gd
+@@ -4671,7 +4671,7 @@ func _test_hybrid() -> void:
+ 	land._sync_reach()
+ 	_check(full.visible and light.visible and full.visibility_range_end == 46.0 and light.visibility_range_begin == 46.0,
+ 		"гибрид: с перспективой копии снова меняются по расстоянию до камеры")
+-	for group: Node3D in [land._plants, land._stones, land._fauna]:
++	for group: Node3D in [land._plants, land._stones, land._grass, land._fauna]:
+ 		group.free()
+ 	land.free()
+ 

@@ -254,7 +254,23 @@ static func silt_from(type: String, gained: int) -> int:
 
 
 ## Сколько кувшинов вмещает хранилище с учётом ила.
-static func capacity(world: RefCounted, id: int) -> int:
+# В формате 8 сеть желобов хранит источник и направление каждого стока.
+const RainNetwork = preload("res://sim/rain_network.gd")
+static func networks(world: RefCounted) -> Dictionary:
+	return RainNetwork.networks(world)
+static func catch_of(world: RefCounted, c: Vector2i) -> int:
+	return RainNetwork.catch_of(world, c)
+static func receiver_of(world: RefCounted, id: int) -> int:
+	return RainNetwork.receiver_of(world, id)
+static func source_of(world: RefCounted, c: Vector2i) -> int:
+	return RainNetwork.source_of(world, c)
+static func max_silt() -> int:
+	return RainNetwork.max_silt()
+static func capacity(world, id: int = -1) -> int:
+	if world is Dictionary:
+		return RainNetwork.capacity(world)
+	if world.SAVE_VERSION == 8:
+		return RainNetwork.capacity(world.buildings[id])
 	var b: Dictionary = world.buildings[id]
 	return int(Balance.RAIN_STORES[b["type"]]["cap"]) - int(b["silt"])
 
