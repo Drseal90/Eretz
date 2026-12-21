@@ -46,7 +46,81 @@ func conditions81():
 		elif w.shore89[i]>0.:
 			weather_label.text+="   ·   Глубина %.2f м"%fleet.pilot.field.depth[i]
 var shot_index=0
-var slot="user://quarter90.dat" if quarter else "user://homes89.dat"
+const History=preload("res://sim/history115.gd")
+const CLASSIC=false
+var slot="quarter" if quarter else "homes"
+var history_index=-1
+
+func history_kind():
+	return ("classic90-" if CLASSIC else "district114-")+slot.sha256_text().left(16)
+
+func validate_record(data):
+	if not data is Array or data.size()!=18: return false
+	var types=[TYPE_DICTIONARY,TYPE_ARRAY,TYPE_ARRAY,TYPE_INT,TYPE_INT,TYPE_DICTIONARY,TYPE_INT,TYPE_FLOAT,TYPE_ARRAY,TYPE_BOOL,TYPE_DICTIONARY,TYPE_DICTIONARY,TYPE_DICTIONARY,TYPE_DICTIONARY,TYPE_ARRAY,TYPE_INT,TYPE_ARRAY,TYPE_DICTIONARY]
+	for i in 18:
+		if typeof(data[i])!=types[i]: return false
+	if not is_finite(data[7]) or w._read_goods(data[10])==null or not data[10].has_all(["wood","stone"]): return false
+	for key in [0,5]:
+		for i in data[key]:
+			if not i is int or i<0 or i>=w.width*w.height: return false
+	for c in data[12]:
+		var level=data[12][c]
+		if not c is Vector2i or not level is int or level<1 or level>=homes.SIDES.size(): return false
+		if c.x<0 or c.y<0 or c.x+homes.size(level)>w.width or c.y+homes.size(level)>w.height: return false
+	if not quarter: return data[17].is_empty()
+	if not data[13].get("families") is Dictionary or not data[13].get("shared89") is Dictionary: return false
+	var shared=data[13].shared89
+	if not shared.get("basins") is Dictionary: return false
+	if CLASSIC:
+		if shared.has("food"): return false
+	else:
+		if not shared.get("food") is Dictionary or not shared.food.has_all(["sites","market","academy","community"]): return false
+		if not shared.get("clock109") is Array or shared.clock109.size()!=3: return false
+		for n in shared.clock109:
+			if not (n is int or n is float) or not is_finite(n): return false
+	if data[14].size()!=5 or not data[14][3] is Array or not data[14][4] is Array: return false
+	var sea=data[17]
+	if not sea.has_all(["version","body","check","raw_size","elapsed","rate","live","air","sky","sea"]): return false
+	if not sea.raw_size is int or not sea.check is PackedByteArray: return false
+	var ocean=fleet.hydro.ocean
+	for pair in [[sea.sea,ocean.SEA_KEYS],[sea.air,ocean.AIR_KEYS],[sea.sky,ocean.SKY_KEYS]]:
+		if not pair[0] is Dictionary: return false
+		for k in pair[1]:
+			if not pair[0].has(k): return false
+	return ocean.decode89(sea)!=null
+
+func legacy_source():
+	if slot!="quarter" and slot!="homes": return ""
+	if not quarter: return History.legacy("ERETZ_Z90_TOWN" if CLASSIC else "ERETZ_Z101_TOWN","homes89.dat")
+	return History.legacy("ERETZ_Z90_TOWN","quarter90.dat") if CLASSIC else "res://district114.dat"
+
+func read_legacy():
+	var source=legacy_source()
+	if source=="" or not FileAccess.file_exists(source): return null
+	var file=FileAccess.open(source,FileAccess.READ)
+	if not file or file.get_length()<8 or file.get_length()>History.LIMIT: return null
+	if file.get_32()!=file.get_length()-4: return null
+	file.seek(0)
+	var payload=file.get_var(false)
+	file.close()
+	return payload if validate_record(payload) else null
+
+func announce115(message):
+	hint.text=message
+	if not is_inside_tree(): return
+	var toast=Label.new()
+	toast.text=message
+	toast.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	toast.add_theme_font_size_override("font_size",18)
+	toast.add_theme_constant_override("outline_size",6)
+	toast.add_theme_color_override("font_outline_color",Color.BLACK)
+	add_child(toast)
+	toast.position=Vector2(22,92)
+	var fade=toast.create_tween()
+	fade.tween_interval(3.)
+	fade.tween_property(toast,"modulate:a",0.,.4)
+	fade.tween_callback(toast.queue_free)
+
 var m=Trails.new()
 var game
 var land
@@ -197,7 +271,7 @@ func choose(value):
 		tools_row[l].modulate=Color("ffcf78") if mode==5 and l==target else Color.WHITE
 	start=-1
 	if pin: pin.hide()
-	hint.text=["Обзор","Укажите начало пути на суше","Выберите рейс для укладки покрытия","Щёлкните по воде восточной реки","Выберите рейс, чтобы остановить его","Протяните ЛКМ или укажите две точки","Снос · Зажмите ЛКМ и выделите участок","","Водозапасник 3×3"][mode]
+	hint.text=["Обзор","Укажите начало пути на суше","Выберите рейс для укладки покрытия","Щёлкните по воде восточной реки","Выберите рейс, чтобы остановить его","Протяните ЛКМ или укажите две точки","Снос · Зажмите ЛКМ и выделите участок","","Водозапасник 3×3","Еда"][mode]
 	homes.update_mode(mode==7)
 	homes.life.show_tools(mode==7 and homes.level==10)
 
@@ -242,6 +316,14 @@ func visit_plan(step):
 
 func handle(e):
 	if not ready_map or not visible: return false
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F9 and (e.shift_pressed or e.ctrl_pressed):
+		restore(e.shift_pressed and not e.ctrl_pressed,e.ctrl_pressed)
+		return true
+	if rain89 and rain89.net.food.tour.visible: return true
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F5,KEY_F9]:
+		if e.keycode==KEY_F5: save()
+		else: restore()
+		return true
 	if rain89 and rain89.net.input(self,e): return true
 	if rain89 and rain89.handle(self,e): return true
 	if quarter and fleet.input83(self,e): return true
@@ -303,7 +385,7 @@ func handle(e):
 		if e.keycode==KEY_ESCAPE and mode:
 			choose(mode if start>=0 or clearing.anchor>=0 else 0)
 			return true
-	if mode==8: return false
+	if mode in [8,9]: return false
 	if mode==7:
 		var result=homes.handle(e)
 		if result and rain89: rain89.net.refresh(self)
@@ -374,27 +456,47 @@ func save():
 		if marine.is_empty():
 			hint.text="Не удалось записать состояние моря"
 			return
-	var file=FileAccess.open(slot+".tmp",FileAccess.WRITE)
-	if not file: return
-	file.store_var([m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot(),w.treasury,fleet.ships,marine])
-	file.flush()
-	var status=file.get_error()
-	file.close()
-	if status!=OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(slot+".tmp"),ProjectSettings.globalize_path(slot))!=OK:
-		hint.text="Ошибка записи карты"
-		return
-	hint.text="Карта и ресурсы сохранены"
+	if rain89: homes.life.shared89.clock109=[carry109,worker,rain89.net.food.trade.timer]
+	var payload=[m.cells,m.lines,m.jobs,m.day,m.stock,m.bridges,m.delivered,elapsed,clearing.cleared.keys(),clearing.grid,w.harvested,clearing.objects.town_state(),homes.plots,homes.life.snapshot(),port.snapshot(),w.treasury,fleet.ships,marine]
+	if History.names(history_kind()).is_empty():
+		var old_record=read_legacy()
+		if old_record!=null and not History.put(history_kind(),old_record,validate_record):
+			announce115("Не удалось скопировать прежнюю запись")
+			return false
+	if History.put(history_kind(),payload,validate_record):
+		history_index=-1
+		announce115("Карта и ресурсы сохранены · Shift+F9 — предыдущая запись")
+		return true
+	announce115("Ошибка записи. Прежние сохранения не изменены")
+	return false
 
-func restore():
-	var source=slot
-	if not ready_map or not FileAccess.file_exists(source):
-		hint.text="Сначала сохраните сеть"
-		return
-	var file=FileAccess.open(source,FileAccess.READ)
-	if not file: return
-	var data=file.get_var()
-	file.close()
-	if not data is Array or data.size() not in [17,18]: return
+func restore(previous=false,original=false):
+	if not ready_map: return false
+	var kind=history_kind()
+	var records=History.names(kind)
+	var data=null
+	var index=-1
+	var start=maxi(1,history_index+1) if previous else 0
+	if original or (records.is_empty() and not previous):
+		data=read_legacy()
+		if data==null:
+			announce115("Нет совместимой исходной записи. Текущая игра сохранена в памяти")
+			return false
+		if not History.put(kind,data,validate_record):
+			announce115("Не удалось создать копию. Исходный файл не изменён")
+			return false
+		index=0
+	else:
+		for i in range(start,records.size()):
+			var candidate=History.read_entry(kind,records[i])
+			if validate_record(candidate):
+				data=candidate
+				index=i
+				break
+	if data==null:
+		announce115("Нет более ранней исправной записи" if previous else "Не удалось загрузить запись. Ctrl+F9 — исходная копия")
+		return false
+
 	var state89=null
 	if quarter and data.size()==18:
 		state89=fleet.hydro.ocean.decode89(data[17])
@@ -406,17 +508,26 @@ func restore():
 			if data.size()==17 and w.beach_cell(w.cell_of(i),true):
 				hint.text=w.BEACH_REFUSAL
 				return
-	if not w.load_harvest(data[10]): return
-	w.treasury=data[15]
 	if quarter:
+		# Проверить геометрию до сброса флотилии. reset() очищает и океан.
+		if not fleet.hydro.available or state89==null: return false
+		var command=PackedFloat32Array()
+		command.resize(fleet.hydro.ocean.SAVE)
+		command[0]=-89.
+		var layout=ClassDB.class_call_static("EretzBasin85","solve",command)
+		if layout.size()<6 or layout[0]!=89. or layout[2]!=state89[2] or layout[3]!=state89[3] or layout[5]!=state89[5]:
+			announce115("Рельеф сохранения несовместим с картой")
+			return false
 		fleet.restore(self,data[16])
-		if state89!=null and not fleet.hydro.ocean.restore89(self,data[17],state89):
+		if not fleet.hydro.ocean.restore89(self,data[17],state89):
 			hint.text="Рельеф сохранения несовместим с картой"
 			return
-		advance88=false
 		homes.life.daily88=false
 		homes.life.stage88=-1
+	w.load_harvest(data[10])
+	w.treasury=data[15]
 	builder.history.clear()
+	if rain89: rain89.net.food.street.release(self)
 	homes.restore({})
 	for i in m.cells:
 		if i not in m.bridges: w.roads[i]=0
@@ -446,6 +557,10 @@ func restore():
 	elapsed=data[7]
 	if data.size()>=13: homes.restore(data[12],data[13] if data.size()>13 else {})
 	if rain89:
+		var timing=homes.life.shared89.get("clock109",[0.,0.,0.])
+		carry109=timing[0]
+		worker=timing[1]
+		rain89.net.food.trade.timer=timing[2]
 		for walker in rain89.walkers: walker.actor.queue_free()
 		rain89.walkers.clear()
 		rain89.flash_time=0.
@@ -453,7 +568,9 @@ func restore():
 	for i in m.cells:
 		if m.net.has_point(i): m.refresh(i)
 	draw_map()
-	hint.text="Карта, ресурсы и берег загружены"
+	history_index=index
+	announce115("Загружена исходная копия" if original or records.is_empty() else ("Загружена предыдущая запись № %d"%(index+1) if index>0 else "Карта, ресурсы и берег загружены"))
+	return true
 
 func ground(i):
 	var p=Vector2(w.cell_of(i))+Vector2(.5,.5)
@@ -519,7 +636,9 @@ func street_center(i):
 	return p
 
 var wet_tex88:ImageTexture
-var advance88=false
+var paint109=true
+var carry109=0.
+const STEP109=.125
 func update_mud88():
 	var wet=Image.create(w.width,w.height,false,Image.FORMAT_R8)
 	for i in m.cells: wet.set_pixel(i%w.width,i/w.width,Color(m.cells[i].mud,0,0))
@@ -580,7 +699,7 @@ func draw_map(background=false):
 		var tone=Color(.48 if l==1 else (.76 if l==2 else 1.),clampf((l-3.)*.5,0.,1.),s.mud)
 		var ends=[]
 		var links=s.links.duplicate()
-		if l>=3:
+		if l>=3 and m.net.has_point(i):
 			for j in m.net.get_point_connections(i):
 				if (m.level(j)>=3 or j in m.bridges) and j not in links: links.append(j)
 		for j in links:
@@ -619,6 +738,47 @@ func animals():
 		if i!=old and old>=0 and m.net.has_point(old) and m.net.has_point(i) and m.net.are_points_connected(i,old): m.visit(i,.5,old)
 		previous[k]=i
 
+# Fixed simulation time. Leave excess work queued after long frames.
+func advance_sim109(seconds):
+	if seconds<=0.: return
+	carry109+=seconds
+	var count=mini(16,floori((carry109+1e-9)/STEP109))
+	for j in count:
+		paint109=j==count-1
+		carry109=maxf(0.,carry109-STEP109)
+		rain89.net.food.simulate109(self,STEP109)
+		step109(STEP109)
+	var net=rain89.net
+	var alpha=clampf(carry109/STEP109,0.,1.)
+	for pool in [net.food.trade.carts,net.food.haul.actors,net.water.actors]:
+		for cart in pool.values(): cart.smooth109(count>0,alpha)
+
+func step109(dt):
+	if quarter: port.step(self,dt)
+	if not shelter.active and not shelter.returning:
+		for line in m.lines: m.move(line,dt)
+	if rain89: rain89.update(self,dt)
+	elapsed+=dt
+	worker+=dt
+	while worker>=.45:
+		worker-=.45
+		var jobs_before=m.jobs.size()
+		m.work()
+		if rain89 and jobs_before!=m.jobs.size(): rain89.net.refresh(self)
+	while elapsed>=15.:
+		elapsed-=15.
+
+		if rain89: rain89.net.food.advance(self)
+		if rain89: m.guard113=rain89.net.food.Edu.patrol(rain89.net.food)
+		m.next_day(game.weather.rain())
+		if quarter:
+			update_mud88()
+			homes.life.advance()
+			homes.life.daily88=true
+			if rain89: rain89.net.refresh(self)
+		else: homes.life.advance()
+
+var resume115="--continue115" in OS.get_cmdline_user_args()
 var first90=1.
 func _process(delta):
 	if not ready_map: return
@@ -635,35 +795,22 @@ func _process(delta):
 	if rain89:
 		rain89.net.tick(self,delta)
 		if dt==0. and rain89.net.timer>.14: rain89.update(self,0.)
-		if first90>0.:
+		if resume115 and fleet.hydro.available and Engine.get_process_frames()>=60:
+			resume115=false
+			first90=0.
+			restore()
+			return
+		if first90>0. and not resume115:
 			first90-=delta
-			if first90<=0. and not FileAccess.file_exists(slot):
+			if first90<=0. and History.names(history_kind()).is_empty() and not FileAccess.file_exists(legacy_source()):
 				save()
 				print("START90 ",hint.text)
 				choose(0)
 	if quarter and dt>0.: shelter.warning(self,real_dt)
-	if dt>0.:
-		if quarter: port.step(self,dt)
-		if not shelter.active and not shelter.returning:
-			for line in m.lines: m.move(line,dt)
-		if advance88:
-			advance88=false
-			homes.life.advance()
-			homes.life.daily88=true
-		if rain89: rain89.update(self,dt)
-		elapsed+=dt
-		worker+=dt
-		while worker>=.45:
-			worker-=.45
-			m.work()
-		while elapsed>=15.:
-			elapsed-=15.
-
-			m.next_day(game.weather.rain())
-			if quarter:
-				update_mud88()
-				advance88=true
-			else: homes.life.advance()
+	if rain89:
+		advance_sim109(dt)
+		rain89.net.food.display109(self,delta)
+	elif dt>0.: step109(dt)
 	walkers()
 	clearing.tick(delta)
 	undo_btn.disabled=builder.history.is_empty() or not m.jobs.is_empty()
@@ -751,6 +898,15 @@ func toggle_path():
 	last_cell=-1
 
 func undo_build():
+	if rain89 and builder.history and builder.history.back() is Dictionary and builder.history.back().has("court111"):
+		rain89.net.food.street.undo(self,rain89.net.food,builder.history.pop_back())
+		return
+	if rain89 and builder.history and builder.history.back() is Dictionary and builder.history.back().has("house94"):
+		homes.undo94(self,builder.history.back())
+		return
+	if rain89 and builder.history and builder.history.back() is Dictionary and builder.history.back().has("food"):
+		rain89.net.food.undo(self,builder.history.pop_back())
+		return
 	if rain89 and builder.history and builder.history.back() is Dictionary and builder.history.back().has("basin"):
 		rain89.net.undo(self,builder.history.pop_back())
 		return
@@ -768,7 +924,12 @@ func undo_build():
 		choose(6)
 		hint.text=clearing.undo()
 		return
-	hint.text="Изменение отменено" if builder.undo(m) else "Нет доступных изменений"
+	var bill=builder.history.back()[3] if builder.history and builder.history.back().size()>3 else []
+	var price=builder.history.back()[2] if builder.history and builder.history.back().size()>2 else 0
+	if builder.undo(m):
+		if rain89 and price: rain89.net.food.yard.undo(price,bill)
+		hint.text="Изменение отменено"
+	else: hint.text="Нет доступных изменений"
 
 	if rain89: rain89.net.refresh(self)
 
@@ -790,12 +951,14 @@ func preview(c,force=false):
 	if force or last_cell!=i or bend!=shift or m.dirty:
 		bend=shift
 		last_cell=i
-		estimate=builder.quote(m,start if start>=0 else i,i,target,bend,auto_path)
+		estimate=builder.quote(m,start if start>=0 else i,i,target,bend,auto_path,rain89!=null)
+		if rain89 and estimate.error=="": estimate.error=rain89.net.food.yard.refusal(estimate.cost*rain89.net.food.market.ROAD_UNIT,rain89.net.food.yard.road(estimate.cost))
 	overlay.queue_redraw()
 	if estimate.error!="":
 		info.text=estimate.error
 	else:
-		info.text=("Снос" if not target else m.NAMES[target])+"   ·   Клеток %d   ·   Цена %d" % [estimate.changes.size(),estimate.cost]
+		info.text=("Снос" if not target else m.NAMES[target])+"   ·   Клеток %d   ·   Материалы %d" % [estimate.changes.size(),estimate.cost]
+		if rain89: info.text=info.text.replace("Материалы","Камень")+"   ·   Казна −%d ₪"%(estimate.cost*rain89.net.food.market.ROAD_UNIT)
 
 func draw_preview():
 	if mode==7:
@@ -829,6 +992,7 @@ func draw_preview():
 		if ok:
 			var at=points[-1]+Vector2(18,-22)
 			var label="−%d" % estimate.cost if target else "Снос"
+			if target and rain89: label="−%d ₪"%(estimate.cost*rain89.net.food.market.ROAD_UNIT)
 			overlay.draw_rect(Rect2(at-Vector2(7,18),Vector2(63,26)),Color("10292ae8"))
 			overlay.draw_string(ThemeDB.fallback_font,at,label,HORIZONTAL_ALIGNMENT_LEFT,-1,16,tint)
 
@@ -842,11 +1006,22 @@ func finish_build(c):
 		held=false
 		drag=false
 		return
-	if rain89: rain89.net.refresh(self)
+	if rain89:
+		var account=rain89.net.food.market
+		var fee=estimate.cost*account.ROAD_UNIT
+		var yard=rain89.net.food.yard
+		var bill=yard.road(estimate.cost)
+		if not yard.pay(fee,bill):
+			builder.undo(m)
+			hint.text=yard.refusal(fee,bill)
+			return
+		builder.history.back().append_array([fee,bill])
+		rain89.net.refresh(self)
 	var count=estimate.changes.size()
 	var price=estimate.cost
 	choose(5)
-	hint.text="Уложено %d кл.   ·   Потрачено %d" % [count,price] if target else "Снято покрытия с %d кл." % count
+	hint.text="Уложено %d кл.   ·   Материалы %d" % [count,price] if target else "Снято покрытия с %d кл." % count
+	if target and rain89: hint.text=hint.text.replace("Материалы","Камень")+"   ·   Из казны %d ₪"%(price*rain89.net.food.market.ROAD_UNIT)
 
 func build_input(e):
 	if e is InputEventMouseMotion and held:

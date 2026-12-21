@@ -1,0 +1,22 @@
+*.odt
+.godot/
+
+# Запасные копии Blender
+*.blend1
+assets/from_chatgpt/
+
+# Сводки для руководителя (собираются заново, в git не храним)
+ERETZ_svodka_*
+
+# Служебные файлы Python
+__pycache__/
+
+# Выгруженные модели карт (собираются заново ключом --model, в git не храним)
+missions/*/export/
+
+# Снимки питомника деревьев (собираются заново, в git не храним)
+blender/flora_vid/
+
+/runs/
+/rtx/.build/
+

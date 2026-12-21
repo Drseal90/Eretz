@@ -155,7 +155,26 @@ func paving():
 			slab(x,-1.445,top*.55,.313,.212,.43,EARTH,.82)
 			slab(x,-1.445,top,.31,top*.49,.375,NATIVE,.83,rng.randf_range(-.036,.036))
 
-func build_basin():
+func well108():
+	var z=-1.41
+	var x=.76
+	pole(x,.31,z,.301,.31,EARTH)
+	pole(x,.474,z,.262,.018,SHADE)
+	for j in 12:
+		var a=TAU*j/12.
+		box(x+.275*cos(a),.496,z+.275*sin(a),.097,.116,.148,LIME if j%2 else NATIVE,-a)
+	for side in [-1,1]:
+		box(x+side*.316,.801,z,.064,.719,.064,WOOD)
+		rod(Vector3(x+side*.316,.854,z),Vector3(x+side*.188,1.104,z),.052,WOOD)
+		for i in 5:
+			box(x+side*(.044+i*.083),1.236-i*.055,z,.111,.061,.696,BRICK if i%2 else RED,-side*.563)
+	rod(Vector3(x-.433,.955,z),Vector3(x+.436,.955,z),.082,WOOD)
+	for i in 5: rod(Vector3(x-.086+i*.035,.955,z),Vector3(x-.063+i*.035,.955,z),.113,REED)
+	rod(Vector3(x,.955,z+.045),Vector3(x,.612,z+.045),.021,REED)
+	pole(x,.609,z+.045,.102,.145,WOOD)
+	pole(x,.669,z+.045,.107,.027,REED)
+
+func build_basin(well=false):
 	begin()
 	rng.seed=8919
 	edge_limit89=.018
@@ -184,6 +203,7 @@ func build_basin():
 			slab(sign_x*.128,-.964-i*.352,.321,.089,.142,.349,CUT,.86,PI*.004*i)
 		slab(sign_x*.266,-1.075,.326,.172,.118,.293,NATIVE,.8)
 		slab(sign_x*.288,-1.46,.325,.238,.122,.45,LIME,.78)
+	if well: well108()
 	finish_prop()
 	for ch in get_children():
 		ch.material_override=silk

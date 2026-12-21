@@ -19,6 +19,7 @@ var spray=[]
 var dip_z=.52
 var dip_time=-10.
 var selected=FOCUS
+var offshore101=false
 
 
 func attach(parent,mesh,mat):
@@ -96,7 +97,7 @@ func build_public(h,center90):
 	collect_root.position=h.ground(h.w.index_of(center90))
 	var basin=preload("res://view/cistern89.gd").new()
 	collect_root.add_child(basin)
-	basin.build_basin()
+	basin.build_basin(center90 in net.water.WELLS)
 	basin_mat=Props.silk.duplicate()
 	for ch in basin.get_children(): ch.material_override=basin_mat
 	var flora=preload("res://view/flora.gd")
@@ -157,7 +158,7 @@ func setup(h):
 	style.set_corner_radius_all(7)
 	label.add_theme_stylebox_override("normal",style)
 	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	h.homes.life.shared89.basins={TANK:R.fresh(h.homes.life.shared89.stock)}
+	h.homes.life.shared89.basins={TANK:R.fresh(h.homes.life.shared89.stock),Vector2i(32,21):R.fresh(84.),Vector2i(37,14):R.fresh(108.),Vector2i(26,14):R.fresh(108.),Vector2i(4,29):R.fresh(72.),Vector2i(4,33):R.fresh(72.),Vector2i(41,29):R.fresh(72.),Vector2i(28,36):R.fresh(72.)}
 	net.sync(h)
 	net.setup(h)
 	if '--zone90' in OS.get_cmdline_user_args(): net.show=true
@@ -204,7 +205,7 @@ func focus(h,mode):
 	if mode<2: selected=FOCUS
 	var o=h.land.orbit
 	var n=h.homes.nodes.get(FOCUS,h.land)
-	var choices=[[n.position+Vector3(-.15,0,.68),-.33,36,6.56,1.036],[n.position+Vector3(-.627,0,1.327),-.36,51,2.17,.158],[h.ground(h.w.index_of(net.current))+Vector3(-.09,0,.35),.55,52,6.9,.04],[Vector3(15,0,22),.44,48,38.,0.]]
+	var choices=[[n.position+Vector3(-.15,0,.68),-.33,36,6.56,1.036],[n.position+Vector3(-.627,0,1.327),-.36,51,2.17,.158],[h.ground(h.w.index_of(net.current))+Vector3(-.09,0,.35),.55,52,6.9,.04],[Vector3(15,0,25),.58,54,46.,0.]]
 	if mode==2 and "--depth89" in OS.get_cmdline_user_args():
 		choices[2]=[h.ground(h.w.index_of(net.current))+Vector3(-.053,0,.502),-1.68,48.,5.7,-.056]
 	var a=choices[mode]
@@ -218,7 +219,162 @@ func focus(h,mode):
 
 func handle(h,event):
 	if not event is InputEventKey or not event.pressed or event.echo or event.ctrl_pressed: return false
-	if event.shift_pressed and event.keycode==KEY_2:
+	if event.shift_pressed and event.keycode==KEY_8:
+		if net.food.university.visible: net.food.university.close()
+		else: net.food.university.open()
+		return true
+	if net.food.university.visible and event.keycode==KEY_ESCAPE:
+		net.food.university.close()
+		return true
+	if h.mode==9 and net.food.kind in net.food.Civic.TYPES and event.keycode==KEY_R:
+		net.food.street.turn=(net.food.street.turn+1)%4
+		net.food.preview={}
+		return true
+	if event.shift_pressed and event.keycode==KEY_7:
+		if net.food.community.visible: net.food.community.close()
+		else: net.food.community.open()
+		return true
+	if event.keycode==KEY_ESCAPE and net.food.community.visible:
+		net.food.community.close()
+		return true
+	if event.shift_pressed and event.keycode==KEY_6:
+		net.food.street.focus(h)
+		return true
+	if event.shift_pressed and event.keycode==KEY_1:
+		h.rate={1:5,5:20,20:1}.get(h.rate,1)
+		net.timer=0.
+		return true
+	if event.keycode!=KEY_9: offshore101=false
+	if h.mode==9 and event.keycode==KEY_G and net.food.kind in net.food.Works.MINES:
+		net.food.next_deposit(h)
+		return true
+	if event.keycode==KEY_5 and event.shift_pressed:
+		var f=net.food
+		f.roster.refresh(h,f)
+		var mines=f.roster.ids.filter(func(id): return f.buildings[id].type in f.Works.MINES)
+		if mines: f.roster.visit(f.roster.ids.find(mines[(mines.find(f.selected)+1)%mines.size()]))
+		return true
+	if event.keycode==KEY_3 and event.shift_pressed:
+		if net.units:
+			var points=net.units.keys()
+			net.current=points[(points.find(net.current)+1)%points.size()]
+			selected=null
+			net.food.selected=null
+			net.food.districts105=false
+			net.food.market.expanded=false
+			net.food.due=0.
+			h.choose(0)
+			net.show=true
+			focus(h,2)
+			h.land.orbit.goal_dist=9.7
+			h.land.orbit.goal_yaw=-PI*.25
+			h.land.orbit.goal_tilt=.85
+			h.land.orbit.snap()
+		return true
+	if event.keycode==KEY_F10:
+		var town=net.food
+		town.districts105=not town.districts105
+		town.market.expanded=false
+		town.selected=null
+		selected=null
+		town.due=0.
+		h.choose(0)
+		return true
+	if event.keycode==KEY_4 and event.shift_pressed:
+		var cam=h.land.orbit
+		h.land.offset89=0.
+		h.land.follow_bird=false
+		cam.goal_target=Vector3(32.,0.,25.5)
+		cam.goal_yaw=-.66
+		cam.goal_tilt=.94
+		cam.goal_dist=36.
+		if Vector2i(32,21) in net.units: net.current=Vector2i(32,21)
+		net.food.due=0.
+		cam.snap()
+		selected=null
+		net.food.selected=null
+		h.choose(0)
+		return true
+	if event.keycode==KEY_F6:
+		net.food.roster.jump(h,net.food,-1 if event.shift_pressed else 1)
+		return true
+	if event.keycode==KEY_0:
+		var weaving=event.shift_pressed
+		var f=net.food
+		for id in f.models:
+			if f.buildings[id].type!=("weaver" if weaving else "pottery"): continue
+			h.choose(0)
+			selected=null
+			f.selected=id
+			f.due=0.
+			var o=h.land.orbit
+			h.land.follow_bird=false
+			h.land.offset89=.24
+			o.goal_target=f.models[id].to_global(Vector3(.17,.24,.38))
+			o.goal_yaw=f.models[id].rotation.y-PI*.25+(-.51 if weaving else .51)
+			o.goal_tilt=.645 if weaving else .74
+			o.goal_dist=6.5
+			o.snap()
+			return true
+		h.hint.text="Постройте ткацкую мастерскую" if weaving else "Постройте гончарную мастерскую"
+		return true
+	if event.keycode==KEY_8 or event.keycode==KEY_9:
+		var o=h.land.orbit
+		o.goal_target=Vector3(17,0,37.5) if event.keycode==KEY_8 else Vector3(25,0,47.5)
+		o.goal_yaw=-.18
+		o.goal_tilt=deg_to_rad(48.)
+		o.goal_dist=22. if event.keycode==KEY_8 else 10.
+		h.land.offset89=0.
+		h.land.follow_bird=false
+		o.snap()
+		selected=null
+		net.food.selected=null
+		if event.keycode==KEY_9:
+			for id in net.food.piers:
+				var pier=net.food.piers[id]
+				if not pier.rigged: continue
+				o.goal_target=pier.to_global(Vector3(-2.58,0.,8.05)) if offshore101 else pier.target
+				o.goal_yaw=pier.rot
+				o.goal_dist=14.4 if offshore101 else 10.
+				if offshore101: o.goal_tilt=deg_to_rad(61.)
+				offshore101=not offshore101
+				o.snap()
+				net.food.selected=id
+				net.food.due=0.
+				break
+		h.choose(0)
+	elif event.keycode==KEY_7:
+		var example=Vector2i(24,20)
+		if not example in h.homes.plots: return false
+		var o=h.land.orbit
+		o.goal_target=Vector3(24,0,22)
+		o.goal_yaw=-.45
+		o.goal_tilt=deg_to_rad(44.)
+		o.goal_dist=21.
+		h.land.offset89=0.
+		h.land.follow_bird=false
+		o.snap()
+		selected=example
+		net.food.selected=null
+		net.food.due=0.
+		h.choose(0)
+	elif event.keycode==KEY_6:
+		var o=h.land.orbit
+		o.goal_target=Vector3(17.5,0,30.3)
+		o.goal_dist=10.2
+		o.goal_tilt=deg_to_rad(53.)
+		o.goal_yaw=-.49
+		h.land.offset89=0.
+		o.snap()
+	elif event.keycode==KEY_5:
+		var o=h.land.orbit
+		o.goal_target=Vector3(15,0,32)
+		o.goal_dist=17.
+		o.goal_tilt=deg_to_rad(41.)
+		o.goal_yaw=-.32
+		h.land.offset89=0.
+		o.snap()
+	elif event.shift_pressed and event.keycode==KEY_2:
 		next_court(h)
 	elif event.keycode in [KEY_1,KEY_2,KEY_3,KEY_4]:
 		focus(h,event.keycode-KEY_1)
@@ -378,7 +534,7 @@ func visit_yard(h,a,dt):
 	t.phase+=step*16.
 	actor.rotation.y=t.facing
 	actor.position=t.pos
-	actor.pose(t.phase,minf(1.,step/dt),action,t.get("contact",water_y)-t.pos.y,t.cargo,true)
+	if pose109: actor.pose(t.phase,minf(1.,step/dt),action,t.get("contact",water_y)-t.pos.y,t.cargo,true)
 
 func spawn(h,c,s,path):
 	var t=s.trip
@@ -401,7 +557,7 @@ func spawn(h,c,s,path):
 		var previous=t.rim
 		var returning=t.index>previous+1
 		t.exit=previous+7
-		plan_steps(t,R.tread(h.homes.life.shared89.stock))
+		plan_steps(t,R.tread(h.homes.life.shared89.basins[t.site].stock))
 		if t.index>=t.stairs:
 			if returning or t.drawn:
 				t.index=t.exit+maxi(0,t.index-previous-7)
@@ -527,27 +683,28 @@ func advance(h,a,dt,front):
 			n.position.y=lerpf(prev.y,dest.y,smoothstep(.38,.91,f) if dy<0. else smoothstep(.09,.62,f))
 	t.phase+=step*15.
 	var height=t.origin.y+R.water_y(common.stock)-t.pos.y
-	n.pose(t.phase,minf(1.,step/dt),action,height,t.cargo)
+	if pose109: n.pose(t.phase,minf(1.,step/dt),action,height,t.cargo)
 
 func traffic(h,dt):
+	net.water.book(h)
 	var life=h.homes.life
 	for a in walkers.duplicate():
 		if not life.families.has(a.home) or not a.state.has("trip"):
 			remove_carrier(a)
 	for c in life.families:
 		var s=life.families[c].rain89
+		s.spare96=life.families[c].get("pantry",{}).get("wear96",{}).has("Кувшин")
 		if R.demand(s,c,dt):
-			var site=net.nearest(h,c)
-			if site!=null and s.stock<=.00001:
-				var count=0
-				for a in walkers:
-					var trip=a.state.trip
-					if not trip.domestic and trip.site==site and trip.index<=trip.exit+1: count+=1
-				if count>=3:
-					s.retry=.35+posmod(7*c.x+c.y,13)*.031
-					continue
+			var need=s.lack if s.lack>.00001 else minf(12.,s.used)
+			var site=net.nearest(h,c,need) if s.stock<=.00001 else null
+			if site==null and s.stock<=.00001:
+				s.retry=.35+posmod(7*c.x+c.y,13)*.031
+				continue
 			R.request(s,site!=null)
-			if s.has("trip") and not s.trip.domestic: s.trip.site=site
+			if s.has("trip") and not s.trip.domestic:
+				s.trip.site=site
+				net.water.busy[site]=net.water.busy.get(site,0)+1
+				net.water.reservations[site]=net.water.reservations.get(site,0.)+s.lack
 		if s.has("trip") and not walkers.any(func(a): return a.home==c):
 			spawn(h,c,s,[] if s.trip.domestic or s.trip.has("path") else net.route(h,c,s.trip))
 	var front={}
@@ -566,6 +723,7 @@ func traffic(h,dt):
 		if a.state.trip.get("domestic",false): visit_yard(h,a,dt)
 		else: advance(h,a,dt,front.get(a.state.trip.site))
 
+var pose109=true
 func update(h,dt):
 	var rain=h.game.weather.rain()
 	if rain<.001: rain=0.
@@ -596,20 +754,26 @@ func update(h,dt):
 		sys.base.visible=not h.homes.cut
 	for common in life.shared89.basins.values(): R.collect_public(common,rain,dt)
 
+	if dt>0.: net.water.tick(h,dt)
 	flash_time=maxf(0.,flash_time-dt)
 	life.shared89.motion=life.shared89.get("motion",0.)+dt
 	while life.shared89.motion>=.025:
+		pose109=h.paint109 and life.shared89.motion<.05
 		traffic(h,.025)
 		life.shared89.motion-=.025
+	net.water.book(h)
 	for site in net.units:
 		net.units[site].render_site(life.shared89.basins[site].stock,rain,clock)
 	hud_due-=dt
 	if hud_due>0. and dt>0.: return
 	hud_due=.16
-	var report="ЗНАКОМСТВО  90     ·     День %d     ·     %d FPS\nДождь %d%%     ·     Всего в зоне %d из %d домов" % [h.m.day+1,Engine.get_frames_per_second(),rain*100,net.reach.size(),life.families.size()]
+	var report="ЗНАКОМСТВО  114     ·     День %d     ·     %d FPS\nДождь %d%%     ·     Всего в зоне %d из %d домов" % [h.m.day+1,Engine.get_frames_per_second(),rain*100,net.reach.size(),life.families.size()]
+	var street=net.food.street
+	report+="\nПешеходы   %d     ·     Школа %d  Лавки %d  Вера %d  Работа %d  Вуз %d  Отдых %d"%([street.walking]+street.counts)
 	if net.current in net.maps:
 		var amount=life.shared89.basins[net.current].stock
 		report+="\nВодозапасник   %.1f / 120    ·    %s"%[amount,"Нет дороги" if net.maps[net.current].is_empty() else "Очередь %d"%waiting]
+		if net.current in net.water.WELLS: report+="   ·   Колодец"
 	else: report+="\nНет общественных водозапасников"
 	if selected in life.families:
 		var s=life.families[selected].rain89

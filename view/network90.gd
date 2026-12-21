@@ -1,6 +1,8 @@
 extends RefCounted
 const LIMIT=12
+var water=preload("res://sim/water108.gd").new()
 const R=preload("res://sim/rain89.gd")
+var food=preload("res://sim/food91.gd").new()
 var occupied={}
 var units={}
 var maps={}
@@ -70,6 +72,7 @@ func sync(h):
 			if h.m.net.has_point(i): h.m.net.remove_point(i)
 			h.m.cells.erase(i)
 	if not current in units and units: current=units.keys()[0]
+	if h.homes.life.shared89.has("food"): food.sync(h)
 	terrain(h)
 	refresh(h)
 	h.m.dirty=true
@@ -97,6 +100,8 @@ func flood(h,site):
 	return found
 
 func refresh(h):
+	water.reset(h)
+	food.trade.pending=true
 	maps.clear()
 	reach.clear()
 	for site in units:
@@ -115,15 +120,9 @@ func refresh(h):
 		if not a.state.has("trip") or not is_same(a.state,h.homes.life.families.get(a.home,{}).get("rain89")): h.rain89.remove_carrier(a)
 	last=null
 
-func nearest(h,c):
-	var p=h.homes.life.entrance(c)
-	var best=null
-	var cost=LIMIT+1
-	for site in maps:
-		if p in maps[site] and maps[site][p][0]<cost and h.homes.life.shared89.basins[site].stock>.001:
-			best=site
-			cost=maps[site][p][0]
-	return best
+func nearest(h,c,need):
+	var urgent=R.drinking(h.homes.life.families[c].rain89)<10.
+	return water.choose(h,[h.homes.life.entrance(c)],need,4 if urgent else 3)
 
 func route(h,c,t):
 	var p=h.homes.life.entrance(c)
@@ -148,7 +147,12 @@ func change(h,c,remove):
 		if q.error!="":
 			h.hint.text=q.error
 			return
-	h.builder.history.append({basin=c,old=sites.get(c)})
+	var price=0 if remove else food.market.PRICES94.basin
+	var bill=food.yard.HOMES[0] if remove else food.yard.SITES.basin
+	if not food.yard.pay(price,bill):
+		h.hint.text=food.yard.refusal(price,bill)
+		return
+	h.builder.history.append({basin=c,materials=bill,old=sites.get(c),bill=price})
 	if h.builder.history.size()>32: h.builder.history.pop_front()
 	if remove: sites.erase(c)
 	else:
@@ -158,6 +162,7 @@ func change(h,c,remove):
 	h.hint.text="Водозапасник снесён" if remove else "Построен · наполняется от дождя"
 
 func undo(h,edit):
+	food.yard.undo(edit.bill,edit.materials)
 	var sites=h.homes.life.shared89.basins
 	if edit.old: sites[edit.basin]=edit.old
 	else: sites.erase(edit.basin)
@@ -171,8 +176,9 @@ func input(h,e):
 		return true
 	if e.button_index!=MOUSE_BUTTON_LEFT: return false
 	var c=h.land.pick(e.position)
-	if not h.w.in_bounds(c): return h.mode==8
+	if not h.w.in_bounds(c): return h.mode in [8,9]
 	var i=h.w.index_of(c)
+	if food.input(h,c,i): return true
 	if h.mode==8:
 		change(h,c,false)
 		return true
@@ -191,11 +197,15 @@ func input(h,e):
 	if h.mode==0:
 		if i in occupied:
 			current=occupied[i]
+			food.selected=null
+			food.districts105=false
+			food.market.expanded=false
 			h.rain89.selected=null
 			show=true
 			return true
 		if i in h.homes.taken:
 			h.rain89.selected=h.homes.taken[i]
+			food.due=0.
 			return true
 	return false
 func setup(h):
@@ -217,20 +227,24 @@ func setup(h):
 	layout.add_child(row)
 	active.append([h.button(row," Обзор ",h.choose.bind(0)),0])
 	active.append([h.button(row," Дорога ",h.material.bind(3)),5])
-	var title=Label.new()
-	title.text="   Дом "
-	row.add_child(title)
-	for l in range(1,8):
-		var b=h.button(row," "+h.homes.ROMAN[l]+" ",h.homes.select.bind(l))
-		b.tooltip_text=h.homes.label(l)
-		active.append([b,7,l])
-	active.append([h.button(row," Водозапасник ",h.choose.bind(8)),8])
+	for entry in [[1," Дом I "],[8," Повысить "]]:
+		var b=h.button(row,entry[1],h.homes.select.bind(entry[0]))
+		b.tooltip_text="Дом I · 120 ₪ из казны" if entry[0]==1 else "Выберите дом. Сбережения семьи останутся у неё."
+		active.append([b,7,entry[0]])
+	active.append([h.button(row, "Водозапасник",h.choose.bind(8)),8])
+	h.button(row," Община ",func():
+		if food.community.visible: food.community.close()
+		else: food.community.open()
+	).tooltip_text="Учреждения и дворы отдыха · Shift+7"
+	food.menu(h,row,layout)
 	active.append([h.button(row," Снос ",h.choose.bind(6)),6])
-	toggle=h.button(row," Зона воды ",func(): show=not show)
+	toggle=h.button(row," Зона воды ",toggle_water.bind(h))
 	h.button(row," Отмена ",h.undo_build)
-	h.button(row," Пауза / ▶ ",func(): h.rate=1 if h.rate==0 else 0)
+	h.button(row, "Пауза / ▶",func(): h.rate=1 if h.rate==0 else 0)
 	h.button(row," F5 ",h.save).tooltip_text="Сохранить"
 	h.button(row," F9 ",h.restore).tooltip_text="Загрузить"
+	for btn in row.get_children():
+		if btn is Button: btn.text=btn.text.strip_edges()
 	status=Label.new()
 	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_color_override("font_color",Color("ffe3b0"))
@@ -239,6 +253,17 @@ func setup(h):
 	h.overlay.draw.connect(draw.bind(h))
 	h.land.cover_rebuilt.connect(refresh_cover.bind(h))
 	h.m.stock+=1000
+	food.setup(h)
+
+func toggle_water(h):
+	show=not show
+	if show:
+		h.choose(0)
+		food.selected=null
+		food.districts105=false
+		food.market.expanded=false
+		h.rain89.selected=null
+	food.due=0.
 
 func refresh_cover(h):
 	for i in occupied: h.clearing.show_cell(i,false)
@@ -251,6 +276,7 @@ func preview(h,hover):
 	if hover==null or not h.w.in_bounds(hover): return
 	ghost=plan(h,hover)
 	ghost.site=hover
+	if ghost.error=="": ghost.error=food.yard.refusal(food.market.PRICES94.basin,food.yard.SITES.basin)
 	ghost.served=0
 	if ghost.error!="": return
 	projected=flood(h,hover)
@@ -269,17 +295,17 @@ func tick(h,delta):
 			item[0].modulate=Color("7fffd4") if h.mode==item[1] and (item.size()<3 or h.homes.level==item[2]) else Color.WHITE
 		toggle.modulate=Color("7fffd4") if show else Color.WHITE
 		var tip=h.hint.text
-		if h.mode==0 and tip=="Обзор": tip="ЛКМ по дому или чаше   ·   P дождь   ·   1–4 камера   ·   Ctrl+Z отмена"
-		if h.mode==5 and h.start>=0: tip=h.info.text+"   ·   Shift меняет поворот"
+		if h.mode==0 and tip=="Обзор": tip="Shift+8 вуз · Shift+7 община · Shift+6 жители · Shift+3 вода · Shift+5 рудники · F10 районы · F6 дворы · 6 лавка · 7 дом · 0 гончары · Shift+0 ткачи"
+		if h.mode==5: tip=h.info.text+"   ·   Shift меняет поворот"
 		if h.mode==7: tip=h.info.text
 		if h.mode==6: tip="ЛКМ по дому, дороге или чаше   ·   Рамка для расчистки"
 		if h.mode==8:
-			tip="Наведите на участок   ·   Голубая зона — предел в %d клеток от входа"%LIMIT
+			tip="400 ₪   ·   Наведите на участок   ·   Голубая зона — предел в %d клеток от входа"%LIMIT
 			if ghost:
 				var result="Нет дороги у входа" if projected.is_empty() else "Домов в зоне %d из %d"%[ghost.served,h.homes.plots.size()]
-				tip="Предел %d кл.   ·   Жёлтый — вход   ·   Бирюзовый — путь   ·   "%LIMIT+(ghost.error if ghost.error!="" else result)
-		if show and h.mode==0 and tip=="ЛКМ по дому или чаше   ·   P дождь   ·   1–4 камера   ·   Ctrl+Z отмена": tip="12 клеток по дороге от ступеней   ·   Зелёный — в зоне выбранной чаши   ·   Оранжевый — вне зоны"
-		status.text=("ПАУЗА    ·    " if h.rate==0 else "")+tip+("    ·    ПКМ выйти" if h.mode else "")
+				tip="400 ₪ · "+food.yard.text_of(food.yard.SITES.basin)+" · %d кл. · "%LIMIT+(ghost.error if ghost.error!="" else result)
+		if show and h.mode==0 and h.hint.text=="Обзор": tip="12 клеток по дороге от ступеней   ·   Зелёный — в зоне выбранной чаши   ·   Оранжевый — вне зоны"
+		status.text=("ПАУЗА    ·    " if h.rate==0 else "×%d  Shift+1   ·   "%h.rate)+tip+("    ·    ПКМ выйти" if h.mode else "")
 	var state=[hover,h.mode,current,show,h.land.camera.global_transform,h.get_viewport().size]
 	if last==state: return
 	last=state
@@ -337,6 +363,16 @@ func draw(h):
 	if ghost:
 		for i in ghost.ids: tile(h,h.w.cell_of(i),Color("69ffbf99") if ghost.error=="" else Color("ff68589a"))
 	if ghost or site in maps: tile(h,site+Vector2i(0,2),Color("ffd464cc"))
+	for id in food.buildings:
+		if not water.needs_water(food,id): continue
+		var pt=food.models[id].position+Vector3.UP*.72
+		if h.land.camera.is_position_behind(pt): continue
+		var linked=false
+		for i in food.Roads.access(food,food.building_cells(id)):
+			if food.cell_of(i) in field: linked=true; break
+		var screen=h.land.camera.unproject_position(pt)
+		h.overlay.draw_rect(Rect2(screen-Vector2(6,6),Vector2(12,12)),Color("10292a"))
+		h.overlay.draw_rect(Rect2(screen-Vector2(4,4),Vector2(8,8)),Color("79ffba") if linked else Color("ff9964"))
 	for c in h.homes.plots:
 		var door=h.homes.life.entrance(c)
 		var p=h.homes.nodes[c].position+Vector3.UP*.55

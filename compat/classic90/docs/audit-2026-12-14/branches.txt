@@ -1,0 +1,11 @@
+origin 9caf0a46a5e9a237a516aa4ffb9ba0fcc513b791 Merge pull request #1 from Drseal90/water-giva
+origin/chatgpt-textures 16bf9f863dc5405b4efdaa67092143b9237cddfc Пашня спокойнее: бурая земля без ярких красных полос
+origin/etap-2 26857dcb8f978064999f4c8ffa68dec544284c85 Этап 2 принят; ТЗ 1.6: рост домов услугами, правила заселения и найма
+origin/etap-3 2d647f863036582d32db6af48d2ccc8f57dc77db ТЗ 1.11: новые даты этапов 4–11, утверждены руководителем
+origin/etap-4 dcb4a824100e6cbb927704f9816920c267535e7d Карта Гивы из 3D-модели холма; камень на склоне — уступы-террасы
+origin/etap-5 b9c69365c777df63ff30c0e9cba892c562db0a8e Горы из фотографий: ERETZ Mountain Engine v1.1, единая среда, карта «Знакомство»
+origin/giva-relief 4319ed2dd6bdd912c38af6113bbadb023fc1bd98 Слияние: окно дома и картинки домов (house-panel) + Гива по рельефу и земля из Blender
+origin/house-panel 441ade5550d066c9403881e58b3648691918b3a0 Девять домов по картинкам: картинки на карте, выставка домов, 3D-модели с вращением мышью и снятием крыши
+origin/main 9caf0a46a5e9a237a516aa4ffb9ba0fcc513b791 Merge pull request #1 from Drseal90/water-giva
+origin/water-giva 952f3983337246d7b76a60479e601697ca447ee5 Вода Гивы: «Год цистерн» — цистерна, желоба, водосбор, отстойник, картинки воды
+origin/water-giva-2 294da7b213b854913396bec643095ba6fda9aef3 Этап 5 «Водоснабжение»: заведён в ТЗ и STATUS, номера следующих этапов +1

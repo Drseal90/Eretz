@@ -1,0 +1,22 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+district 981.918
+road 254.672
+district 12.005
+DISPLAY (1920, 1080) GPU NVIDIA GeForce RTX 5070 Ti MSAA 3
+MEASURE town fps 116.6 median/p95 ms 8.475 9.175 p99/max 9.788 14.631 over budget 0 draw 4226.0 triangles 36578984.0 wave 0.57931654640995 spray 0 scale 1.0
+OCEAN town ticks 61.0 sea seconds 3.087689 grid [90.0, 18195.0, 173340.0, 6.77699995040894, 0.06536558270454, 0.02360077947378] worker ms p95 7.84289979934692
+district 19.078
+spike 27.6 day 8.00454545454548 rate 1 dirty false
+MEASURE calm fps 94.8 median/p95 ms 10.446 11.171 p99/max 11.429 27.6 over budget 1 draw 2663.0 triangles 70672474.0 wave 0.02763748511286 spray 0 scale 1.0
+OCEAN calm ticks 76.0 sea seconds 3.79999512121138 grid [186.0, 18195.0, 173340.0, 6.50430011749268, 0.05372027307749, 0.01837952248752] worker ms p95 7.24009990692139
+MEASURE storm fps 92.6 median/p95 ms 10.672 11.664 p99/max 12.77 14.38 over budget 0 draw 2512.0 triangles 70501920.0 wave 1.93722474497121 spray 454 scale 1.0
+OCEAN storm ticks 78.0 sea seconds 3.88765683838356 grid [283.0, 18195.0, 173340.0, 6.31899976730347, 0.17408461868763, 0.0677979066968] worker ms p95 7.17700004577637
+district 11.317
+DAY SPIKE 28.756 elapsed 0.00817333333307
+DAY SPIKE 24.621 elapsed 0.15356399999974
+district 13.339
+DAY SPIKE 23.396 elapsed 0.16889299999974
+ROLLOVER 0 -> 1 worst 28.756
+BENCH VERIFIED

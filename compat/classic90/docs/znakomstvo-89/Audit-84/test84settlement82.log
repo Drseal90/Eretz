@@ -1,0 +1,14 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+RUN START [0, 7.202264, 2, [0, 0], []]
+LOTS 137 ACCESS 137 SQUARES [(7, 17), (22, 19), (8, 24), (20, 24), (14, 28), (4, 32), (23, 32)] STOCK 21
+SAND 72 / 72 stalls (1.0, 1.0, 0.075) HP 100.0
+SEA 0 amp 0.03686450649062 hp 100.0 phase sail shelter 0
+SEA 60 amp 0.52423651033962 hp 100.0 phase sail shelter 72
+SEA 120 amp 1.69387017860504 hp 79.4751800037988 phase sail shelter 72
+SEA 180 amp 1.87964995798681 hp 25.5646791458944 phase sail shelter 72
+SEA 240 amp 1.90019884238298 hp 0.0 phase split shelter 72
+SEA 300 amp 1.89529761979014 hp 0.0 phase wreck shelter 72
+CLICK (959.9999, 539.9997) visible true
+SETTLEMENT WRECK SALVAGE VERIFIED

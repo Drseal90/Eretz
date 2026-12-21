@@ -117,6 +117,7 @@ func check(c,l,old):
 		if h.w.beach_blocks(p): q.error=h.w.refusal89(p)
 		elif h.quarter and h.port.inside(p): q.error="Здесь работает верфь"
 		elif i in life.reserved and life.reserved[i]!=old: q.error="Место для будущего двора"
+		elif h.rain89 and i in h.rain89.net.food.occupied: q.error="Здесь производство еды"
 		elif h.rain89 and i in h.rain89.net.occupied: q.error="Здесь водозапасник"
 		elif i in taken and taken[i]!=old: q.error="Здесь уже есть дом"
 		elif h.w.terrain[i] in [T.SEA,T.WATER,T.SPRING,T.ROCK] or not h.w.is_free(p): q.error="Нужна свободная суша"
@@ -133,6 +134,12 @@ func check(c,l,old):
 	return q
 
 func plan(c):
+	var q=layout94(c)
+	var h=host.get_ref()
+	if h.rain89 and level!=10 and q.error=="": q.error=h.rain89.net.food.market.house_error(h,q)
+	return q
+
+func layout94(c):
 	var h=host.get_ref()
 	if level==10: return life.inspect(c)
 	if level<=7:
@@ -145,6 +152,13 @@ func plan(c):
 	var l=plots[old]
 	if level==9: return {ids=area(old,l),old=old,rank=0,error=""}
 	if l==7: return {ids=area(old,l),error="Дворец уже достиг VII уровня"}
+	if h.rain89 and not life.reserves.has(old):
+		var d=life.families[old].turn
+		var start=life.entrance(old)-doorstep(Vector2i.ZERO,size(l+1),d)
+		var aligned=check(start,l+1,old)
+		if aligned.error=="":
+			aligned.turn=d
+			return aligned
 	if life.reserves.has(old) and size(l+1)>size(l): return check(life.reserves[old],l+1,old)
 	var q=check(old,l+1,old)
 	if size(l+1)>size(l):
@@ -212,16 +226,110 @@ func restore(data,state={}):
 		put(q)
 	life.load_state(state)
 
+func stop_trip94(h,c,f):
+	if f.has("rain89") and f.rain89.has("trip"):
+		if f.rain89.trip.drawn: h.rain89.R.deliver(f.rain89)
+		else: f.rain89.erase("trip")
+	for walker in h.rain89.walkers.duplicate():
+		if walker.home==c: h.rain89.remove_carrier(walker)
+
+func edit94(h,q):
+	var food=h.rain89.net.food
+	var m=food.market
+	var reason=m.house_error(h,q)
+	if reason!="":
+		h.hint.text=reason
+		return
+	var cost=m.LEVEL_COST[q.rank]
+	var bill=food.yard.HOMES[q.rank]
+	if not food.yard.pay(cost,bill): return
+	var old=life.families.get(q.old,{})
+	var change={house94=true,materials=bill,bill=cost,old=q.old,rank=plots.get(q.old,0),new_rank=q.rank,site=q.get("origin"),reserve=life.reserves.get(q.old)}
+	if q.old!=null:
+		stop_trip94(h,q.old,old)
+		change.before=old.duplicate(true)
+		if not q.rank: m.close(food.pantry(old))
+		remove(q.old)
+	if q.rank:
+		if not q.has("turn"): q.turn=facing(q.origin,size(q.rank),old.get("turn",0))
+		put(q)
+		life.inherit(q.origin,old)
+		var f=life.families[q.origin]
+		if old.has("rain89"): f.rain89=old.rain89
+		change.family=food.pantry(f).uid
+		h.rain89.selected=q.origin
+		food.selected=null
+	h.builder.history.append(change)
+	if h.builder.history.size()>32: h.builder.history.pop_front()
+	h.rain89.net.refresh(h)
+	h.m.dirty=true
+	h.clearing.end=-1
+	food.due=0.
+
+func undo94(h,e):
+	var food=h.rain89.net.food
+	var m=food.market
+	var now={}
+	var site=e.site
+	if e.new_rank:
+		for c in life.families:
+			if life.families[c].get("pantry",{}).get("uid")==e.family:
+				site=c
+				now=life.families[c]
+				break
+		if not now or (e.old!=null and plots[site]!=e.new_rank):
+			h.hint.text="Дом уже изменился"
+			return
+	if e.old!=null:
+		var free=check(e.old,e.rank,site)
+		if free.error!="":
+			h.hint.text=free.error
+			return
+		if not now and m.data.reserve<e.before.pantry.cash:
+			h.hint.text="Недостаточно средств в частном резерве"
+			return
+	if now:
+		stop_trip94(h,site,now)
+		if e.old==null: m.close(now.pantry)
+		remove(site)
+	if e.old!=null:
+		var q=check(e.old,e.rank,null)
+		q.plan=e.before.plan
+		q.turn=e.before.turn
+		put(q)
+		var previous=e.before
+		if now:
+			previous.pantry=now.pantry
+			if now.has("rain89"): previous.rain89=now.rain89
+		else:
+			var saved=previous.pantry.cash
+			previous.pantry.cash=0
+			m.fund(previous.pantry,saved)
+		life.families[e.old]=previous
+		if e.reserve!=null: life.lock_plot(e.old,e.reserve)
+		h.rain89.selected=e.old
+	food.yard.undo(e.bill,e.materials)
+	h.builder.history.pop_back()
+	h.m.dirty=true
+	h.rain89.net.refresh(h)
+	food.due=0.
+	h.hint.text="Изменение дома отменено"
+
 func apply(q):
 	if q.error!="": return
 	var h=host.get_ref()
 	if q.rank:
 		for i in q.ids:
 			if h.w.beach_blocks(h.w.cell_of(i)): return
+	if h.rain89:
+		edit94(h,q)
+		return
 	life.remember()
 	var inherited=life.families.get(q.old,{}).duplicate(true)
 	if h.builder.history.size()>32: h.builder.history.pop_front()
-	if q.old!=null: remove(q.old)
+	if q.old!=null:
+		if h.rain89 and not q.rank and inherited.has("pantry"): h.rain89.net.food.market.close(inherited.pantry)
+		remove(q.old)
 	if q.rank:
 		if not q.has("turn"): q.turn=facing(q.origin,size(q.rank),inherited.get("turn",0))
 		put(q)
@@ -238,7 +346,7 @@ func handle(e):
 		if q.error!="":
 			h.hint.text=q.error
 		elif level==10: life.choose_home(q.old)
-		elif q.old!=null and q.rank==6: life.offer(q)
+		elif not h.rain89 and q.old!=null and q.rank==6: life.offer(q)
 		else: apply(q)
 	else: return false
 	return true
@@ -273,6 +381,7 @@ func tick():
 				preview.future=life.options(preview.origin,preview.rank)
 				h.info.text+=" · Рост "+str(preview.future.size())+"/4"
 	else: h.info.text="ПКМ или Esc · Выйти"
+	if h.rain89 and preview.has("rank") and preview.rank>0 and level!=10: h.info.text+="   ·   Казна −%d ₪"%h.rain89.net.food.market.LEVEL_COST[preview.rank]+" · "+h.rain89.net.food.yard.text_of(h.rain89.net.food.yard.HOMES[preview.rank])
 	h.overlay.queue_redraw()
 
 func draw():

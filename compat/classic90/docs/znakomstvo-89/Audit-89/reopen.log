@@ -1,0 +1,21 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+district 995.979
+road 255.743
+district 12.491
+road 265.877
+RESTORE Карта, ресурсы и берег загружены steps 187.0 treasury 8000 rate 0
+EXACT 0 true
+EXACT 1 true
+EXACT 2 true
+EXACT 3 true
+EXACT 4 true
+EXACT 5 true
+EXACT 6 true
+EXACT 7 true
+EXACT 8 true
+EXACT 9 true
+CHANGES new exclusion 358 wet road cells 599 fairway changes 140 erosion samples 583
+district 12.81
+COAST 89 VERIFIED true

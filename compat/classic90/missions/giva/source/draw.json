@@ -1,0 +1,12 @@
+{
+	"plan": "plan.webp",
+	"height": "height.webp",
+	"size": 140,
+	"flip_plan": true,
+	"flip_height": false,
+	"climate": "hills",
+	"no_water": true,
+	"two_grounds": true,
+	"green_zones": 2,
+	"terraces": true, "farm_terraces": {"soil": 0}
+}

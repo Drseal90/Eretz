@@ -803,6 +803,9 @@ static func from_dict(d: Dictionary) -> RefCounted:
 	for key in ["version", "width", "height", "seed", "terrain", "levels", "roads", "houses"]:
 		if not d.has(key):
 			return null
+	if not _has_numbers(d, ["version","width","height","seed"]): return null
+	for field in ["version","width","height","seed"]:
+		if not is_finite(float(d[field])) or float(d[field]) != floor(float(d[field])): return null
 	var version := int(d["version"])
 	if version < 1 or version > SAVE_VERSION:
 		return null
@@ -951,11 +954,24 @@ static func from_dict(d: Dictionary) -> RefCounted:
 				return null
 			world.climate = d["climate"]
 		# Настоящие высоты (карты по спутниковой модели); в старых файлах их нет.
-		if d.get("ground") is String and (d.get("cell_size") is float or d.get("cell_size") is int):
-			var meters := Marshalls.base64_to_raw(d["ground"]).to_float32_array()
-			if meters.size() == world.width * world.height and float(d["cell_size"]) > 0.0:
-				world.ground = meters
-				world.cell_size = float(d["cell_size"])
+		# Отсутствие высот допустимо. Неполную сетку нельзя молча заменить пустой.
+		var encoded = d.get("ground", "")
+		if not (encoded is String):
+			return null
+		if encoded == "" and (world.map_name=="etzion_gever" or d.get("cell_size",0)!=0): return null
+		if encoded != "":
+			var scale_m = d.get("cell_size")
+			if not (scale_m is float or scale_m is int) or not is_finite(float(scale_m)) or float(scale_m) <= 0.0:
+				return null
+			var raw := Marshalls.base64_to_raw(encoded)
+			if raw.size() != world.width * world.height * 4:
+				return null
+			var meters := raw.to_float32_array()
+			for value in meters:
+				if not is_finite(value):
+					return null
+			world.ground = meters
+			world.cell_size = float(scale_m)
 		for pair in [["entry", "set_entry"], ["exit", "set_exit"]]:
 			var c = _read_cell(d.get(pair[0]))
 			if c == null:

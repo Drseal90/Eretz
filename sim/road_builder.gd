@@ -13,12 +13,12 @@ func elbow(w,a,b,vertical):
 			ids.append(w.index_of(p))
 	return ids
 
-func quote(m,a,b,target,vertical=false,auto_path=false):
+func quote(m,a,b,target,vertical=false,auto_path=false,typed=false):
 	var path=elbow(m.w,a,b,vertical)
 	if auto_path and target and a!=b:
 		var route=m.route(a,b)
 		if not route.is_empty(): path=Array(route)
-	var q={path=path,changes=[],cost=0,error="",target=target}
+	var q={typed=typed,path=path,changes=[],cost=0,error="",target=target}
 	var prev=-1
 	for i in path:
 		if not m.net.has_point(i):
@@ -37,12 +37,12 @@ func quote(m,a,b,target,vertical=false,auto_path=false):
 			q.changes.append(i)
 			q.cost+=maxi(0,PRICE[target]-PRICE[old])
 	if q.changes.is_empty(): q.error="Нет участков для изменения"
-	elif q.cost>m.stock: q.error="Не хватает материалов"
+	elif not typed and q.cost>m.stock: q.error="Не хватает материалов"
 	elif not m.jobs.is_empty(): q.error="Дождитесь окончания укладки"
 	return q
 
 func apply(m,q):
-	if q.error!="" or q.cost>m.stock or not m.jobs.is_empty(): return false
+	if q.error!="" or (not q.get("typed",false) and q.cost>m.stock) or not m.jobs.is_empty(): return false
 	if q.target>0:
 		for i in q.changes:
 			if m.w.unusable89(i): return false
@@ -55,8 +55,9 @@ func apply(m,q):
 		s.hits=0. if not q.target else maxf(200.,s.hits)
 		s.last=m.day
 		m.refresh(i)
-	m.stock-=q.cost
-	history.append([before,q.cost])
+	var legacy=0 if q.get("typed",false) else q.cost
+	m.stock-=legacy
+	history.append([before,legacy])
 	if history.size()>32: history.pop_front()
 	m.dirty=true
 	return true

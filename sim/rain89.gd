@@ -1,6 +1,10 @@
 extends RefCounted
 # Единица объёма — мера. В этом прототипе сутки занимают 15 секунд при ×1.
 const DAY = 15.0
+# Домашний питьевой запас хранится отдельно от дождевой чаши и груза в пути.
+const HOME_JUGS=24.
+static func drinking(s):
+	return maxf(0.,HOME_JUGS-s.get("used",0.)-s.get("lack",0.))
 const DEPTH = 12.0
 const CAP = 24.0
 const RESERVE = 120.0
@@ -47,18 +51,18 @@ static func deliver(s):
 	else: s.fetched+=s.trip.cargo
 	s.lack=maxf(0.,s.lack-s.trip.cargo)
 	s.erase("trip")
-	s.retry=1.5
+	s.retry=.75 if s.get("spare96",false) else 1.5
 
 
 # Разные стадии расходования предыдущего кувшина при загрузке новой карты.
 static func demand(s,c,dt):
 	if not s.has("used"):
-		s.used=4.*posmod(c.x*37+c.y*19,101)/101.
+		s.used=(4. if s.stock>.00001 else 12.)*posmod(c.x*37+c.y*19,101)/101.
 		s.per_day=3.6+.1*posmod(c.x+3*c.y,9)
-	s.used+=dt*s.per_day/DAY
+	s.used=minf(HOME_JUGS-s.lack,s.used+dt*s.per_day/DAY)
 	s.retry=maxf(0.,s.get("retry",0.)-dt)
 	if s.has("trip") or s.retry>0.: return false
-	return s.lack>.00001 or s.used>=4.
+	return s.lack>.00001 or s.used>=(4. if s.stock>.00001 else 12.)
 
 static func request(s,accessible):
 	if s.has("trip"): return
@@ -70,8 +74,9 @@ static func request(s,accessible):
 		s.own+=prior
 		s.fetched=fetched
 	elif s.used>=4.:
-		s.used-=4.
-		depart(s,accessible)
+		var batch=minf(s.used,4. if s.stock>.00001 else 12.)
+		s.used-=batch
+		depart(s,accessible,batch)
 	s.retry=1.5
 
 

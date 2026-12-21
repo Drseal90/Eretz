@@ -1,0 +1,22 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+RUN START [0, 7.41572466666667, 2, [0, 0], []]
+LOTS 137 ACCESS 137 SQUARES [(7, 17), (22, 19), (8, 24), (20, 24), (14, 28), (4, 32), (23, 32)] STOCK 21
+MOVIE 180
+STATE calm wind 0.00000000000378 wave 0.01573298843324 rain 0.0 sand 0.0 closed false spray 0
+MOVIE 360
+STATE breeze wind 0.50999710944737 wave 0.88741755951551 rain 0.0 sand 0.0 closed false spray 31
+STATE reverse wind 0.50998232874147 wave 0.88400643032672 rain 0.0 sand 0.0 closed false spray 60
+MOVIE 540
+MOVIE 720
+MOVIE 900
+STATE sand wind 0.8848667523517 wave 1.80084599813311 rain 0.0 sand 0.88400377236988 closed true spray 194
+STATE clear wind 0.0000010134388 wave 0.11680784015729 rain 0.0 sand 0.0 closed false spray 0
+MOVIE 1080
+MOVIE 1260
+STATE storm wind 0.97849236570102 wave 1.90729860139888 rain 0.99978816947702 sand 0.0 closed true spray 13
+STATE swell wind 0.07076009603007 wave 0.88595369428511 rain 0.06687205156555 sand 0.0 closed false spray 217
+IN PORT [97.133297258723, 85.133297258723]
+STATE rest wind 0.00000000001138 wave 0.01802114565847 rain 0.00000005243804 sand 0.0 closed false spray 0
+WEATHER VERIFIED 1380

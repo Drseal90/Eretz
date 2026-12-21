@@ -114,6 +114,7 @@ func move(line,dt):
 			line.path=route(b,line.path[0])
 			line.k=0
 
+var guard113=0.
 func next_day(wet):
 	rain=wet
 	day+=1
@@ -124,7 +125,7 @@ func next_day(wet):
 		s.mud=clampf(.55*s.mud+.64*rain,0.,1.)
 		if day-s.last>2: s.hits=maxf(0.,s.hits-(5.+rain*4.)*(.45 if w.terrain[i]==T.SAND else 1.))
 		if s.built>0:
-			s.hp-=(.45+rain*1.6+s.flow*.024)*4./s.built
+			s.hp-=(1.-guard113)*(.45+rain*1.6+s.flow*.024)*4./s.built
 			if s.hp<=0.:
 				s.built=s.built-1 if s.built>4 else 0
 				s.hp=100.

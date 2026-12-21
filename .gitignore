@@ -20,3 +20,14 @@ blender/flora_vid/
 /runs/
 /rtx/.build/
 
+
+# Личные сохранения кварталов, журналы и локальный Godot
+/*.dat
+/*.log
+/*.save
+**/*.part
+**/*.bak
+/runtime/
+/compat/classic90/*.dat
+/compat/classic90/*.log
+/compat/classic90/*.save

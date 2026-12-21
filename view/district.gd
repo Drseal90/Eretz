@@ -1,6 +1,6 @@
 extends RefCounted
 const Props=preload("res://view/dock_props.gd")
-const JOBS=["Ткачи","Виноградари","Земледельцы","Гончары","Торговцы","Приёмный двор","Царский двор"]
+var JOBS=["Ткачи","Виноградари","Земледельцы","Гончары","Торговцы","Приёмный двор","Царский двор"]
 const PRODUCTS=["ткань","виноград","зерно","керамика","провизия"]
 const STAGES=["Доставка камня","Установка опор","Возведение лестницы","Отделка","Открытие ворот","Приём делегации"]
 const SHIFTS=[Vector2i.UP,Vector2i(-1,-1),Vector2i.ZERO,Vector2i.LEFT]
@@ -38,6 +38,8 @@ var bazaar=preload("res://view/bazaar.gd").new()
 func setup(owner,host):
 	owner_ref=weakref(owner)
 	host_ref=weakref(host)
+	if h.quarter and "--rain-lab" not in OS.get_cmdline_user_args():
+		JOBS=["Ткачи","Дровосеки","Заготовители","Гончары","Плетельщики","Приёмный двор","Царский двор"]
 	t.root.add_child(scene)
 	h.get_viewport().msaa_3d=Viewport.MSAA_8X
 	if RenderingServer.get_current_rendering_method()!="gl_compatibility": h.get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA
@@ -196,6 +198,7 @@ func add_home(c,l):
 func inherit(c,old):
 	if old.is_empty(): return
 	var f=families[c]
+	if old.has("pantry"): f.pantry=old.pantry
 	for k in ["stock","pots","gather","closed","scar"]: f[k]=old[k]
 	if t.plots[c]<6:
 		f.job=old.job
@@ -340,9 +343,14 @@ func advance():
 		f.wear=clampf(wear+(-.41 if repair else (.084 if f.stock==0 or f.closed else .029)),0.,1.)
 		f.age+=1
 		f.stock=maxi(0,f.stock-1)
-		if f.job<5 and not f.closed and f.age>=2:
+		if not h.rain89 and f.job<5 and not f.closed and f.age>=2:
 			union58.produce(self,c,3 if t.plots[c]==5 else 2)
 			if c in access and not h.shelter.active: sellers.append(c)
+	if h.rain89:
+		# Готовые товары поступают в розничную сеть, прямого обмена нет.
+		pending=true
+		if tools.visible: refresh()
+		return
 	for c in families:
 		var f=families[c]
 		var best=null

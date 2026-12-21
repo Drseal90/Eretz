@@ -1128,12 +1128,9 @@ func _on_action(action: String) -> void:
 		"save":
 			hud.show_message(tr("MSG_SAVED") if SaveGame.save(world, SAVE_PATH, {"sea": world3d.sea.to_dict(), "mountains": world3d.mountains.to_dict(), "env": world3d.env.to_dict()}) else tr("MSG_SAVE_FAILED"))
 		"load":
-			if not FileAccess.file_exists(SAVE_PATH):
-				hud.show_message(tr("MSG_NO_SAVE"))
-				return
-			var loaded := SaveGame.load_world(SAVE_PATH)
+			var loaded := SaveGame.load_world(SAVE_PATH,Input.is_key_pressed(KEY_SHIFT))
 			if loaded == null:
-				hud.show_message(tr("MSG_LOAD_FAILED"))
+				hud.show_message(SaveGame.notice)
 				return
 			_use_world(loaded)
 			# Море продолжает с того же места; в старых сохранениях его времени нет.
@@ -1142,7 +1139,7 @@ func _on_action(action: String) -> void:
 			world3d.mountains.from_dict(SaveGame.load_extra(SAVE_PATH, "mountains"))
 			map_view.photo_rock = world3d.mountains.enabled
 			world3d.env.from_dict(SaveGame.load_extra(SAVE_PATH, "env"))
-			hud.show_message(tr("MSG_LOADED"))
+			hud.show_message(SaveGame.notice)
 		"new":
 			_use_world(_new_world(randi() % 100000))
 			hud.show_message(tr("MSG_NEW_MAP"))

@@ -1,0 +1,8 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 610.88 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 5070 Ti
+
+DISPLAY (1920, 1080) GPU NVIDIA GeForce RTX 5070 Ti MSAA 3
+MEASURE town fps 44.0 median/p95 ms 16.034 18.863 CPU 153.151225 draw 8573.0 triangles 118639846.0 wave 0.67978845687625 spray 0 scale 1.0
+MEASURE calm fps 96.4 median/p95 ms 10.094 11.764 CPU 169.671775000001 draw 2571.0 triangles 70652130.0 wave 0.51360400233937 spray 0 scale 1.0
+MEASURE storm fps 93.5 median/p95 ms 10.283 12.303 CPU 34.871275 draw 2454.0 triangles 70475030.0 wave 1.93387525020321 spray 742 scale 1.0
+BENCH VERIFIED

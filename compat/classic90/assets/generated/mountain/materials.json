@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "size_px": 1024,
+  "mask_size_px": 512,
+  "note": "Материалы — классы вида, а не определение породы. Всё, кроме цвета, выведено из одного снимка расчётом (estimated).",
+  "normal_convention": "красный — вправо, зелёный — вверх по картинке (как в Godot), синий — от поверхности",
+  "materials": {
+    "rock_rust_fractured": {
+      "visual_class_only": true,
+      "source_ref": "REF-07",
+      "source_file": "photo_2026-12-12_11-48-48 (5).jpg",
+      "source_sha256": "131a5cf8447e3464f9f64da88cebb49e49a20c7ba080bffbd83f19ef434ffbaa",
+      "search_rect_px": [
+        600,
+        215,
+        560,
+        520
+      ],
+      "window_px": [
+        600,
+        235,
+        500,
+        500
+      ],
+      "unfit_share_in_window": 0.007,
+      "native_px": 500,
+      "exported_px": 1024,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 500×500 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.85…1.25)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.011,
+      "seam_error": 1.04,
+      "mean_color_srgb": "#9b7c71",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0,
+      "tile_cells": 6.0,
+      "layered": false
+    },
+    "rock_dark_zone": {
+      "visual_class_only": true,
+      "source_ref": "REF-07",
+      "source_file": "photo_2026-12-12_11-48-48 (5).jpg",
+      "source_sha256": "131a5cf8447e3464f9f64da88cebb49e49a20c7ba080bffbd83f19ef434ffbaa",
+      "search_rect_px": [
+        275.0,
+        404.0,
+        420.0,
+        388.0
+      ],
+      "window_px": [
+        339.0,
+        404.0,
+        300.0,
+        300.0
+      ],
+      "unfit_share_in_window": 0.001,
+      "native_px": 300.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 300×300 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.85…1.20)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.005,
+      "seam_error": 1.13,
+      "mean_color_srgb": "#887874",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 5.0,
+      "layered": false
+    },
+    "rock_red_layered": {
+      "visual_class_only": true,
+      "source_ref": "REF-10",
+      "source_file": "photo_2026-12-12_11-48-49 (3).jpg",
+      "source_sha256": "61db6743e93da23b167e2b4c9c38fca00e544cc9b73348981653b4925d060254",
+      "search_rect_px": [
+        0.0,
+        110.0,
+        560.0,
+        330.0
+      ],
+      "window_px": [
+        128.0,
+        134.0,
+        300.0,
+        300.0
+      ],
+      "unfit_share_in_window": 0.068,
+      "native_px": 300.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 300×300 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.70…1.45)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.069,
+      "seam_error": 0.89,
+      "mean_color_srgb": "#6f4435",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 6.0,
+      "layered": true
+    },
+    "rock_pale_layered": {
+      "visual_class_only": true,
+      "source_ref": "REF-11",
+      "source_file": "photo_2026-12-12_11-48-49 (4).jpg",
+      "source_sha256": "ee578e13ef2980cfd2a1eff5d97f0006da342f2af3aea6c2c4bd27095b596942",
+      "search_rect_px": [
+        226.0,
+        226.0,
+        404.0,
+        744.0
+      ],
+      "window_px": [
+        226.0,
+        538.0,
+        384.0,
+        384.0
+      ],
+      "unfit_share_in_window": 0.026,
+      "native_px": 384.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 384×384 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.89…1.18)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.034,
+      "seam_error": 1.62,
+      "mean_color_srgb": "#d4ae8e",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 6.0,
+      "layered": true
+    },
+    "rock_ochre_pitted": {
+      "visual_class_only": true,
+      "source_ref": "REF-12",
+      "source_file": "photo_2026-12-12_11-48-49 (5).jpg",
+      "source_sha256": "a8ffb682553e0578424824f95697dadbe3cd5d40d2b734eafdcadeec5a874a4f",
+      "search_rect_px": [
+        727.0,
+        194.0,
+        533.0,
+        1066.0
+      ],
+      "window_px": [
+        807.0,
+        714.0,
+        448.0,
+        448.0
+      ],
+      "unfit_share_in_window": 0.008,
+      "native_px": 448.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 448×448 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.82…1.32)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.005,
+      "seam_error": 0.91,
+      "mean_color_srgb": "#956133",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 5.0,
+      "layered": false
+    },
+    "talus_angular": {
+      "visual_class_only": true,
+      "source_ref": "REF-01",
+      "source_file": "photo_2026-12-12_11-48-47 (2).jpg",
+      "source_sha256": "a1b76d8711a1ddf8631773db84bb19d746bb2119c7cb0edb310b13bd2c3b0848",
+      "search_rect_px": [
+        388.0,
+        808.0,
+        872.0,
+        468.0
+      ],
+      "window_px": [
+        812.0,
+        856.0,
+        420.0,
+        420.0
+      ],
+      "unfit_share_in_window": 0.071,
+      "native_px": 420.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 420×420 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.80…1.33)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.097,
+      "seam_error": 1.65,
+      "mean_color_srgb": "#9d7e74",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 4.0,
+      "layered": false
+    },
+    "wadi_gravel": {
+      "visual_class_only": true,
+      "source_ref": "REF-19",
+      "source_file": "photo_2026-12-12_11-48-50 (3).jpg",
+      "source_sha256": "2207d47455921406e5266d70a44421976381caa69cf1d10700bfe66cfc88d720",
+      "search_rect_px": [
+        0.0,
+        873.0,
+        1276.0,
+        400.0
+      ],
+      "window_px": [
+        0.0,
+        873.0,
+        380.0,
+        380.0
+      ],
+      "unfit_share_in_window": 0.004,
+      "native_px": 380.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 380×380 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.92…1.11)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.005,
+      "seam_error": 0.75,
+      "mean_color_srgb": "#c5a792",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 4.0,
+      "layered": false
+    },
+    "desert_sand": {
+      "visual_class_only": true,
+      "source_ref": "REF-05",
+      "source_file": "photo_2026-12-12_11-48-48 (3).jpg",
+      "source_sha256": "b4207bd95d0283e33d4787a36fc7f14e467c505654805be393fc9636303129bc",
+      "search_rect_px": [
+        0.0,
+        970.0,
+        1276.0,
+        306.0
+      ],
+      "window_px": [
+        888.0,
+        970.0,
+        300.0,
+        300.0
+      ],
+      "unfit_share_in_window": 0.003,
+      "native_px": 300.0,
+      "exported_px": 1024.0,
+      "upsampled": true,
+      "transform_history": [
+        "вырезано окно 300×300 из снимка",
+        "растянуто до 1024×1024 (подробностей от этого не прибавилось)",
+        "снята плавная неравномерность освещения (усиление 0.86…1.23)",
+        "края сшиты смешением со сдвинутой копией, без поворотов"
+      ],
+      "shade_share": 0.003,
+      "seam_error": 1.08,
+      "mean_color_srgb": "#bea080",
+      "maps": {
+        "albedo": "sRGB, из снимка",
+        "normal": "linear, estimated",
+        "roughness": "linear, estimated",
+        "ao": "linear, estimated",
+        "height": "linear, 8 разрядов, estimated",
+        "dust": "linear, estimated",
+        "wetness": "linear, estimated",
+        "fracture": "linear, estimated"
+      },
+      "metallic": 0.0,
+      "tile_cells": 4.0,
+      "layered": false
+    }
+  }
+}

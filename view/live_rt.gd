@@ -259,6 +259,7 @@ func close():
 	generation=-1
 
 func update(land,dt):
+	if DisplayServer.get_name()=="headless": return
 	restore_camera()
 	if not display: init_display(land)
 	display.hide()
