@@ -10,6 +10,16 @@ func state(h):
 	return [h.land.relief.offsets89,h.w.shore89,h.w.change89,pilot.field.depth,map,h.homes.plots.size(),h.m.bridges.size(),h.fleet.ships.size(),o.result.slice(0,o.LEN),h.land.sea.time]
 
 func run():
+	var args=OS.get_cmdline_user_args()
+	for flag in ["--sea-stand","--nature","--view","--quarter"]:
+		if not args.has(flag):
+			push_error("Missing scene flag "+flag+" / use CHECK-P0-04.cmd")
+			quit(2)
+			return
+	if DisplayServer.get_name()=="headless" or not OS.is_debug_build():
+		push_error("Graphics and debug assertions required")
+		quit(2)
+		return
 	change_scene_to_file("res://main.tscn")
 	for i in 52: await process_frame
 	var h=current_scene.road_lab
@@ -37,8 +47,14 @@ func run():
 			await process_frame
 			if o.result[o.LEN]>185: break
 		h.rate=0
-		h.save()
-		h.save()
+		if not h.save():
+			push_error("Save failed")
+			quit(3)
+			return
+		if not h.save():
+			push_error("Save failed")
+			quit(3)
+			return
 		print("SAVE ",h.hint.text," ",o.result.slice(o.LEN,o.LEN+17))
 		expected=state(h)
 		var test=FileAccess.open(file,FileAccess.WRITE)
@@ -51,8 +67,15 @@ func run():
 		var test=FileAccess.open(file,FileAccess.READ)
 		expected=test.get_var()
 		test.close()
-	h.restore()
+	if not h.restore():
+		push_error("Restore failed")
+		quit(3)
+		return
 	print("RESTORE ",h.hint.text," steps ",o.result[o.LEN]," treasury ",h.w.treasury," rate ",h.rate)
+	if not expected is Array or expected.size()!=10:
+		push_error("Invalid coast reference")
+		quit(3)
+		return
 	var actual=state(h)
 	for i in expected.size():
 		print("EXACT ",i," ",actual[i]==expected[i])
