@@ -1,10 +1,3 @@
 @echo off
-setlocal
-cd /d "%~dp0" || exit /b 1
-if not exist ".godot\global_script_class_cache.cfg" call "%~dp0IMPORT-Znakomstvo.cmd" || exit /b 1
-if not exist "C:\Godot\Godot.exe" (
- echo Missing C:\Godot\Godot.exe
- pause
- exit /b 1
-)
-start "" "C:\Godot\Godot.exe" --path . --windowed --resolution 1920x1080 -- --sea-stand --nature --view --iso --cam=89,23 --dist=18 --yaw=69 --tilt=33 --quarter --squall81
+call "%~dp0game\STORM-Znakomstvo.cmd" %*
+exit /b %errorlevel%
