@@ -20,11 +20,19 @@ func run():
 	assert(f.state.academy.active==-1)
 	u.select_cell(0)
 	for j in 8: h.advance_sim109(1.)
-	h.save()
+	var saved_treasury=h.w.treasury
+	if not h.save():
+		push_error("Quarter save failed")
+		quit(1)
+		return
 	var progress=f.state.academy.duplicate(true)
 	var snapshot=city.sites[4].duplicate(true)
 	var family=f.houses.values().map(func(p):return p.civic[3].duplicate(true))
-	h.restore()
+	h.w.treasury=saved_treasury+1
+	if not h.restore() or h.w.treasury!=saved_treasury:
+		push_error("Quarter restore failed or did not restore treasury")
+		quit(1)
+		return
 	f.trade.refresh(h)
 	city=f.state.community
 	assert(progress==f.state.academy and snapshot==city.sites[4])

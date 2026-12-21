@@ -50,8 +50,13 @@ const History=preload("res://sim/history115.gd")
 const CLASSIC=false
 var slot="quarter" if quarter else "homes"
 var history_index=-1
+var panel:PanelContainer
+var shore_demo89=false
+const SHORE_FILE="res://data/shore89.dat"
+const SHORE_SHA256="d365a8a3c53c112b3f2e2120f68055014d8b829d003b0b66824941abe9006bf4"
 
 func history_kind():
+	if shore_demo89: return "shore89-demo"
 	return ("classic90-" if CLASSIC else "district114-")+slot.sha256_text().left(16)
 
 func validate_record(data):
@@ -71,7 +76,7 @@ func validate_record(data):
 	if not data[13].get("families") is Dictionary or not data[13].get("shared89") is Dictionary: return false
 	var shared=data[13].shared89
 	if not shared.get("basins") is Dictionary: return false
-	if CLASSIC:
+	if CLASSIC or shore_demo89:
 		if shared.has("food"): return false
 	else:
 		if not shared.get("food") is Dictionary or not shared.food.has_all(["sites","market","academy","community"]): return false
@@ -90,6 +95,7 @@ func validate_record(data):
 	return ocean.decode89(sea)!=null
 
 func legacy_source():
+	if shore_demo89: return SHORE_FILE
 	if slot!="quarter" and slot!="homes": return ""
 	if not quarter: return History.legacy("ERETZ_Z90_TOWN" if CLASSIC else "ERETZ_Z101_TOWN","homes89.dat")
 	return History.legacy("ERETZ_Z90_TOWN","quarter90.dat") if CLASSIC else "res://district114.dat"
@@ -97,17 +103,25 @@ func legacy_source():
 func read_legacy():
 	var source=legacy_source()
 	if source=="" or not FileAccess.file_exists(source): return null
+	if shore_demo89 and FileAccess.get_sha256(source)!=SHORE_SHA256: return null
 	var file=FileAccess.open(source,FileAccess.READ)
 	if not file or file.get_length()<8 or file.get_length()>History.LIMIT: return null
 	if file.get_32()!=file.get_length()-4: return null
 	file.seek(0)
 	var payload=file.get_var(false)
 	file.close()
+	# Только встроенный берег 89 не содержит состояния поздней экономики.
+	if shore_demo89:
+		if not payload is Array or payload.size()!=18 or not payload[13] is Dictionary: return null
+		if payload[13].has("shared89"): return null
+		var shared=preload("res://sim/rain89.gd").fresh(60.)
+		shared.basins={}
+		payload[13].shared89=shared
 	return payload if validate_record(payload) else null
 
 func announce115(message):
 	hint.text=message
-	if not is_inside_tree(): return
+	if not is_inside_tree() or (shore_demo89 and box.is_visible_in_tree()): return
 	var toast=Label.new()
 	toast.text=message
 	toast.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -162,10 +176,15 @@ func _exit_tree():
 
 func setup(host):
 	game=host
+	shore_demo89=quarter and get_tree().get_meta("shore_demo89",false)
+	if shore_demo89:
+		slot="user://demo89.dat"
+		first90=0.
+		resume115=false
 	w=game.world
 	land=game.world3d
 	layer=8
-	var panel=PanelContainer.new()
+	panel=PanelContainer.new()
 	var skin=StyleBoxFlat.new()
 	skin.bg_color=Color("10292aed")
 	skin.set_corner_radius_all(9)
@@ -223,7 +242,7 @@ func setup(host):
 	if quarter:
 		print("EMPTY89 houses=",homes.plots.size()," families=",homes.life.families.size()," roads=",m.cells.size()," buildings=",w.buildings.size()," terrain=",hash(w.terrain)," levels=",hash(w.levels))
 		assert(homes.plots.is_empty() and homes.life.families.is_empty() and w.buildings.is_empty() and w.houses.is_empty() and m.cells.is_empty())
-		if not "--empty89" in OS.get_cmdline_user_args(): preload("res://view/town89.gd").build(self)
+		if not shore_demo89 and not "--empty89" in OS.get_cmdline_user_args(): preload("res://view/town89.gd").build(self)
 		panel.hide()
 		if not homes.plots.is_empty() and not "--town-only" in OS.get_cmdline_user_args():
 			rain89=preload("res://view/rain89.gd").new()
@@ -482,10 +501,10 @@ func restore(previous=false,original=false):
 		if data==null:
 			announce115("Нет совместимой исходной записи. Текущая игра сохранена в памяти")
 			return false
-		if not History.put(kind,data,validate_record):
+		if not shore_demo89 and not History.put(kind,data,validate_record):
 			announce115("Не удалось создать копию. Исходный файл не изменён")
 			return false
-		index=0
+		index=-1 if shore_demo89 else 0
 	else:
 		for i in range(start,records.size()):
 			var candidate=History.read_entry(kind,records[i])
@@ -569,6 +588,7 @@ func restore(previous=false,original=false):
 		if m.net.has_point(i): m.refresh(i)
 	draw_map()
 	history_index=index
+	if shore_demo89 and original and not panel.visible: return true
 	announce115("Загружена исходная копия" if original or records.is_empty() else ("Загружена предыдущая запись № %d"%(index+1) if index>0 else "Карта, ресурсы и берег загружены"))
 	return true
 
