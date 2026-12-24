@@ -156,6 +156,7 @@ var trees={}
 var clearing=preload("res://view/clear_land.gd").new()
 
 func _exit_tree():
+	fleet.hydro.complete()
 	if road_job87.is_started(): road_job87.wait_to_finish()
 	if is_instance_valid(tour_caption) and not tour_caption.is_inside_tree(): tour_caption.free()
 	clearing.set_cursor(false)
@@ -228,6 +229,7 @@ func setup(host):
 		if not homes.plots.is_empty() and not "--town-only" in OS.get_cmdline_user_args():
 			rain89=preload("res://view/rain89.gd").new()
 			rain89.setup(self)
+			rain89.net.food.haul.warm_carts()
 		port.start(self,body)
 		fleet.setup(self,body)
 		body.add_child(weather_label)
@@ -449,6 +451,8 @@ func demo():
 	hint.text="Не найден свободный путь"
 
 func save():
+	finish_month_job()
+	fleet.hydro.complete()
 	if not ready_map: return
 	var marine={}
 	if quarter:
@@ -471,6 +475,8 @@ func save():
 	return false
 
 func restore(previous=false,original=false):
+	finish_month_job()
+	fleet.hydro.complete()
 	if not ready_map: return false
 	var kind=history_kind()
 	var records=History.names(kind)
@@ -739,15 +745,42 @@ func animals():
 		previous[k]=i
 
 # Fixed simulation time. Leave excess work queued after long frames.
-func advance_sim109(seconds):
+# Месяц выполняется на главном потоке. Только интерактивная игра
+# передаёт бюджет. Проверки, ускоренная симуляция и загрузка синхронны.
+class MonthBudget:
+	signal resume
+	var deadline=0
+	var draining=false
+	func due():
+		return not draining and Time.get_ticks_usec()>=deadline
+	func pump():
+		deadline=Time.get_ticks_usec()+1700
+		resume.emit()
+
+var month_job
+func finish_month_job():
+	if month_job:
+		month_job.draining=true
+		month_job.resume.emit()
+
+func advance_sim109(seconds,interactive=false):
 	if seconds<=0.: return
 	carry109+=seconds
 	var count=mini(16,floori((carry109+1e-9)/STEP109))
+	if interactive and rate==1: count=mini(1,count)
 	for j in count:
 		paint109=j==count-1
 		carry109=maxf(0.,carry109-STEP109)
-		rain89.net.food.simulate109(self,STEP109)
-		step109(STEP109)
+		if interactive and quarter and rate==1:
+			month_job=MonthBudget.new()
+			month_job.deadline=Time.get_ticks_usec()+1900
+		var food=rain89.net.food
+		await food.simulate109(self,STEP109,month_job)
+		if month_job and month_job.due(): await month_job.resume
+		await step109(STEP109)
+		if month_job and food.street.dirty:
+			await food.street.refresh(self,food,month_job)
+		month_job=null
 	var net=rain89.net
 	var alpha=clampf(carry109/STEP109,0.,1.)
 	for pool in [net.food.trade.carts,net.food.haul.actors,net.water.actors]:
@@ -768,20 +801,34 @@ func step109(dt):
 	while elapsed>=15.:
 		elapsed-=15.
 
-		if rain89: rain89.net.food.advance(self)
+		var wet=game.weather.rain()
+		if month_job and not month_job.draining: await month_job.resume
+		if rain89: await rain89.net.food.advance(self,month_job)
+		if month_job and month_job.due(): await month_job.resume
 		if rain89: m.guard113=rain89.net.food.Edu.patrol(rain89.net.food)
-		m.next_day(game.weather.rain())
+		m.next_day(wet)
 		if quarter:
 			update_mud88()
 			homes.life.advance()
 			homes.life.daily88=true
 			if rain89: rain89.net.refresh(self)
 		else: homes.life.advance()
+		if month_job:
+			# После износа дорог и начисления зарплат меняются доступные рабочие.
+			var f=rain89.net.food
+			if month_job.due(): await month_job.resume
+			await f.trade.refresh(self,month_job)
+			if month_job.due(): await month_job.resume
+			await f.street.refresh(self,f,month_job)
+			if m.dirty and not road_job87.is_started():
+				if not month_job.draining: await month_job.resume
+				draw_map(ClassDB.class_exists("EretzBasin85"))
 
 var resume115="--continue115" in OS.get_cmdline_user_args()
 var first90=1.
 func _process(delta):
 	if not ready_map: return
+	fleet.hydro.complete()
 	if road_job87.is_started() and not road_job87.is_alive():
 		img=road_job87.wait_to_finish()
 		tex.update(img)
@@ -792,6 +839,11 @@ func _process(delta):
 	pin.visible=start>=0 and visible and box.visible
 	var dt=0. if land.nature_paused or not land.nature_mode else delta*rate
 	var real_dt=delta if dt>0. else 0.
+	if month_job:
+		carry109+=dt
+		month_job.pump()
+		if quarter: fleet.step(self,real_dt)
+		return
 	if rain89:
 		rain89.net.tick(self,delta)
 		if dt==0. and rain89.net.timer>.14: rain89.update(self,0.)
@@ -808,7 +860,10 @@ func _process(delta):
 				choose(0)
 	if quarter and dt>0.: shelter.warning(self,real_dt)
 	if rain89:
-		advance_sim109(dt)
+		advance_sim109(dt,true)
+		if month_job:
+			fleet.step(self,real_dt)
+			return
 		rain89.net.food.display109(self,delta)
 	elif dt>0.: step109(dt)
 	walkers()

@@ -3,6 +3,18 @@ var cargo
 var wheels=[]
 static var chassis=[]
 static var loads={}
+# Одинаковое содержимое тележек имеет общую сетку, но разные позы.
+static func load_key(kind,item):
+	match item:
+		"": return kind
+		"Золотой слиток","Золотое украшение","Сусальное золото": return "gold"
+		"Серебряный слиток","Серебряный лист","Серебряная накладка","Тёсаный блок": return "silver"
+		"Базальтовая плита","Сухая штукатурка","Глина","Пигмент","Ткань","Накидка","Сыр": return item
+		"Руно","Пряжа","Фитиль": return "wool"
+		"Молоко","Вино","Оливковое масло","Кувшин","Сосуд","Мёд": return "jug"
+		"Посуда","Каша","Лепёшка": return "pot"
+		_: return "red" if kind=="retail" else "reed"
+
 func assemble(kind,item=""):
 	build(P.RED if kind in ["shop","retail"] else (P.FLAX if kind=="bakery" else P.REED))
 	jug.hide()
@@ -14,7 +26,7 @@ func assemble(kind,item=""):
 			var wheel=from_meshes(chassis[1])
 			wheel.position=Vector3(side*.25,.131,.44)
 			wheels.append(wheel)
-	var key=[kind,item]
+	var key=load_key(kind,item)
 	if loads.has(key):
 		cargo=from_meshes(loads[key])
 	else:

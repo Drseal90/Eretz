@@ -93,12 +93,18 @@ func can_reach(id,other):
 	var d=routes[id][doors[other]]
 	return d>=0 and d<=reach107(id,other)
 
+# Цены, резервы и количество проверяем при каждом заказе.
+# Порядок поставщиков постоянен только внутри месячного расчёта.
+var month_ranks={}
+var planning=false
 func rank_sources(id):
+	if planning and month_ranks.has(id): return month_ranks[id]
 	var ranked=sources.duplicate()
 	var weights={}
 	var food=f
 	for other in ranked: weights[other]=food.Warehouse.rank(food,id,other)
 	ranked.sort_custom(func(a,b): return weights[a]<weights[b])
+	if planning: month_ranks[id]=ranked
 	return ranked
 
 func order(id,b,inputs,reserve=0):
@@ -121,9 +127,14 @@ func order(id,b,inputs,reserve=0):
 		if b.cash<reserve+f.market.gross(price(k)):
 			error="Мало денег"
 			continue
+		if planning and stock.get(k,0)<=0:
+			f.market.ledger.miss(k,n)
+			continue
 		if ranked==null: ranked=rank_sources(id)
 		for other in ranked:
-			if other==id or not can_reach(id,other): continue
+			if other==id: continue
+			var seller=f.haul.account(other)
+			if not seller or seller.get("bin96",{}).get(k,0)<=0 or not can_reach(id,other): continue
 			var qty=preload("res://sim/stock107.gd").free_stock(f,other,k)
 			if qty<=0: continue
 			if f.haul.ask(id,other,"craft",k,mini(qty,n)): break
@@ -227,7 +238,7 @@ func distribute(h,ids):
 			b.jar96=36
 			f.state.sales96["Сосуд"]=f.state.sales96.get("Сосуд",0)+1
 
-func run_month(h,m):
+func run_month(h,m,budget=null):
 	f.state.needs120={}
 	doors.clear()
 	routes.clear()
@@ -240,6 +251,7 @@ func run_month(h,m):
 	var ids=f.houses.keys()
 	for j in f.market.data.cycle%maxi(1,ids.size()): ids.push_back(ids.pop_front())
 	for id in ids:
+		if budget and budget.due(): await budget.resume
 		var p=f.houses[id]
 		init_home(p)
 		p.home120=id
@@ -270,6 +282,8 @@ func run_month(h,m):
 		var b=sources_account(id)
 		for k in b.bin96: stock[k]=stock.get(k,0)+b.bin96[k]
 	ids.sort_custom(func(a,b): return urgency(a)>urgency(b))
+	planning=true
+	if budget and budget.due(): await budget.resume
 	distribute(h,ids)
 	for item in ["Ткань","Посуда"]: preload("res://sim/stock107.gd").plan(f,item)
 	if f.market.ledger.d.focus==2: f.yard.procure(self)
@@ -281,10 +295,15 @@ func run_month(h,m):
 			if k=="Ткань" and p.wear96.has("Накидка"): continue
 			if p.wear96.get(k,0)<=3: demand[k]+=1
 		if p.wear96.get("Фитиль",0)==0: demand["Фитиль"]+=1
+	if budget and budget.due(): await budget.resume
 	f.Pottery.plan(f)
 	f.Weaver.plan(f)
-	f.Works.plan(f)
-	for id in ids: produce(h,id,h.homes.life.families[f.cell_of(id)])
+	if budget and budget.due(): await budget.resume
+	await f.Works.plan(f,budget)
+	for id in ids:
+		if budget and budget.due(): await budget.resume
+		produce(h,id,h.homes.life.families[f.cell_of(id)])
+	if budget and budget.due(): await budget.resume
 	if f.market.ledger.d.focus!=2: f.yard.procure(self)
 	for id in ids:
 		var p=f.houses[id]
@@ -296,6 +315,7 @@ func run_month(h,m):
 	for shop in f.trade.clients:
 		var a=f.buildings[shop]
 		if not a.workers: continue
+		if budget and budget.due(): await budget.resume
 		var nearby=rank_sources(shop)
 		for k in ["Накидка","Кувшин","Корзина","Светильник","Фитиль"]:
 			f.Warehouse.request(f,shop,k,mini(8,demand.get(k,0)+1))
@@ -306,6 +326,9 @@ func run_month(h,m):
 				if qty>0 and can_reach(shop,other):
 					if f.haul.ask(shop,other,"craft",k,mini(qty,need)): break
 	for item in ["Ткань","Посуда"]: preload("res://sim/stock107.gd").plan(f,item)
+	planning=false
+	month_ranks.clear()
+	if budget and budget.due(): await budget.resume
 	caravan_step()
 	for id in ids:
 		var p=f.houses[id]

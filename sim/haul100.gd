@@ -7,6 +7,14 @@ var f:
 var actors={}
 var fleet:
 	get: return f.state.get("fleet",[])
+func warm_carts():
+	for item in ["Золотой слиток","Серебряный слиток","Базальтовая плита","Сухая штукатурка","Глина","Пигмент","Ткань","Накидка","Сыр","Руно","Молоко","Посуда","Дрова","Яблоки",""]:
+		var kind="retail" if item=="Яблоки" else "artisan"
+		if Cart.loads.has(Cart.load_key(kind,item)): continue
+		var cart=Cart.new()
+		cart.assemble(kind,item)
+		cart.free()
+
 func account(id):
 	return f.houses.get(id,f.buildings.get(id))
 func door(id):
@@ -265,12 +273,13 @@ func at_workshop(t,a,dt):
 	b.erase("loading102")
 	return false
 
-func tick(h,dt):
+func tick(h,dt,budget=null):
 	for b in f.buildings.values():
 		if b.has("loading102") and not fleet.any(func(t):return t.serial==b.loading102.trip and not t.back):
 			b.erase("loading102")
 	var live={}
 	for t in fleet.duplicate():
+		if budget and budget.due(): await budget.resume
 		var a=account(t.id)
 		if not a or token(a)!=t.owner:
 			var found=false

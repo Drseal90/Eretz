@@ -194,7 +194,7 @@ static func payroll(f):
 	return city.pay
 
 # Каждый маршрут принадлежит семье. При разрыве дороги прерванный визит не засчитывается.
-static func plan(h,f,street):
+static func plan(h,f,street,budget=null):
 	var city=f.state.community
 	var entries=[]
 	var distances=[]
@@ -220,11 +220,14 @@ static func plan(h,f,street):
 		priority[id]=-10 if v.route else -5 if n>=0 and p.lessons[n]>0 else p.degree.count(2)
 	order.sort_custom(func(a,b):return priority[a]<priority[b] if priority[a]!=priority[b] else f.houses[a].uid<f.houses[b].uid)
 	for id in order:
+		if budget and budget.due(): await budget.resume
 		var start=h.homes.life.entrance(f.cell_of(id))
 		var p=f.houses[id]
+		var origin=f.index_of(start)
+		var reachable=f.has_road(start)
 		for k in SERVICE.size():
 			var v=p.civic[k]
-			if v.route and v.site in options[k] and v.route[0]==start and f.index_of(v.route[-1]) in entries[v.site] and v.route.all(func(c):return f.has_road(c)):
+			if v.route and v.site in options[k] and v.route[0]==start and f.index_of(v.route[-1]) in entries[v.site] and v.route.all(func(c):return f.neighbors.has(c.y*f.width+c.x) if f.routing_depth else f.has_road(c)):
 				if k==2: slots[v.site]-=1
 				continue
 			if v.route:
@@ -235,8 +238,7 @@ static func plan(h,f,street):
 			v.site=-1
 			if k>=4 and (v.score>1 or h.homes.plots[f.cell_of(id)]+1<FROM[k]): continue
 			if k==2 and (not f.state.academy.intake or 1 not in p.degree): continue
-			if not f.has_road(start): continue
-			var origin=f.index_of(start)
+			if not reachable: continue
 			var best=INF
 			for site in options[k]:
 				if k==2 and slots[site]<=0: continue

@@ -16,6 +16,23 @@ var pending=0.
 var available=false
 var ocean=preload("res://view/ocean87.gd").new()
 
+# Единственный писатель нативной сетки. Между отправкой и complete()
+# главный поток читает только предыдущую высоту воды.
+var task=-1
+var solved=[]
+func solve_async(input):
+	var next=ClassDB.class_call_static("EretzBasin85","solve",input)
+	solved=[next,Image.create_from_data(N,N,false,Image.FORMAT_RF,next.to_byte_array())]
+
+func complete():
+	ocean.finish_pixels()
+	if task<0: return
+	WorkerThreadPool.wait_for_task_completion(task)
+	task=-1
+	field=solved[0]
+	texture.update(solved[1])
+	solved=[]
+
 func setup(h):
 	if not ClassDB.class_exists("EretzBasin85"):
 		GDExtensionManager.load_extension("res://hydro85/basin85.gdextension")
@@ -27,6 +44,7 @@ func setup(h):
 	reset(h)
 
 func reset(h):
+	complete()
 	if not available: return
 	impacts.clear()
 	previous.clear()
@@ -117,6 +135,7 @@ func tilt(id):
 	return motion[id][0] if motion.has(id) else Vector3.ZERO
 
 func step(h,ships,dt):
+	complete()
 	if not available: return
 	if terrain!=h.land._sea_map: reset(h)
 	if dt<=0.: return
@@ -146,9 +165,9 @@ func step(h,ships,dt):
 			live=true
 		else: quiet+=buffer[0]
 		if live:
-			field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
-			texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))
+			task=WorkerThreadPool.add_task(solve_async.bind(buffer),true,"Basin85")
 			if quiet>30.:
+				complete()
 				buffer[0]=-2.
 				field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
 				texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))

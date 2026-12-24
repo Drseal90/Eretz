@@ -158,6 +158,8 @@ func present(opcode,k,t,live):
 		if farm and kind in ["shop","quern","granary","bakery"]:
 			for ch in scene.get_children():
 				if ch!=scene.actor and ch!=scene.tool: ch.hide()
+		else:
+			scene.batch_static(scene.moving.map(func(entry):return entry[0]))
 	scene.actor.visible=live
 	if live or near<0.: scene.animate(t)
 	if kind in Code.MINES: scene.visible=live

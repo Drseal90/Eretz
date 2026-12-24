@@ -1,6 +1,22 @@
 extends "res://view/carrier89.gd"
 
+static var outfits={}
 func dress(role,seed_id):
+	var key=Vector2i(role,seed_id%12)
+	if outfits.has(key):
+		var kit=outfits[key]
+		cloth=kit[0]
+		body=from_meshes(kit[1])
+		for i in 2:
+			feet.append(from_meshes(kit[2]))
+			arms.append([from_meshes(kit[3]),from_meshes(kit[4])])
+		if role==1: jug=from_meshes(kit[5])
+		scale=kit[6]
+		return
+	build_outfit(role,seed_id)
+	outfits[key]=[cloth,meshes_of(body),meshes_of(feet[0]),meshes_of(arms[0][0]),meshes_of(arms[0][1]),meshes_of(jug) if jug else [],scale]
+
+func build_outfit(role,seed_id):
 	cloth=[P.RED,P.WOOL,P.REED,P.POT,P.ASH,P.FLAX][seed_id%6]
 	if role==4: cloth=P.FLAX
 	if role==5: cloth=P.FLAX

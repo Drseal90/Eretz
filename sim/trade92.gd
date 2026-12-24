@@ -22,12 +22,14 @@ func setup(h,f):
 	badge.z_index=3
 	badge.hide()
 
-func refresh(h):
+func refresh(h,budget=null):
 	food.begin_routes(h)
 	pending=false
 	food.street.dirty=true
-	var access=food.connect_roads(h)
-	food.Civic.plan(h,food,food.street)
+	var access=await food.connect_roads(h,budget)
+	if budget and budget.due(): await budget.resume
+	await food.Civic.plan(h,food,food.street,budget)
+	if budget and budget.due(): await budget.resume
 	clients.clear()
 	for id in food.buildings:
 		var s=food.buildings[id]
@@ -59,6 +61,12 @@ func refresh(h):
 	food.end_routes()
 
 func dock(id):
+	var district=food
+	if district.routing_depth==0: return find_dock(id)
+	if not district.dock_cache.has(id): district.dock_cache[id]=find_dock(id)
+	return district.dock_cache[id]
+
+func find_dock(id):
 	var points=PackedInt32Array()
 	var cells=food.building_cells(id) if id in food.buildings else [food.cell_of(id)]
 	for cell in cells:

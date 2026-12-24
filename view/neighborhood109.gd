@@ -53,6 +53,7 @@ func reserve(h,f):
 		model.position=Vector3(c.x,h.land.relief.height_at(Vector2(c))*h.land.RISE,c.y)
 		model.rotation.y=b.turn*PI*.5
 		model.build(b.prayer,b.kind)
+		model.batch_static(model.canopy+model.glow+model.beverage)
 		places.append(model)
 		for x in [-1,0]:
 			for y in [-1,0]:
@@ -129,15 +130,17 @@ func undo(h,f,e):
 		change(h,f,e.index,null,true)
 	h.hint.text="Изменение отменено"
 
-func refresh(h,f):
+func refresh(h,f,budget=null):
 	dirty=false
 	f.begin_routes(h)
 	# Удаление одного маршрута не должно менять одежду всех следующих жителей.
+	var ground_points={}
 	var previous={}
 	for actor in people: previous[actor.get_meta("outfit")]=actor
 	people.clear()
 	paths.clear()
 	for id in f.houses:
+		if budget and budget.due(): await budget.resume
 		var c=f.cell_of(id)
 		var start=h.homes.life.entrance(c)
 		if not f.has_road(start): continue
@@ -161,7 +164,9 @@ func refresh(h,f):
 			var route=visit.route if visit else f.Roads.path(f,PackedInt32Array([f.index_of(start)]),market if kind==1 else work)
 			if route.is_empty(): continue
 			var points=PackedVector3Array()
-			for p in route: points.append(h.ground(f.index_of(p))+Vector3.UP*.026)
+			for p in route:
+				if not ground_points.has(p): ground_points[p]=h.ground(f.index_of(p))+Vector3.UP*.026
+				points.append(ground_points[p])
 			var key=id*7+kind*13
 			var n=paths.size()
 			var outfit=key+kind*100000

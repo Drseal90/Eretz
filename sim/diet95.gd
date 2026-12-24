@@ -218,7 +218,7 @@ func retail(h,id,shop):
 				f.state.eaten[item]=f.state.eaten.get(item,0)+1
 				break
 
-func run_month(h,m):
+func run_month(h,m,budget=null):
 	f.state.waste=0
 	for p in f.houses.values(): p.extra=""
 	for b in f.buildings.values(): b.counter={}
@@ -228,14 +228,17 @@ func run_month(h,m):
 		if b.type in HARVEST: harvest(h,b,id,m)
 	for id in f.buildings:
 		var b=f.buildings[id]
+		if budget and budget.due(): await budget.resume
 		if b.type in RECIPES: process_goods(id,b)
 	for id in f.trade.clients:
+		if budget and budget.due(): await budget.resume
 		var shop=f.buildings[id]
 		retail(h,id,shop)
 		expire(shop)
 	for priority in [true,false]:
 		for id in f.buildings:
 			var b=f.buildings[id]
+			if budget and budget.due(): await budget.resume
 			var fresh=b.lots.has("Огурцы") or b.lots.has("Дыни")
 			if fresh==priority and b.workers and b.type in SITES: f.haul.offer(id)
 

@@ -55,6 +55,30 @@ func piece(form,pos,dim,tint,parent=null):
 	p.position=pos
 	p.scale=dim
 	return p
+# Однородные неподвижные детали используют те же сетки и материалы.
+# Отдельно оставляем инструменты, подвижные детали и дочерние группы.
+func batch_static(excluded=[]):
+	var groups={}
+	for p in get_children():
+		if not p is MeshInstance3D or not p.visible or p in excluded: continue
+		var key=[p.mesh,p.material_override]
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(p)
+	for key in groups:
+		var parts=groups[key]
+		if parts.size()<3: continue
+		var data=MultiMesh.new()
+		data.transform_format=MultiMesh.TRANSFORM_3D
+		data.mesh=key[0]
+		data.instance_count=parts.size()
+		for i in parts.size():
+			data.set_instance_transform(i,parts[i].transform)
+			parts[i].free()
+		var node=MultiMeshInstance3D.new()
+		node.multimesh=data
+		node.material_override=key[1]
+		add_child(node)
+
 func box(x,y,z,w,h,d,c,parent=null):
 	return piece(0,Vector3(x,y,z),Vector3(w,h,d),c,parent)
 func drum(x,y,z,r,h,c,parent=null):

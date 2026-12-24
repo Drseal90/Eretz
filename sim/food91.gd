@@ -55,6 +55,7 @@ var routes={}
 # Внутри одного расчёта сеть неизменна. Между расчётами сравниваем
 # проходимость и высоты, включая мосты, разрушенные и закрытые дороги.
 var routing_depth=0
+var dock_cache={}
 var road_snapshot=PackedInt32Array()
 var neighbors={}
 var distance_fields={}
@@ -89,6 +90,7 @@ func begin_routes(h):
 
 func end_routes():
 	routing_depth-=1
+	if routing_depth==0: dock_cache.clear()
 
 func can_route(sources):
 	for i in sources:
@@ -168,7 +170,7 @@ func labor_order(id):
 	if k=="warehouse": return 500000+id
 	return market.ledger.labor(k)+id+(300000 if k in Works.SITES else 0)+(0 if k not in Diet.SITES else (100000 if k=="fish" else 200000))
 
-func connect_roads(h):
+func connect_roads(h,budget=null):
 	houses={}
 	var access={}
 	for c in h.homes.life.families:
@@ -180,10 +182,13 @@ func connect_roads(h):
 	var available={}
 	for id in houses: available[id]=houses[id].people-houses[id].degree.count(0)
 	var ids=buildings.keys()
-	ids.sort_custom(func(a,b): return labor_order(a)<labor_order(b))
+	var priority={}
+	for id in ids: priority[id]=labor_order(id)
+	ids.sort_custom(func(a,b): return priority[a]<priority[b])
 	var pool={}
 	for id in ids:
 		var b=buildings[id]
+		if budget and budget.due(): await budget.resume
 		b.address98=cell_of(id)
 		var dist=Roads.distances(self,trade.dock(id))
 		routes[id]=dist
@@ -231,10 +236,11 @@ func supply(h,id,amount=1.):
 	var site=h.rain89.net.water.choose(h,doors,amount)
 	return h.homes.life.shared89.basins.get(site)
 
-func advance(h):
+func advance(h,budget=null):
 	begin_routes(h)
 	Industry.grow(self,h)
-	trade.refresh(h)
+	await trade.refresh(h,budget)
+	if budget and budget.due(): await budget.resume
 	var ids=buildings.keys()
 	ids.sort()
 	transfers.clear()
@@ -270,9 +276,12 @@ func advance(h):
 		if b.type=="bakery": b.water_checked=false
 	market.ledger.relay()
 	market.ledger.support()
-	diet.run_month(h,m)
-	craft.run_month(h,m)
+	if budget and budget.due(): await budget.resume
+	await diet.run_month(h,m,budget)
+	if budget and budget.due(): await budget.resume
+	await craft.run_month(h,m,budget)
 	end_routes()
+	if budget and budget.due(): await budget.resume
 	market.settle(self)
 	Civic.finish_month(self)
 	last_cell=null
@@ -417,7 +426,7 @@ func sync(h):
 			piers[id]=pier
 	Civic.init_city(self)
 	street.reserve(h,self)
-	connect_roads(h)
+	await connect_roads(h)
 	allocate_storage()
 	h.m.dirty=true
 	due=0.
@@ -688,19 +697,23 @@ func tick(h,dt,delta):
 	if dt>0.: simulate109(h,dt)
 	display109(h,delta)
 
-func simulate109(h,dt):
+func simulate109(h,dt,budget=null):
 	begin_routes(h)
+	var rain=h.game.weather.rain()
 	trade.tick(h,dt)
+	if budget and budget.due(): await budget.resume
 	Civic.tick(h,self,dt)
+	if budget and budget.due(): await budget.resume
 	var craft_dt=dt*(1.15 if Edu.known(self,3) else 1.)
 	Clay.dispatch(self,dt)
 	Supply.tick(self,dt)
 	Industry.tick(self,dt)
 	Foreign.tick(self,dt)
-	haul.tick(h,dt)
+	if budget and budget.due(): await budget.resume
+	await haul.tick(h,dt,budget)
 	if dt>0.: produce(h,dt)
-	var rain=h.game.weather.rain()
 	for id in buildings:
+		if budget and budget.due(): await budget.resume
 		var b=buildings[id]
 		if b.type=="field" and b.sown or b.type in Diet.HARVEST:
 			b.wet+=rain*dt

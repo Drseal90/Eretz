@@ -106,9 +106,10 @@ static func start(f,h,id,b):
 		return
 	b.waiting=reason if reason else "Ждём сырьё или сбыт"
 
-static func plan(f):
+static func plan(f,budget=null):
 	var c=f.craft
 	for id in f.buildings:
+		if budget and budget.due(): await budget.resume
 		var b=f.buildings[id]
 		if not b.workers or b.type not in SITES or id not in c.doors: continue
 		if f.Orders.manual(b) or f.Orders.paused(b): continue
@@ -122,6 +123,7 @@ static func plan(f):
 				needs[x]=maxi(needs.get(x,0),r[0][x])
 		if needs: c.order(id,b,needs)
 	for k in EQUIP:
+		if budget and budget.due(): await budget.resume
 		for id in f.buildings:
 			var b=f.buildings[id]
 			if b.type!=EQUIP[k] or not b.workers: continue
@@ -137,6 +139,7 @@ static func plan(f):
 		var s=f.buildings[shop]
 		if not s.workers: continue
 		for k in WEAR:
+			if budget and budget.due(): await budget.resume
 			if not f.Industry.accepts(s,f.Industry.category(k)): continue
 			if not s.get("stores",{}).get(k,0): c.order(shop,s,{k:1},1800)
 

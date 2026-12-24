@@ -160,6 +160,7 @@ func redeem(h,selected):
 	return true
 
 func step(h,dt):
+	hydro.complete()
 	var sea=h.land.sea
 	age+=dt
 	var report=""

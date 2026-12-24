@@ -40,7 +40,22 @@ func cycle(h,button):
 	button.text=["Течения","У поверхности","На глубине","Температура","Солёность","Взвесь","Затопление"][mode]
 	for mat in h.land._sea_mats.values(): mat.set_shader_parameter("view87",mode)
 
+var pixels_task=-1
+var pixels_ready:Image
+func prepare_pixels(current,old):
+	var bytes=current.slice(0,LEN).to_byte_array()
+	bytes.append_array(old.slice(0,4*N*N).to_byte_array())
+	pixels_ready=Image.create_from_data(N,5*N,false,Image.FORMAT_RGBAF,bytes)
+
+func finish_pixels():
+	if pixels_task<0: return
+	WorkerThreadPool.wait_for_task_completion(pixels_task)
+	pixels_task=-1
+	texture.update(pixels_ready)
+	pixels_ready=null
+
 func step(h,dt):
+	finish_pixels()
 	elapsed+=dt
 	blend=minf(1.,blend+dt*20.)
 	if elapsed>=.05:
@@ -59,14 +74,12 @@ func step(h,dt):
 			previous=result
 			result=data
 			publish89(h)
-			var bytes=result.slice(0,LEN).to_byte_array()
-			bytes.append_array(previous.slice(0,4*N*N).to_byte_array())
+			pixels_task=WorkerThreadPool.add_task(prepare_pixels.bind(result,previous),true,"Ocean87")
 			h.game.wind.return88=result[LEN+6]
 			h.game.wind.moist88=result[LEN+7]
 			h.land._land_mat.set_shader_parameter("coast88",true)
-			texture.update(Image.create_from_data(N,5*N,false,Image.FORMAT_RGBAF,bytes))
 			blend=elapsed*20.
-	h.land._sea_mats[h.land._sea_low].set_shader_parameter("blend87",blend)
+	h.land._sea_mats[h.land._sea_low].set_shader_parameter("blend87",1. if pixels_task>=0 else blend)
 
 func value(p:Vector2,c:int)->float:
 	if result.is_empty(): return 0.
@@ -109,6 +122,7 @@ func properties89(obj,keys):
 	return props
 
 func snapshot89(h):
+	h.fleet.hydro.complete()
 	var command=PackedFloat32Array()
 	command.resize(SAVE)
 	command[0]=-89.
@@ -140,6 +154,7 @@ func decode89(saved):
 	return data
 
 func restore89(h,saved,data):
+	h.fleet.hydro.complete()
 	var restored=ClassDB.class_call_static("EretzBasin85","solve",data)
 	if restored[0]==-1. and restored[1]==89.: return false
 	for pair in [[h.land.sea,SEA_KEYS,saved.sea],[h.game.wind,AIR_KEYS,saved.air],[h.game.weather,SKY_KEYS,saved.sky]]:

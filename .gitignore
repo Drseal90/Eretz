@@ -31,3 +31,8 @@ blender/flora_vid/
 /compat/classic90/*.dat
 /compat/classic90/*.log
 /compat/classic90/*.save
+
+/windows_release_x86_64.exe
+/windows_release_x86_64_console.exe
+/GODOT-LICENSES.txt
+/override.cfg

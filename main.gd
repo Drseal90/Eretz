@@ -296,6 +296,8 @@ func _process(delta: float) -> void:
 
 ## Положение указателя запоминаем по событиям мыши, в том числе над панелью.
 func _input(event: InputEvent) -> void:
+	if road_lab and road_lab.month_job and (event is InputEventKey or event is InputEventMouseButton):
+		road_lab.finish_month_job()
 	if event is InputEventMouse:
 		_mouse = event.position
 		_edge_armed=false
