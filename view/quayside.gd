@@ -32,7 +32,7 @@ const STREETS=[
 	[20,31,29,31,3],[29,31,29,30,3],[29,30,33,30,3],
 	[32,23,33,23,3],[33,23,33,30,3],[26,26,26,31,3],
 	[20,35,26,35,3],[26,31,26,35,3],[20,37,24,37,3]]
-const PALMS=[Vector2i(3,32),Vector2i(9,33),Vector2i(16,38),Vector2i(7,41),Vector2i(15,42),Vector2i(21,36),Vector2i(25,37),Vector2i(29,28),Vector2i(30,32),Vector2i(30,24),Vector2i(2,12),Vector2i(16,12),Vector2i(22,13),Vector2i(28,14),Vector2i(12,13),Vector2i(14,18),Vector2i(16,18),Vector2i(2,24),Vector2i(11,23),Vector2i(28,23),Vector2i(6,29),Vector2i(22,30),Vector2i(22,29)]
+const PALMS=[Vector2i(3,32),Vector2i(9,33),Vector2i(16,38),Vector2i(7,41),Vector2i(15,42),Vector2i(21,36),Vector2i(25,37),Vector2i(29,28),Vector2i(30,32),Vector2i(30,24),Vector2i(2,12),Vector2i(16,12),Vector2i(22,13),Vector2i(28,14),Vector2i(12,13),Vector2i(14,18),Vector2i(16,18),Vector2i(2,24),Vector2i(11,23),Vector2i(28,23),Vector2i(6,29)]
 const OLIVES=[Vector2i(7,36),Vector2i(3,38),Vector2i(9,37),Vector2i(16,33),Vector2i(18,38),Vector2i(11,41),Vector2i(14,44),Vector2i(19,40),Vector2i(22,33),Vector2i(25,29),Vector2i(28,35),Vector2i(24,36),Vector2i(32,31),Vector2i(26,24),Vector2i(30,26),Vector2i(5,13),Vector2i(9,15),Vector2i(14,15),Vector2i(23,14),Vector2i(32,15),Vector2i(2,18),Vector2i(6,18),Vector2i(9,18),Vector2i(12,17),Vector2i(16,17),Vector2i(21,18),Vector2i(28,17),Vector2i(31,18),Vector2i(4,24),Vector2i(8,23),Vector2i(11,25),Vector2i(15,24),Vector2i(20,23),Vector2i(24,24),Vector2i(7,25),Vector2i(10,30),Vector2i(13,29),Vector2i(19,28),Vector2i(5,30),Vector2i(25,28),Vector2i(9,32),Vector2i(17,32)]
 static func species(x,y,normal):
 	var c=Vector2i(x,y)

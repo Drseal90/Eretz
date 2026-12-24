@@ -1,7 +1,7 @@
 extends SceneTree
 ## Автоматические проверки правил. Запуск:
 ##   Godot_Console.exe --headless --path . --script res://tests/run_tests.gd
-## Код выхода 0 — всё прошло, 1 — есть провалы.
+## Для приёмки запустите CHECK-P0-04.cmd -Suite Core. Одного кода выхода Godot недостаточно.
 
 const World = preload("res://sim/world.gd")
 const Terrain = preload("res://sim/terrain.gd")

@@ -6,7 +6,7 @@ config_version=5
 
 [application]
 
-config/name="ERETZ 116"
+config/name="ERETZ 133"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="ERETZ/Protected"
 run/main_scene="res://main.tscn"

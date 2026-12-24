@@ -131,6 +131,7 @@ func _mouse_camera()->bool:
 	return _viewing and _mode3d and world3d.nature_available and mouse_mode_index<2 and not (_panning or _orbiting or _painting) and (engine_panel==null or not engine_panel.visible)
 
 func _scroll_edge(delta:float):
+	if atlas and atlas.handle_rect().grow(9).has_point(_mouse): return
 	var edge:=_edge_motion(_mouse,get_viewport().get_visible_rect().size)
 	if edge.is_zero_approx(): return
 	world3d.follow_bird=false
@@ -151,6 +152,7 @@ var _editor := false
 var _brush := 1
 
 
+var atlas
 func _ready() -> void:
 	TranslationServer.set_locale("ru")
 	map_view = MapView.new()
@@ -191,6 +193,10 @@ func _ready() -> void:
 	_set_3d(true)
 	_restore_view()
 	_run_debug_args()
+	atlas = preload("res://view/atlas129.gd").new()
+	add_child(atlas)
+	if "--show131" in OS.get_cmdline_user_args(): add_child(preload("res://view/show131.gd").new())
+
 
 
 func _new_world(seed_value: int) -> RefCounted:
@@ -691,7 +697,7 @@ func _nature_hint()->String:
 		return tr("VIEW_HINT") + "\n" + tr("VIEW_HINT_MORE") + "\n" + _view_now()
 	var title="ЗНАКОМСТВО    /    ПРИРОДА" if world3d.nature_mode else "ЗНАКОМСТВО    /    ИСХОДНЫЙ ВИД"
 	if world3d.nature_mode:
-		title+="    M Горы %s    V Зелень %s    J Жизнь %s" % ["+" if world3d.ridges else "−","+" if world3d.gardens else "−","+" if world3d.wildlife else "−"]
+		title+="    M Карта    Shift+M Горы %s    V Зелень %s    J Жизнь %s" % ["+" if world3d.ridges else "−","+" if world3d.gardens else "−","+" if world3d.wildlife else "−"]
 	if weather.storm.phase!="Ясно": title="ПЕСОК   "+weather.storm.phase
 	title+="    X Хребты    O  "+preload("res://view/engine_panel.gd").NAMES[world3d.relief.strata.preset]
 	title+="    T  "+["Ветер по погоде","Штиль","Бриз","Порывы"][wind_mode_index]
@@ -806,7 +812,8 @@ func _move_camera(offset: Vector2) -> void:
 func _zoom(factor: float) -> void:
 	if _mode3d:
 		if _viewing and world3d.nature_available:
-			world3d.orbit.zoom(factor,world3d.ground_under(_mouse),2.9 if road_lab else 4.5)
+			var pivot: Vector3 = world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT
+			world3d.orbit.zoom(factor,pivot,2.9 if road_lab else 4.5,Orbit.CITY_MAX)
 		else:
 			world3d.orbit.zoom(factor, world3d.ground_under(_mouse) if factor > 1.0 else Orbit.NO_HIT)
 		return

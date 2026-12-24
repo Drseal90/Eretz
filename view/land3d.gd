@@ -1028,7 +1028,7 @@ func _process(delta: float) -> void:
 		_fauna_mats[Fauna.WEDGE].set_shader_parameter("heading", Vector2(0.0, 1.0 if back else -1.0))
 		_fauna_mats[Fauna.WEDGE].set_shader_parameter("wedge_flip", -1.0 if back else 1.0)
 	if nature_available:
-		orbit.goal_dist=minf(orbit.goal_dist,62.)
+		orbit.goal_dist=minf(orbit.goal_dist,Orbit.CITY_MAX)
 	orbit.keep_inside(world.width, world.height)
 	# Точка, на которую смотрим, лежит на земле — тогда поворот идёт вокруг неё.
 	if follow_bird and sky_focus<0 and nature_mode and wildlife and is_instance_valid(riparian):

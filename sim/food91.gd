@@ -1,4 +1,12 @@
 extends RefCounted
+const Industry=preload("res://sim/industry125.gd")
+var local125
+const Foreign=preload("res://sim/foreign123.gd")
+var customs
+const Supply=preload("res://sim/supply122.gd")
+const Orders=preload("res://sim/orders121.gd")
+const Warehouse=preload("res://sim/warehouse119.gd")
+const Clay=preload("res://sim/clay118.gd")
 const B=preload("res://data/balance.gd")
 const Month=preload("res://sim/month.gd")
 const Roads=preload("res://sim/roads.gd")
@@ -20,6 +28,7 @@ var names={}
 const Pottery=preload("res://sim/pottery102.gd")
 const Works=preload("res://sim/works104.gd")
 var districts105=false
+var supply_panel
 var roster
 const Weaver=preload("res://sim/weaver103.gd")
 const NAMES={"weaver":"Ткацкая","pottery":"Гончарная","shop":"Лавка","field":"Пшеничная ферма","granary":"Зернохранилище","quern":"Мельница","bakery":"Пекарня"}
@@ -43,7 +52,7 @@ var last_cell=null
 var state
 var routes={}
 
-func side(k): return 2 if k in Civic.TYPES else 3 if k in ["weaver","pottery"] else 2 if k=="quern" or k in Works.SITES or k in Diet.SITES else 1 if k=="shop" else B.BUILDINGS[k].size
+func side(k): return 3 if k=="plaza125" else 2 if k=="royal125" else 2 if k in Foreign.TYPES or k in Civic.TYPES else 3 if k in ["weaver","pottery"] else 2 if k in ["quern","warehouse"] or k in Works.SITES or k in Diet.SITES else 1 if k=="shop" else B.BUILDINGS[k].size
 func index_of(c): return host.get_ref().w.index_of(c)
 func cell_of(i): return host.get_ref().w.cell_of(i)
 func level_at(c): return host.get_ref().w.level_at(c)
@@ -53,18 +62,30 @@ func has_road(c):
 
 func building_cells(id):
 	var cells=[]
-	for y in side(buildings[id].type):
-		for x in side(buildings[id].type): cells.append(cell_of(id)+Vector2i(x,y))
+	var span=3 if buildings[id].get("plaza125",false) else side(buildings[id].type)
+	for y in span:
+		for x in span: cells.append(cell_of(id)+Vector2i(x,y))
 	return cells
 
 func staffing(id): return float(buildings[id].workers)/B.BUILDINGS[buildings[id].type].workers
 func record(k):
+	var original=k
+	if k=="plaza125": k="shop"
+	if k=="royal125": k="warehouse"
 	var b={type=k,lots={},age=0,mature=false,counter={},cash=0,raw=0,processing=0.,team=[],credit=0,tax=0,earned=0,sales=0,cost=0,rotation_steps=0,protected_grain=0,goods={0:0,1:0,3:0,4:0},received=0,sold=0,workers=0,stock=0,dry=false,sown=false,wet=0.,days=0.,made=0}
 	market.fund(b,market.CAPITAL.get(k,1500 if k in Diet.RECIPES else 160))
 	market.ledger.init_site(b)
+	if original=="plaza125": b.stalls126=[1]
+	if original in Industry.BUILD: b[original]=true
+	if k in Foreign.TYPES: Foreign.init(b)
+	if k=="warehouse":
+		b.bin96={}
+		b.owners119=[]
+		b.sent102=0
 	if k=="pottery": Pottery.init(b)
 	if k=="weaver": Weaver.init(b)
 	if k in Works.SITES: Works.init(b)
+	if k=="shop": b.stores={}
 	return b
 func pantry(f):
 	if not f.has("pantry"):
@@ -82,6 +103,7 @@ func pantry(f):
 
 func labor_order(id):
 	var k=buildings[id].type
+	if k=="warehouse": return 500000+id
 	return market.ledger.labor(k)+id+(300000 if k in Works.SITES else 0)+(0 if k not in Diet.SITES else (100000 if k=="fish" else 200000))
 
 func connect_roads(h):
@@ -105,7 +127,7 @@ func connect_roads(h):
 		routes[id]=dist
 		b.workers=0
 		b.team=[]
-		var jobs=1 if b.type in Works.SITES or b.type in Diet.SITES and b.type!="fish" else 2
+		var jobs=0 if b.type in Foreign.TYPES else 1 if b.type in Works.SITES or b.type in Diet.SITES and b.type!="fish" else 2
 		var candidates=Month._houses_by_distance(dist,houses.keys(),access,B.WORK_REACH)
 		candidates.sort_custom(func(a,b): return houses[a].shifts98+3-available[a]<houses[b].shifts98+3-available[b])
 		pool[id]=candidates
@@ -117,7 +139,7 @@ func connect_roads(h):
 			if b.workers==jobs: break
 	for id in ids:
 		var b=buildings[id]
-		var jobs=1 if b.type in Works.SITES or b.type in Diet.SITES and b.type!="fish" else 2
+		var jobs=0 if b.type in Foreign.TYPES else 1 if b.type in Works.SITES or b.type in Diet.SITES and b.type!="fish" else 2
 		while b.workers<jobs and match_worker(id,pool,available,{}): b.workers+=1
 	Civic.hire(self,available,pool,access)
 	return access
@@ -148,6 +170,7 @@ func supply(h,id,amount=1.):
 	return h.homes.life.shared89.basins.get(site)
 
 func advance(h):
+	Industry.grow(self,h)
 	trade.refresh(h)
 	var ids=buildings.keys()
 	ids.sort()
@@ -169,11 +192,12 @@ func advance(h):
 		if m in B.SOW_MONTHS and b.workers>0: b.sown=true
 		if m==B.HARVEST_MONTH and b.sown:
 			var rain=clampf(100.*b.wet/maxf(.01,b.days*.6),B.CROP_RAIN_MIN,B.CROP_RAIN_MAX)
-			b.made=roundi(B.FIELD_YIELD*(1.05 if b.get("kit104",{}).get("Орудия",0) else 1.)*staffing(id)*(1.+(rain*.01-1.)*B.CROP_RAIN_SHARE))
+			b.made=roundi(B.FIELD_YIELD*(1.1 if Edu.known(self,24) else 1.)*(1.05 if b.get("kit104",{}).get("Орудия",0) else 1.)*staffing(id)*(1.+(rain*.01-1.)*B.CROP_RAIN_SHARE))
+			b.made=mini(b.made,maxi(0,384-b.stock))
 			state.harvest+=b.made
 			b.stock+=b.made
 			if not b.has("bin96"): b.bin96={}
-			craft.add(b,"Солома",b.made/4)
+			craft.add(b,"Солома",mini(b.made/4,maxi(0,96-b.bin96.get("Солома",0))))
 			b.sown=false
 			b.wet=0.
 			b.days=0.
@@ -216,6 +240,7 @@ func produce(h,dt):
 	for id in buildings:
 		var b=buildings[id]
 		if b.type not in ["quern","bakery"] or not b.workers or b.raw<=0 or b.stock>=80: continue
+		if Orders.paused(b): continue
 		var mill=b.type=="quern"
 		if not mill and not b.get("water_checked",false):
 			var water=supply(h,id)
@@ -226,6 +251,10 @@ func produce(h,dt):
 		if mill and b.get("kit104",{}).get("Зернотёрка",0): speed*=1.1
 		b.processing+=dt*(1.15 if Edu.known(self,2) else 1.)*speed*staffing(id)*(B.WATER_DRY_SHARE if b.dry else 1.)/15.
 		var n=mini(floori(b.processing),mini(b.raw,80-b.stock))
+		if Orders.manual(b):
+			var o=b.orders121[0]
+			n=mini(n,o.goal-o.done)
+			if n>0: Orders.finish(self,id,b,o.serial,n)
 		b.processing-=n
 		b.stock+=n
 		b.raw-=n
@@ -259,13 +288,16 @@ func plan(h,c,k):
 			for line in h.m.lines:
 				if i in line.path: q.error="Здесь проходит маршрут"
 	if not q.error: q.error=preload("res://sim/geology107.gd").reason(h,start,k)
-	if k=="fish":
+	if k in ["fish","ship125"]:
 		var near=false
 		for x in range(-7,8):
 			for y in range(-7,8):
 				var p=c+Vector2i(x,y)
 				if h.w.in_bounds(p) and h.w.terrain[index_of(p)] in [h.homes.T.SEA,h.homes.T.WATER]: near=true
-		if not near: q.error="Рыбакам нужен берег в пределах 7 клеток"
+		if not near: q.error="Нужен берег в пределах 7 клеток"
+	if k in Foreign.TYPES:
+		if Foreign.find(self,k)>=0: q.error="Уже построено"
+		elif k==Foreign.SEA and (c.y!=46 or c.x not in [28,29,30]): q.error="Пристройка к порту · место (28, 46)"
 	if high-low>.23: q.error="Слишком крутой склон"
 	if k=="guard" and not Edu.known(self,4): q.error="Изучите военное дело в университете"
 	return q
@@ -276,13 +308,14 @@ func sync(h):
 	buildings=state.sites
 	market.setup(self)
 	yard.setup(self)
+	Industry.migrate(self)
 	for i in occupied:
 		if i in h.homes.taken or i in h.rain89.net.occupied: continue
 		if i not in h.clearing.cleared: h.clearing.show_cell(i,true)
 		if not h.m.net.has_point(i): h.m.open_cell(i)
 	occupied.clear()
 	for id in models.keys():
-		if not id in buildings or models[id].kind!=buildings[id].type:
+		if not id in buildings or models[id].kind!=buildings[id].type or models[id].get_meta("variant",false)!=(buildings[id].get("plaza125",false) or buildings[id].get("royal125",false)):
 			piers.erase(id)
 			models[id].queue_free()
 			models.erase(id)
@@ -293,14 +326,25 @@ func sync(h):
 			h.clearing.show_cell(i,false)
 			if h.m.net.has_point(i): h.m.net.remove_point(i)
 			h.m.cells.erase(i)
-		if id in models: continue
+		if id in models:
+			if buildings[id].has("stalls126"): models[id].show_stalls(buildings[id].stalls126)
+			continue
 		var k=buildings[id].type
 		var model=preload("res://view/yard104.gd").new() if k in Works.SITES or k in Diet.RECIPES else preload("res://view/weaver103.gd").new() if k=="weaver" else preload("res://view/pottery102.gd").new() if k=="pottery" else preload("res://view/farms95.gd").new() if k in Diet.SITES else preload("res://view/food91.gd").new()
 		h.land.add_child(model)
-		var center=Vector2(cell_of(id))+Vector2.ONE*(side(k)*.5)
+		var center=Vector2(cell_of(id))+Vector2.ONE*((3 if buildings[id].has("stalls126") else side(k))*.5)
 		model.position=Vector3(center.x,h.land.relief.height_at(center)*h.land.RISE,center.y)
 		model.build_site(k,h.land)
+		if buildings[id].get("plaza125",false):
+			model.position.y+=.085
+			model.square125()
+			model.show_stalls(buildings[id].stalls126)
+		if buildings[id].get("royal125",false): model.royal125()
 		models[id]=model
+		if k in Foreign.TYPES:
+			var visitors=preload("res://view/visitors123.gd").new()
+			visitors.name="Visitors"
+			model.add_child(visitors)
 		if k in Works.FARM: preload("res://view/yard104.gd").attach_farm(model,k)
 		if k=="fish":
 			var pier=preload("res://view/fishing101.gd").new()
@@ -325,8 +369,8 @@ func setup(h):
 	state={output={},waste=0,eaten={},market=market.fresh(),sites={},meal_time=0.,month=2,harvest=0,milled=0,baked=0,hungry=0}
 	h.homes.life.shared89.food=state
 	market.setup(self)
-	var east=[[25,33,"herd"],[27,33,"field"],[37,33,"field"],[31,33,"quern"],[34,33,"granary"],[35,32,"bakery"],[32,32,"shop"],[31,18,"grove"],[33,18,"trees"],[39,23,"garden"],[39,25,"herd"],[39,27,"milkroom"],[39,29,"cook"],[29,21,"pottery"]]
-	for spec in [[25,27,"weaver"],[17,14,"pottery"],[10,33,"field"],[17,32,"bakery"],[14,33,"quern"],[16,33,"granary"],[20,33,"field"],[18,28,"shop"],[10,37,"barley"],[13,37,"garden"],[16,37,"trees"],[19,37,"vine"],[22,37,"olives"],[25,37,"hives"],[10,39,"herd"],[13,39,"milkroom"],[16,39,"cook"],[19,39,"press"],[22,39,"dry"],[25,48,"fish"]]+Works.START+east:
+	var east=[[25,33,"herd"],[27,33,"field"],[37,33,"field"],[31,33,"quern"],[34,33,"granary"],[35,32,"bakery"],[34,29,"plaza125"],[31,18,"grove"],[33,18,"trees"],[39,23,"garden"],[39,25,"herd"],[39,27,"milkroom"],[39,29,"cook"],[31,14,"pottery"]]
+	for spec in [[25,27,"weaver"],[17,14,"pottery"],[10,33,"field"],[17,32,"bakery"],[14,33,"quern"],[16,33,"granary"],[20,33,"field"],[19,29,"plaza125"],[10,37,"barley"],[13,37,"garden"],[16,37,"trees"],[19,37,"vine"],[22,37,"olives"],[25,37,"hives"],[10,39,"herd"],[13,39,"milkroom"],[16,39,"cook"],[19,39,"press"],[22,39,"dry"],[25,48,"fish"]]+Works.START+east+[[8,15,"warehouse"]]:
 		var k=spec[2]
 		var q=plan(h,Vector2i(spec[0],spec[1]),k)
 		if q.error!="":
@@ -344,7 +388,9 @@ func setup(h):
 		if k=="pottery":
 			b.stores={"Глина":6,"Дрова":2}
 			b.queue102="Посуда"
-		if k=="shop": b.stores={"Посуда":3 if spec[0]<28 else 2,"Ткань":2 if spec[0]<28 else 1}
+		if k=="plaza125":
+			b.stalls126=[1,2,3] if spec[0]<28 else [1,2]
+			b.stores={"Посуда":3,"Ткань":3} if spec[0]<28 else {"Посуда":2}
 		if k=="field": b.sown=true
 		if k=="field": b.stock=30
 		if k=="bakery": b.stock=36
@@ -362,7 +408,7 @@ func setup(h):
 		fam.goods=0
 		if c==Vector2i(18,24): p.bin96={"Глина":4,"Стебли":6,"Дерево":2}
 		if c==Vector2i(18,18): p.bin96={"Дрова":6}
-		if c==Vector2i(19,28): p.bin96={"Пряжа":8,"Ткань":4}
+		if c==Vector2i(31,20): p.bin96={"Пряжа":8,"Ткань":4}
 		for n in p.bin96.values(): fam.goods+=n
 	for c in h.homes.plots:
 		var p=pantry(h.homes.life.families[c])
@@ -393,6 +439,9 @@ func cover(h):
 
 func menu(h,row,layout):
 	names=NAMES.duplicate()
+	names["warehouse"]="Городской склад"
+	names.merge(Foreign.TYPES)
+	names.merge(Industry.BUILD)
 	names.merge(Civic.TYPES)
 	names.merge(Diet.SITES)
 	names.merge(Works.SITES)
@@ -403,13 +452,19 @@ func menu(h,row,layout):
 	craft.priority=h.button(layout," Сначала ",craft.switch_mode)
 	craft.priority.hide()
 	yard.menu(h,row)
+	supply_panel=preload("res://view/supply122.gd").new()
+	supply_panel.setup(h,self,row)
+	customs=preload("res://view/customs123.gd").new()
+	customs.setup(h,self)
+	local125=preload("res://view/industry125.gd").new()
+	local125.setup(h,self)
 	market.menu(h,row)
 	market.ledger.menu(h,layout)
 	tour=preload("res://view/tour99.gd").new()
 	tour.setup(h,self,row)
 	layout.add_child(tools)
 	tools.alignment=BoxContainer.ALIGNMENT_CENTER
-	for k in NAMES: h.button(tools," %s  ·  %d ₪ "%[names[k],market.PRICES94[k]],choose.bind(h,k)).tooltip_text="%d×%d · "%[side(k),side(k)]+yard.text_of(yard.SITES[k])
+	for k in ["weaver","pottery","plaza125","field","granary","quern","bakery"]: h.button(tools," %s  ·  %d ₪ "%[names[k],market.PRICES94[k]],choose.bind(h,k)).tooltip_text="%d×%d · "%[side(k),side(k)]+yard.text_of(yard.SITES[k])
 	diet.menu(h,layout)
 	roster=preload("res://view/roster104.gd").new()
 	roster.setup(h,self,layout)
@@ -443,7 +498,7 @@ func choose(h,k):
 	street.turn=0
 	locations107.clear()
 	next107=-1
-	if k in Works.MINES:
+	if k in Works.MINES or k=="iron125":
 		var geo=preload("res://sim/geology107.gd")
 		for y in range(1,height):
 			for x in range(1,width):
@@ -460,6 +515,10 @@ func edit(h,id,old):
 	if h.builder.history.size()>32: h.builder.history.pop_front()
 
 func undo(h,e):
+	if not e.prior and e.food in buildings and Warehouse.protected_site(self,e.food):
+		h.builder.history.append(e)
+		h.hint.text="Сначала освободите склад и завершите рейсы"
+		return
 	if e.prior:
 		buildings[e.food]=e.prior
 		market.fund(e.prior,e.get("refund",0))
@@ -478,12 +537,13 @@ func input(h,c,i):
 			return true
 		var id=index_of(q.start)
 		var price=market.PRICES94[kind]
-		var bill=yard.SITES[kind]
+		var bill=yard.quote(yard.SITES[kind])
 		if not yard.pay(price,bill):
 			h.hint.text=yard.refusal(price,bill)
 			return true
 		if kind in Civic.TYPES:
 			street.build(h,self,c,kind)
+			h.builder.history.back().materials=bill
 			return true
 		edit(h,id,null)
 		h.builder.history.back().bill=price
@@ -492,6 +552,7 @@ func input(h,c,i):
 		selected=id
 		sync(h)
 		h.hint.text=names[kind]+" · построено"
+		if buildings[id].cash<100 and (kind in Works.SITES or kind in ["plaza125","shop","pottery","weaver"]): h.hint.text+=" · Обзор → Внести 200 ₪ на закупки"
 		return true
 	if i in street.cells and h.mode==6:
 		street.change(h,self,street.cells[i],null)
@@ -500,6 +561,9 @@ func input(h,c,i):
 	if i in occupied:
 		if h.mode==6:
 			var id=occupied[i]
+			if Warehouse.protected_site(self,id):
+				h.hint.text="Завершите рейсы и освободите склад в режиме выдачи"
+				return true
 			edit(h,id,buildings[id])
 			h.builder.history.back().refund=buildings[id].cash
 			market.close(buildings[id])
@@ -509,13 +573,15 @@ func input(h,c,i):
 			return true
 		if h.mode==0:
 			selected=occupied[i]
+			if buildings[selected].has("stalls126"): local125.open(2)
+			if buildings[selected].type in Foreign.TYPES: customs.open(buildings[selected].type)
 			h.rain89.selected=null
 			due=0.
 			return true
 	if h.mode==0:
 		selected=null
 		if i in street.cells:
-			if state.community.sites[street.cells[i]].kind==2: university.open()
+			if state.community.sites[street.cells[i]].kind in [0,2]: university.open(street.cells[i])
 			else: community.open()
 			return true
 	return false
@@ -525,7 +591,7 @@ func coverage(h,q):
 	if kind in ["shop","bakery"]: roads=trade.dock(index_of(q.start))
 	q.near=not roads.is_empty()
 	q.served={}
-	if kind!="shop" or not q.near: return
+	if kind not in ["shop","plaza125"] or not q.near: return
 	var dist=Roads.distances(self,roads)
 	for home in h.homes.plots:
 		var door=h.homes.life.entrance(home)
@@ -546,7 +612,7 @@ func draw(h):
 		if kind in Civic.TYPES:
 			for door in street.entrance(preview.start+Vector2i.ONE,street.turn):
 				if h.w.in_bounds(door): h.clearing.outline(index_of(door),Color("63e3cf") if has_road(door) else Color("ff9654"))
-		if kind=="shop" and preview.has("served"):
+		if kind in ["shop","plaza125"] and preview.has("served"):
 			for c in h.homes.plots:
 				var pt=h.homes.nodes[c].position+Vector3.UP*.55
 				if h.land.camera.is_position_behind(pt): continue
@@ -562,6 +628,10 @@ func simulate109(h,dt):
 	trade.tick(h,dt)
 	Civic.tick(h,self,dt)
 	var craft_dt=dt*(1.15 if Edu.known(self,3) else 1.)
+	Clay.dispatch(self,dt)
+	Supply.tick(self,dt)
+	Industry.tick(self,dt)
+	Foreign.tick(self,dt)
 	haul.tick(h,dt)
 	if dt>0.: produce(h,dt)
 	var rain=h.game.weather.rain()
@@ -572,13 +642,15 @@ func simulate109(h,dt):
 			if b.type in h.rain89.net.water.CROPS:
 				b.deficit108=b.get("deficit108",0.)+maxf(0.,.6-rain)*dt
 			b.days+=dt
-		if b.type in Works.SITES and dt>0.: Works.tick(self,h,id,b,craft_dt)
-		if b.type in Diet.RECIPES and dt>0.: Works.cook(self,id,b,dt)
-		if b.type=="weaver" and dt>0.: Weaver.tick(self,h,id,b,craft_dt)
-		if b.type=="pottery" and dt>0.: Pottery.tick(self,h,id,b,craft_dt)
+		if dt>0. and Orders.manual(b): Orders.prepare(self,id,b,dt)
+		if b.type in Works.SITES and dt>0. and not Orders.paused(b): Works.tick(self,h,id,b,craft_dt*Edu.production(self,b))
+		if b.type in Diet.RECIPES and dt>0. and not Orders.paused(b): Works.cook(self,id,b,dt)
+		if b.type=="weaver" and dt>0. and not Orders.paused(b): Weaver.tick(self,h,id,b,craft_dt*Edu.production(self,b))
+		if b.type=="pottery" and dt>0. and not Orders.paused(b): Pottery.tick(self,h,id,b,craft_dt*Edu.production(self,b))
 		if b.type in Works.FARM and b.workers: b.time104=b.get("time104",0.)+dt
 		if h.paint109:
 			models[id].animate_site(b,state.month,h.elapsed)
+			if b.type in Foreign.TYPES: models[id].get_node("Visitors").update(h,self,id,b)
 			if b.type in Works.FARM: models[id].get_node("Shift104").work(b,state.month,0.)
 		if id in piers: piers[id].tick(self,b,dt)
 
@@ -591,15 +663,15 @@ func display109(h,delta):
 			last_cell=c
 			preview={} if c==null else plan(h,c,kind)
 			if preview:
-				if preview.error=="": preview.error=yard.refusal(market.PRICES94[kind],yard.SITES[kind])
+				if preview.error=="": preview.error=yard.refusal(market.PRICES94[kind],yard.quote(yard.SITES[kind]))
 				h.hint.text=preview.error
 				if preview.error=="":
 					coverage(h,preview)
-					h.hint.text=names[kind]+"   ·   %d ₪   ·   "%market.PRICES94[kind]+yard.text_of(yard.SITES[kind])+(" · Рядом дорога" if preview.near else " · Нужна дорога")
+					h.hint.text=names[kind]+"   ·   %d ₪   ·   "%market.PRICES94[kind]+yard.text_of(yard.quote(yard.SITES[kind]))+(" · Рядом дорога" if preview.near else " · Нужна дорога")
 					if kind in Civic.TYPES:
 						var access=street.doors(self,c,street.turn)
-						h.hint.text=names[kind]+" · %d ₪ · "%market.PRICES94[kind]+yard.text_of(yard.SITES[kind])+" · R повернуть · "+("Вход у дороги" if access else "У входа нужна дорога")
-					if kind=="shop": h.hint.text+="   ·   До 20 клеток   ·   Домов %d из %d"%[preview.served.size(),h.homes.plots.size()]
+						h.hint.text=names[kind]+" · %d ₪ · "%market.PRICES94[kind]+yard.text_of(yard.quote(yard.SITES[kind]))+" · R повернуть · "+("Вход у дороги" if access else "У входа нужна дорога")
+					if kind in ["shop","plaza125"]: h.hint.text+="   ·   До 20 клеток   ·   Домов %d из %d"%[preview.served.size(),h.homes.plots.size()]
 		h.overlay.queue_redraw()
 	else:
 		preview={}
@@ -623,7 +695,7 @@ func display109(h,delta):
 		if p.bread==0: hungry+=1
 		ready+=p.bread
 	var s="ХЛЕБ    ·    Месяц %d / 12    ·    Жатва в марте\nПшеница %d    ·    Мука %d    ·    В пекарне %d\nХлеб в пути %d    ·    В лавках %d\nИспекли %d    ·    В домах %d    ·    Голод %d/%d"%[state.month,total.field,total.quern,total.bakery,moving,total.shop,state.baked,ready,hungry,h.homes.plots.size()]
-	if trade.remaining>0.: s+="\nНет товара · "+trade.notice
+	if trade.remaining>0.: s+="\nСнижение уровня · "+trade.notice
 	if state.harvest>0: s+="\nУрожай   +%d мер зерна"%state.harvest
 	s+="\nВ хранилище %d   ·   Куплено хлеба %d"%[total.granary,market.data.volume]
 	var info=market.report(self)
@@ -633,7 +705,19 @@ func display109(h,delta):
 		s+="\nЗа месяц · пришло %d · закупки %d · выплаты %d"%r
 	roster.refresh(h,self)
 	if selected in buildings and buildings[selected].type in Works.SITES:
-		s=(s+"\n" if market.expanded else "")+Works.report(buildings[selected])
+		var site=buildings[selected]
+		s=(s+"\n" if market.expanded else "")+Works.report(site)+"\n"+Industry.intake(self,selected)
+		if site.mode104 and not Orders.manual(site):
+			var batch_details=roster.batch_info(self,selected,site.mode104)
+			s+="\nСледующая партия · "+batch_details.line+"\n"+batch_details.reason
+		elif site.waiting=="Ждём сырьё или сбыт":
+			s=s.replace(site.waiting,roster.overview_status(self,selected))
+	elif selected in buildings and buildings[selected].type in Foreign.TYPES:
+		var hub=buildings[selected]
+		s=names[hub.type]+" · Склад консолидации %d/%d\n"%[Warehouse.total(hub),Foreign.CAP]+hub.last123+"\n"+Foreign.reason(self,selected)+"\nСнабжение → Торговля"
+	elif selected in buildings and buildings[selected].type=="warehouse":
+		s=Warehouse.report(self,selected)
+		if buildings[selected].get("royal125",false): s=s.replace("ГОРОДСКОЙ СКЛАД","ЦАРСКОЕ ХРАНИЛИЩЕ")
 	elif selected in buildings and buildings[selected].type=="weaver":
 		s=(s+"\n" if market.expanded else "")+Weaver.report(buildings[selected])
 	elif selected in buildings and buildings[selected].type=="pottery" and not market.expanded:
@@ -652,7 +736,7 @@ func display109(h,delta):
 		if buildings[selected].type=="herd": s+="\nРуно · %d   /   Стрижка в апреле"%buildings[selected].get("bin96",{}).get("Руно",0)
 	elif selected in buildings:
 		var b=buildings[selected]
-		s+="\n%s    ·    Работают %d/2\n%s %d"%[NAMES[b.type],b.workers,GOODS[b.type],b.stock]
+		s+="\n%s    ·    Работают %d/2\n%s %d"%[("Рыночная площадь" if b.get("plaza125",false) else NAMES[b.type]),b.workers,GOODS[b.type],b.stock]
 		s+="\nКасса %d    ·    НДС уплачен %d    ·    Вычет %d"%[b.cash,b.tax,b.credit]
 		if market.expanded: s+="\nВыручка %d   ·   Закупки %d   (без НДС)"%[b.sales,b.cost]
 		if b.type in ["quern","bakery"]:
@@ -666,6 +750,8 @@ func display109(h,delta):
 		elif b.type=="shop":
 			s+="    ·    Продано %d"%b.sold
 			s+="\nПосуда %d   ·   Текстиль %d"%[b.counter.get("Посуда",0),b.counter.get("Ткань",0)+b.counter.get("Накидка",0)]
+			var carts122=haul.fleet.filter(func(t):return t.kind=="home122" and t.target==selected)
+			s+="\nВезут семьям · %d   На полке · посуда %d, ткань %d"%[carts122.size(),b.get("stores",{}).get("Посуда",0),b.get("stores",{}).get("Ткань",0)]
 			var inv=haul.inventory(selected)
 			s+="\nНа полке · плоды %d   блюда %d"%inv[0]
 			s+="\nЗаказано · плоды %d   блюда %d"%inv[1]
@@ -675,6 +761,7 @@ func display109(h,delta):
 		elif b.type=="bakery": s+="\n"+("Нет воды · ½ выпуска" if (b.dry if b.get("water_checked",false) else supply(h,selected)==null) else "Вода доступна")
 	elif h.rain89.selected in h.homes.life.families:
 		var p=pantry(h.homes.life.families[h.rain89.selected])
+		if not market.expanded: s="СЕМЬЯ   ·   "+market.progress(p,h.homes.plots[h.rain89.selected])
 		s+="\n"+"  ·  ".join(diet.at_table(p))+"\n"+craft.detail(p)
 		if p.get("extra","")!="": s+="\nК столу · "+p.extra
 		s+="\nВода дома %.2f  /  нужно %.1f"%[p.drink,p.water_target]
@@ -691,8 +778,9 @@ func display109(h,delta):
 			s+="\nОбщина · получено %d ₪ · к выплате %.1f ₪"%[p.paid112,p.earn112]
 		if level<7:
 			var reason=market.need(p,level)
+			if reason!="" and reason==Civic.need(p,level+1): reason="Проверьте общественные услуги"
 			s+="\nПорог %s ₪    ·    Стройка %s ₪"%[market.fmt(market.MINIMUM[level+1]),market.fmt(market.LEVEL_COST[level+1])]
-			if reason=="": reason=yard.refusal(market.LEVEL_COST[level+1],yard.HOMES[level+1])
+			if reason=="": reason=yard.refusal(market.LEVEL_COST[level+1],yard.quote(yard.HOMES[level+1]))
 			s+="\n"+(reason if reason!="" else "Условия семьи выполнены · Повысить")
 		else: s+="\nВысший уровень"
 		s+="\n"+Civic.detail(p,state.community,level)
@@ -704,7 +792,14 @@ func display109(h,delta):
 		if report: s+="\n"+report
 	if selected in buildings:
 		var plant=buildings[selected]
-		s+="\n"+Edu.POSTS[plant.type]+" · среднее образование"
+		if Orders.manual(plant) or Orders.paused(plant):
+			var head="ПАУЗА" if Orders.paused(plant) else "ЗАКАЗ"
+			if Orders.manual(plant):
+				var o=plant.orders121[0]
+				head+=" · %s  %d/%d"%[o.item,o.done,o.goal]
+			s=head+"\n"+s
+		if plant.type in ["claybank","pottery","kilns"]: s+="\n"+Clay.report(self,selected)
+		if plant.type not in Foreign.TYPES: s+="\n"+Edu.POSTS[plant.type]+" · среднее образование"
 		if plant.members112:
 			var crew=[]
 			for j in plant.team.size(): crew.append("семья %d, №%d"%[houses[plant.team[j]].uid,plant.members112[j]])
@@ -718,8 +813,12 @@ func display109(h,delta):
 	if districts105 and not market.expanded and selected==null and h.rain89.selected==null and h.mode==0: s=preload("res://view/district105.gd").report(self,h)
 	if h.rain89.net.show and not districts105 and not market.expanded and selected==null and h.rain89.selected==null and h.mode==0:
 		s=h.rain89.net.water.report(h)
+	supply_panel.refresh()
+	customs.refresh()
+	local125.refresh()
 	community.refresh(self)
 	university.refresh(self)
+	label.add_theme_font_size_override("font_size",14 if h.rain89.selected in h.homes.life.families else 17)
 	label.text=s
 	label.reset_size()
 	label.position.x=maxf(8.,h.get_viewport().get_visible_rect().size.x-label.size.x-22.)

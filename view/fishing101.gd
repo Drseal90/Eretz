@@ -230,8 +230,9 @@ func tick(f,b,dt):
 					g.last=amount
 					g.aboard=0
 					if amount>0:
-						f.diet.add(b,"Улов",amount,2 if b.get("kit104",{}).get("Верёвка",0) else 1)
-						f.state.output["Улов"]=f.state.output.get("Улов",0)+amount
+						amount=mini(amount,maxi(0,24-f.Industry.lots(b)))
+						f.diet.add(b,"Рыба",amount,2 if b.get("kit104",{}).get("Верёвка",0) else 1)
+						f.state.output["Рыба"]=f.state.output.get("Рыба",0)+amount
 						b.made+=amount
 						b.landed=b.get("landed",0)+amount
 						for id in f.buildings:
@@ -248,7 +249,7 @@ func tick(f,b,dt):
 				b.voyages[i]=t
 		boat.gear=g
 		Sim.aim(b,boat,i,t)
-		quay[i].visible=f.diet.count_of(b,"Улов")>i*3
+		quay[i].visible=f.diet.count_of(b,"Рыба")>i*3
 		if visible_here:
 			pose(boat,maxf(t,0.),b.sea_clock)
 			boat.person.visible=b.workers>i or t>0.

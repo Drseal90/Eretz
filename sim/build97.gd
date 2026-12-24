@@ -5,7 +5,7 @@ const SPECIAL=["Песок","Соль","Золотой слиток","Сереб
 var mineral_buttons=[]
 const START=[16,24,32,8,12]
 const HOMES=[[0,0,0,0,0],[2,4,2,0,2],[2,3,2,0,1],[3,5,3,1,1],[4,6,5,2,1],[5,8,6,3,1],[6,10,9,4,0],[8,12,12,6,0]]
-const SITES={"wineyard":[5,5,3,1,2],"music":[6,3,4,1,3],"college":[6,8,6,2,2],"guard":[4,6,5,1,1],"school":[5,6,4,1,2],"prayer":[4,8,8,2,1],"claybank":[2,3,3,0,1],"sand":[2,2,3,0,1],"salt":[3,5,6,1,1],"gold":[4,4,6,2,1],"silver":[4,4,6,2,1],"ashlar":[4,4,6,1,1],"basalt":[4,4,6,1,1],"gypsum":[4,4,6,1,1],"ochre":[4,4,6,1,1],
+const SITES={"clinic":[3,5,4,1,1],"baths":[4,5,6,1,2],"assembly":[3,6,4,1,2],"library":[4,6,5,2,2],"iron125":[3,4,3,1,1],"smelt125":[3,4,3,1,1],"smith125":[3,4,3,1,1],"linen125":[3,4,3,1,1],"fiber125":[3,4,3,1,1],"spin125":[3,4,3,1,1],"loom125":[3,4,3,1,1],"sew125":[3,4,3,1,1],"cut125":[3,4,3,1,1],"timber125":[3,4,3,1,1],"carp125":[3,4,3,1,1],"furn125":[3,4,3,1,1],"jewel125":[3,4,3,1,1],"ship125":[3,4,3,1,1],"plaza125":[3,4,3,1,1],"royal125":[3,4,3,1,1],"seaport":[4,6,4,1,1],"caravan123":[3,5,4,1,2],"warehouse":[3,5,4,1,1],"wineyard":[5,5,3,1,2],"music":[6,3,4,1,3],"college":[6,8,6,2,2],"guard":[4,6,5,1,1],"school":[5,6,4,1,2],"prayer":[4,8,8,2,1],"claybank":[2,3,3,0,1],"sand":[2,2,3,0,1],"salt":[3,5,6,1,1],"gold":[4,4,6,2,1],"silver":[4,4,6,2,1],"ashlar":[4,4,6,1,1],"basalt":[4,4,6,1,1],"gypsum":[4,4,6,1,1],"ochre":[4,4,6,1,1],
  "grove":[2,2,2,0,2],"pit":[3,2,5,0,1],"kilns":[3,6,4,1,2],"joiner":[5,3,3,0,2],"flax":[4,4,2,1,3],"hides":[3,4,3,1,2],"forge":[4,6,6,2,2],
  "weaver":[6,5,4,1,3],
  "pottery":[4,9,5,2,2],
@@ -48,6 +48,8 @@ func text_of(bill):
 	var parts=[]
 	for i in MATERIALS.size():
 		if bill[i]>0: parts.append(MATERIALS[i]+" "+str(bill[i]))
+	for i in range(5,bill.size()):
+		if bill[i]: parts.append(FINISH[i-5]+" "+str(bill[i]))
 	return " · ".join(parts)
 
 func refusal(fee,bill):
@@ -56,6 +58,9 @@ func refusal(fee,bill):
 	for i in MATERIALS.size():
 		var n=bill[i]-data.stock[i]
 		if n>0: missing.append(MATERIALS[i]+" "+str(n))
+	for i in range(5,bill.size()):
+		var k=FINISH[i-5]
+		if bill[i]>data.minerals.get(k,0): missing.append(k)
 	return "Не хватает · "+" · ".join(missing) if missing else ""
 
 func pay(fee,bill):
@@ -63,6 +68,9 @@ func pay(fee,bill):
 	for i in MATERIALS.size():
 		data.stock[i]-=bill[i]
 		data.used[i]+=bill[i]
+	for i in range(5,bill.size()):
+		var k=FINISH[i-5]
+		data.minerals[k]=data.minerals.get(k,0)-bill[i]
 	refresh()
 	return true
 
@@ -71,6 +79,9 @@ func undo(fee,bill):
 	for i in MATERIALS.size():
 		data.stock[i]+=bill[i]
 		data.used[i]-=bill[i]
+	for i in range(5,bill.size()):
+		var k=FINISH[i-5]
+		data.minerals[k]=data.minerals.get(k,0)+bill[i]
 	refresh()
 
 func gap(k):
@@ -78,53 +89,76 @@ func gap(k):
 	var i=MATERIALS.find(k)
 	return maxi(0,data.goal[i]-data.stock[i]) if data.auto_buy else 0
 
-func procure(c):
-	# Общественные заказы исполняются у работающих лавок и зернохранилищ.
-	# Поставщики получают оплату через обычный журнал сделок с НДС.
-	data.last=0
+func reserved(k):
+	var n=0
+	for t in f.haul.fleet:
+		if t.kind=="city": n+=(t.load if t.back else t.want).get(k,0)
+	return n
+
+func procure(c,monthly=true):
+	if monthly: data.last=0
 	if not data.auto_buy:
 		data.waiting="Закупки остановлены"
 		return
-	var depots=[]
+	var gates=[]
 	for id in f.buildings:
 		var b=f.buildings[id]
-		if b.type in ["shop","granary"] and b.workers: depots.append(id)
-	if not depots:
+		if b.type in ["shop","granary"] and b.workers: gates.append(id)
+	if not gates:
 		data.waiting="Нужна работающая лавка или зернохранилище"
 		return
-	var low=false
-	var blocked=false
+	var budget=f.market.data.treasury-300
+	for t in f.haul.fleet:
+		if t.kind=="city" and not t.back:
+			for k in t.want: budget-=f.market.gross(c.price(k))*t.want[k]
 	var pending=[]
 	for k in MATERIALS+SPECIAL:
-		var need=gap(k)
-		if need==0: continue
-		var price=c.price(k)
-		var unit=f.market.gross(price)
+		var need=gap(k)-reserved(k)
+		if need<=0: continue
+		var unit=f.market.gross(c.price(k))
+		var offers=[]
 		for id in c.sources:
-			var seller=c.sources_account(id)
-			var n=mini(need,c.available(seller,k))
+			var seller=f.haul.account(id)
+			if not seller or (seller.has("workers") and not seller.workers): continue
+			if not seller.get("bin96",{}).get(k,0): continue
+			var n=preload("res://sim/stock107.gd").free_stock(f,id,k)
 			if n<=0: continue
-			var route=false
-			var depot=-1
-			for gate in depots:
-				if c.can_reach(gate,id):
-					route=true
-					depot=gate
-					break
-			if not route:
-				blocked=true
-				continue
-			n=mini(n,maxi(0,f.market.data.treasury-300)/unit)
-			if n<=0:
-				low=true
-				break
-			need-=f.haul.ask(depot,id,"city",k,n)
-			if need==0: break
+			var best=-1
+			var dist=INF
+			for gate in gates:
+				if gate==id or not c.can_reach(gate,id): continue
+				var d=f.Warehouse.rank(f,gate,id)
+				if d<dist:
+					dist=d
+					best=gate
+			if best>=0: offers.append([dist,best,id,n])
+		offers.sort_custom(func(a,b):return a[0]<b[0])
+		for offer in offers:
+			var n=mini(6,mini(need,mini(offer[3],int(maxi(0,budget)/unit))))
+			if n<=0: break
+			# ask subtracts previously assigned city shipments itself.
+			var sent=f.haul.ask(offer[1],offer[2],"city",k,n+reserved(k))
+			need-=sent
+			budget-=sent*unit
 		if need>0: pending.append(k+" "+str(need))
-	pass
-	data.waiting="Склад пополнен" if not pending else "Ждём · "+" · ".join(pending)
-	if low: data.waiting+="\nКазна сохраняет 300 ₪ на работы"
-	elif blocked and pending: data.waiting+="\nЕсть поставщики за пределами дальности перевозки"
+	data.waiting="Все заявки обеспечены" if not pending else "Не хватает · "+" · ".join(pending)
+	if budget<=0: data.waiting+="\nРезерв казны · 300 ₪"
+
+# Freeze the chosen materials in the undo record. No substitution for road paving.
+const FINISH=["Тёсаный блок","Базальтовая плита","Сухая штукатурка"]
+func quote(bill):
+	var actual=bill.duplicate()
+	var stone=maxi(0,bill[2]-data.stock[2])
+	var lime=maxi(0,bill[3]-data.stock[3])
+	for k in FINISH:
+		var slot=3 if k=="Сухая штукатурка" else 2
+		var qty=mini(data.minerals.get(k,0),lime if slot==3 else stone)
+		actual.append(qty)
+		actual[slot]-=qty
+		if slot==2: stone-=qty
+		else: lime-=qty
+	return actual
+
 
 func toggle():
 	f.market.expanded=false
@@ -203,8 +237,8 @@ func waiting_text():
 	if not data.auto_buy: return "Закупки остановлены"
 	var pending=[]
 	for k in MATERIALS:
-		if gap(k)>0: pending.append(k+" "+str(gap(k)))
-	if not pending: return "Целевые запасы достигнуты"
+		if gap(k)>reserved(k): pending.append(k+" "+str(gap(k)-reserved(k)))
+	if not pending: return "Материалы в пути" if MATERIALS.any(func(k):return reserved(k)>0) else "Целевые запасы достигнуты"
 	var message="К закупке · "+" · ".join(pending)
 	if data.waiting.begins_with("Нужна"): message+="\n"+data.waiting
 	elif f.market.data.treasury<=300: message+="\nНужны деньги сверх резерва"
@@ -230,13 +264,13 @@ func refresh():
 			controls[i].text=k+" "+str(data.goal[i])
 		lines.append("Целевой запас     ЛКМ +4     ПКМ −4")
 		auto_button.text="Автозакупки · "+("вкл" if data.auto_buy else "выкл")
-		note.text="Закуплено за месяц %d ₪   ·   Всего %d ₪\n%s\nПоставка в конце месяца. Резерв для работ — 300 ₪."%[data.last,data.paid,waiting_text()]
+		note.text="Закуплено за месяц %d ₪   ·   Всего %d ₪\n%s\nДоставка тележками. Резерв для работ — 300 ₪."%[data.last,data.paid,waiting_text()]
 	elif page==2:
 		lines.append("МАТЕРИАЛЫ И СОЛЬ   ·   Запас / цель   ·   Цена с НДС")
 		for i in SPECIAL.size():
 			var k=SPECIAL[i]
 			mineral_buttons[i].text="%s   %d / %d   ·   %d ₪"%[k,data.minerals.get(k,0),data.targets[k],f.market.gross(f.craft.price(k))]
-		note.text="Нажатие увеличивает цель на 2. После 32 — 0.\nКазна сохраняет 300 ₪. Тележки отправляются по итогам месяца."
+		note.text="Нажатие увеличивает цель на 2. После 32 — 0.\nКазна сохраняет 300 ₪. Рейсы видны в разделе «Снабжение»."
 	else:
 		lines.append("СТРОЙКА     /     СМЕТЫ")
 		for i in range(1,8): lines.append("Дом "+f.market.NUMERAL[i]+"   ·   "+text_of(HOMES[i]))

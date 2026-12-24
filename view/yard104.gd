@@ -27,7 +27,7 @@ static func attach_farm(model,k):
 
 func build_site(k,_land):
 	kind=k
-	hue=TONES[k]
+	hue=TONES.get(k,"328586" if k in ["ship125","loom125","sew125","spin125"] else "a55437")
 	position.y+=.057
 	box(0,-.096,0,1.985,.171,1.985,"927253")
 	box(0,-.012,0,1.97,.024,1.97,"ceab78")
@@ -93,7 +93,7 @@ func build_site(k,_land):
 	elif k=="kilns":
 		for j in 6: drum(.661,.07+.145*j,-.592,.264-.023*j,.146,"c77143")
 		box(.659,.146,-.342,.181,.214,.043,D)
-	elif k in ["forge","cook"]:
+	elif k in ["forge","cook","smelt125","smith125","jewel125"]:
 		for j in 5: drum(.627,.09+j*.157,-.58,.219-.018*j,.164,R if j%2 else C)
 		drum(.627,.811,-.58,.128,.057,D)
 	elif k=="grove":

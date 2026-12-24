@@ -34,6 +34,9 @@ func assemble(kind,item=""):
 				elif item=="Сухая штукатурка":
 					cargo.pole(x,.23,z,.08,.146,P.FLAX,84)
 					cargo.pole(x,.313,z,.053,.038,P.REED)
+				elif item=="Глина":
+					cargo.pole(x,.217,z,.094,.138,P.BRICK,83)
+					cargo.pole(x+.012,.291,z-.008,.068,.05,P.RED,72)
 				elif item=="Пигмент":
 					cargo.pole(x,.231,z,.078,.156,P.BRICK)
 					cargo.pole(x,.312,z,.067,.026,P.RED)

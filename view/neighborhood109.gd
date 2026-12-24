@@ -10,7 +10,9 @@ var people=[]
 var dirty=true
 var stop=-1
 var walking=0
-var counts=[0,0,0,0,0,0]
+var counts=[0,0,0,0,0,0,0,0,0,0]
+const VISIT=[0,-1,1,-1,2,3,4,5,6,7]
+const TIMES=[2.4,1.3,1.6,4.,3.6,3.,2.5,2.2,2.8,3.]
 var ghost
 func preview_site(h,f):
 	if ghost: ghost.hide()
@@ -122,7 +124,7 @@ func undo(h,f,e):
 		var city=f.state.community
 		var k=f.Civic.KEYS[city.sites[e.index].kind]
 		for n in range(city.extra[e.index]/6): f.yard.undo(f.Civic.COST,f.Civic.BILL)
-		f.yard.undo(f.market.PRICES94[k],f.yard.SITES[k])
+		f.yard.undo(f.market.PRICES94[k],e.get("materials",f.yard.SITES[k]))
 		change(h,f,e.index,null,true)
 	h.hint.text="Изменение отменено"
 
@@ -147,9 +149,9 @@ func refresh(h,f):
 				work_id=site
 				break
 		var prior=-1
-		for kind in [0,2,1,3,4,5]:
+		for kind in [0,2,1,3,4,5,6,7,8,9]:
 			if kind==3 and (c.x+c.y)%3!=0: continue
-			var visit=f.houses[id].civic[3 if kind==5 else kind/2] if kind in [0,2,4,5] else null
+			var visit=f.houses[id].civic[VISIT[kind]] if VISIT[kind]>=0 else null
 			var route=visit.route if visit else f.Roads.path(f,PackedInt32Array([f.index_of(start)]),market if kind==1 else work)
 			if route.is_empty(): continue
 			var points=PackedVector3Array()
@@ -167,13 +169,13 @@ func refresh(h,f):
 					actor=Person.new()
 					h.land.add_child(actor)
 					people[n]=actor
-				actor.dress(7 if kind==4 else 2 if kind==5 else kind,key)
+				actor.dress(7 if kind==4 else 2 if kind>=5 else kind,key)
 				actor.set_meta("outfit",key+kind*100000)
 			var offset=fposmod(key*.618034,1.)
 			var turn=h.homes.life.families[c].get("turn",0)
 			var origin=points[0]-[Vector3.BACK,Vector3.RIGHT,Vector3.FORWARD,Vector3.LEFT][turn]*.59
 			var goal=points[-1]
-			if kind in [0,2,4,5]:
+			if VISIT[kind]>=0:
 				var site=places[visit.site]
 				var side=signf(site.to_local(goal).x)
 				goal=site.to_global(Vector3(side*(.2+offset*.32),.10,.86))
@@ -189,7 +191,7 @@ func refresh(h,f):
 				var d=points[mini(j+1,points.size()-1)]-points[maxi(j-1,0)]
 				lanes.append(Vector3(-d.z,0,d.x).normalized()*(.25+offset*.11) if j>0 and j<points.size()-1 else Vector3.ZERO)
 			var speed=1.35+.09*(key%6)
-			var duration=2.*(points.size()-1)/speed+[2.4,1.3,1.6,4.,3.6,3.][kind]+2.4
+			var duration=2.*(points.size()-1)/speed+TIMES[kind]+2.4
 			paths.append({points=points,lanes=lanes,kind=kind,offset=offset,speed=speed,visit=visit,period=duration,delay=0.})
 			if kind==1: prior=n
 			if kind==3 and prior>=0:
@@ -205,7 +207,7 @@ func update(h,f):
 	var phases=[]
 	for i in places.size():
 		var b=city.sites[i]
-		var phase=(b.phase+(minf(h.carry109,h.STEP109) if b.phase>0. else 0.))/f.Civic.STAY[b.kind]
+		var phase=(b.phase+(minf(h.carry109,h.STEP109) if b.phase>0. else 0.))/f.Civic.STAY[f.Civic.CHANNEL[b.kind]]
 		phases.append(minf(phase,1.))
 		var close=h.land.camera.global_position.distance_to(places[i].global_position)<10.
 		places[i].conduct(b,phases[i],now,close)
@@ -218,7 +220,7 @@ func update(h,f):
 		var pts=r.points
 		var length=pts.size()-1
 		var speed=r.speed
-		var stay=[2.4,1.3,1.6,4.,3.6,3.][r.kind]
+		var stay=TIMES[r.kind]
 		var t=fposmod(now+r.period*r.offset,r.period)-r.delay
 		if r.visit and r.visit.seat>=0:
 			actor.show()
@@ -226,7 +228,7 @@ func update(h,f):
 			places[site].participate(actor,r.visit,phases[site],pts[-1])
 			continue
 		if r.visit:
-			var k=(3 if r.kind==5 else r.kind/2)
+			var k=VISIT[r.kind]
 			speed=length/f.Civic.travel(r.visit,k)
 			if r.visit.time<=0. and r.visit.month==city.month:
 				actor.hide()
@@ -234,7 +236,7 @@ func update(h,f):
 			stay=f.Civic.STAY[k]
 			t=r.visit.time
 			if r.visit.wait<0. and h.rate>0: t+=minf(h.carry109,h.STEP109)
-		var travel=f.Civic.travel(r.visit,(3 if r.kind==5 else r.kind/2)) if r.visit else length/speed
+		var travel=f.Civic.travel(r.visit,VISIT[r.kind]) if r.visit else length/speed
 		var back=t>=travel+stay and (not r.visit or r.visit.wait<0.)
 		var dist=(t-travel-stay if back else t)*speed
 		actor.visible=t>=0. and (dist<length or (not back and r.kind!=3))
@@ -266,7 +268,7 @@ func focus(h,idx=-1):
 	var sites=h.rain89.net.food.state.community.sites
 	stop=(stop+1)%(sites.size()+1) if idx<0 else idx
 	var civic=stop<sites.size()
-	var c=sites[stop].center if civic else Vector2i(18,28)
+	var c=sites[stop].center if civic else Vector2i(19,29)
 	var o=h.land.orbit
 	h.land.follow_bird=false
 	o.goal_target=places[stop].position+Vector3.UP*.22 if civic else Vector3(c.x,0,c.y+.7)

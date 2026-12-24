@@ -1,8 +1,13 @@
 extends "res://view/porch.gd"
+func mineral(i):
+	if i==21: return Color("247685")
+	if i==22: return Color("cb832e")
+	return super.mineral(i)
 var kind
 var crop
 var wheel
 var loaves
+var clay_stacks=[]
 
 func build_site(k,land):
 	kind=k
@@ -12,6 +17,49 @@ func build_site(k,land):
 	rng.seed=917
 	edge_limit89=.015
 	match k:
+		"warehouse","seaport","caravan123":
+			base(0,0,1.96,1.94,.085)
+			part=0
+			box(0,.62,-.85,1.85,1.14,.17,EARTH)
+			for s in [-1,1]:
+				box(.85*s,.61,-.27,.17,1.13,1.28,EARTH)
+				box(.85*s,1.19,-.27,.20,.07,1.29,LIME)
+				box(.85*s,.24,.62,.18,.31,.55,CUT)
+				for z in [-.68,.29,.8]: post(.77*s,z,.08,1.18,WOOD,.046)
+			for i in 7:
+				var x=-.84+i*.28
+				rod(Vector3(x,1.16,-.93),Vector3(x,1.16,.43),.092,WOOD)
+			box(0,1.24,-.29,1.92,.11,1.38,EARTH)
+			box(0,1.34,-.92,1.94,.16,.1,LIME)
+			for s in [-1,1]: box(.91*s,1.34,-.28,.11,.16,1.31,LIME)
+			rod(Vector3(-.91,1.04,.81),Vector3(.91,1.04,.81),.069,WOOD)
+			if k!="warehouse":
+				post(-.68,-.57,1.26,2.15,WOOD,.044)
+				box(-.36,1.95,-.57,.62,.32,.03,21 if k=="seaport" else 22)
+				box(-.36,1.95,-.545,.48,.06,.02,LIME)
+				if k=="seaport":
+					for i in 21: box(.0,.14,1.05+i*.30,1.1,.09,.28,WOOD)
+					for z in [1.3,2.4,3.8,5.1,6.8]:
+						for x in [-.51,.51]: post(x,z,-.8,.42,WOOD,.07)
+			for i in 17:
+				var x=-.848+.106*i
+				var cloth=(21 if k=="seaport" else 22 if k=="caravan123" else RED) if i%5<2 else FLAX
+				box(x,1.15,.55,.109,.042,.69,cloth,-.24)
+				box(x,1.03,.88,.109,.14,.044,cloth)
+			for j in 3:
+				box(0,.13+.32*j,-.31,1.48,.06,.67,WOOD)
+			for x in [-.69,0,.69]: post(x,.03,.06,1.12,WOOD,.035)
+			for j in 3:
+				basket(.51,.28+.2*j,.09,.95)
+				box(-.49,.13+j*.09,.56,.49,.08,.46,WOOD)
+			for level in 3:
+				part=level+2
+				for j in 6:
+					for z in [-.48,-.18]:
+						var x=-.55+j*.22
+						pole(x,.247+.32*level,z,.106,.17,BRICK,85)
+						pole(x,.34+.32*level,z,.085,.048,POT,72)
+			part=0
 		"field":
 			for row in 12:
 				var x=-1.32+.24*row
@@ -119,6 +167,7 @@ func build_site(k,land):
 		ch.visibility_range_end=0.
 		if ch.name=="Roof_details" and k=="quern": wheel=ch
 		if ch.name=="Furnishings" and k in ["bakery","shop"]: loaves=ch
+		if k in ["warehouse","seaport","caravan123"] and ch.name in ["Furnishings","Roof_details","Interior"]: clay_stacks.append(ch)
 
 	if k=="field": wheat()
 
@@ -156,6 +205,10 @@ func wheat():
 	add_child(crop)
 
 func animate_site(b,m,t):
+	if kind in ["warehouse","seaport","caravan123"]:
+		var capacity=preload("res://sim/warehouse119.gd").CAP if kind=="warehouse" else preload("res://sim/foreign123.gd").CAP
+		var filled=preload("res://sim/warehouse119.gd").total(b)
+		for i in clay_stacks.size(): clay_stacks[i].visible=filled*clay_stacks.size()>i*capacity
 	if crop:
 		crop.visible=b.sown
 		var phase=(posmod(m-9,12)+t/15.)/7.
@@ -167,3 +220,26 @@ func animate_site(b,m,t):
 		wheel.position.z=.214
 		wheel.rotation.y=(b.rotation_steps+b.processing)*TAU*.125
 	if loaves: loaves.visible=b.stock>0
+var stalls=[]
+func show_stalls(active):
+	for i in stalls.size(): stalls[i].visible=(i+1) in active
+
+func square125():
+	set_meta("variant",true)
+	for i in range(-1,4):
+		var unit=preload("res://view/market126.gd").new()
+		add_child(unit)
+		if i>=0:
+			stalls.append(unit)
+			unit.position=Vector3(-1. if i%2==0 else 1.,0,-1. if i<2 else 1.)
+			if i>=2: unit.rotation.y=PI
+		unit.assemble(i,env)
+
+func royal125():
+	set_meta("variant",true)
+	var a=preload("res://view/stage99.gd").new()
+	add_child(a)
+	for x in [-.81,.81]:
+		a.drum(x,1.43,-.35,.033,.87,"915533")
+		a.box(x+.22,1.71,-.35,.43,.29,.04,"734064")
+		a.box(x+.22,1.71,-.313,.14,.14,.03,"edc577").rotation.z=PI/4

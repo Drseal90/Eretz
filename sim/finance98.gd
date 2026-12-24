@@ -21,7 +21,7 @@ var page=0
 func setup(food):
 	ref=weakref(food)
 	if not m.data.has("book98"):
-		m.data.book98={maintenance=true,upkeep=0,upkeep_last=0,repaired=0,foreign=FOREIGN,foreign_goods={"Пурпур":16,"Руно":80,"Глина":80,"Дерево":80,"Солома":80,"Известняк":80},imports=0,exports=0,mode=2,focus=0,aid=false,aid_paid=0,prices={},needs={},fail={},last={},months=[],log=[],bought={},sold={},passage=0,retail=0,wholesale=0,served=0,orders=0,opening=m.data.treasury,route="Первый караван в конце третьего месяца",fixed=false}
+		m.data.book98={maintenance=true,upkeep=0,upkeep_last=0,repaired=0,foreign=FOREIGN,foreign_goods={"Пурпур":16,"Руно":80,"Глина":80,"Дерево":80,"Солома":80,"Известняк":80},imports=0,exports=0,mode=2,focus=0,aid=false,aid_paid=0,prices={},needs={},fail={},last={},months=[],log=[],bought={},sold={},passage=0,retail=0,wholesale=0,served=0,orders=0,opening=m.data.treasury,route="Снабжение → Торговля",fixed=false}
 	for b in f.buildings.values(): init_site(b)
 
 func init_site(b):
@@ -153,92 +153,8 @@ func listing(k):
 	for b in f.buildings.values(): n+=b.get("bin96",{}).get(k,0)
 	return n
 
-func caravan(c):
-	if d.mode==0:
-		d.route="Внешняя торговля закрыта"
-		return
-	if (m.data.cycle+1)%3!=0: return
-	var gates=[]
-	for id in f.buildings:
-		var b=f.buildings[id]
-		if b.type in ["granary","shop"] and b.workers: gates.append(id)
-	if not gates:
-		d.route="Нет работающей лавки или зернохранилища"
-		return
-	var space=8
-	var out=0
-	var inc=0
-	var merchants=[]
-	for id in c.sources:
-		if not id in f.houses: continue
-		for gate in gates:
-			if c.can_reach(gate,id):
-				merchants.append(id)
-				break
-	# Дефицитное сырьё ввозится за деньги двора. Приоритет местной продукции.
-	if d.mode==2:
-		for id in c.sources:
-			if id not in f.buildings or f.buildings[id].type!="flax" or not space: continue
-			var b=f.buildings[id]
-			if b.stores.get("Пурпур",0)>0 or b.cash<60 or d.foreign_goods["Пурпур"]<=0: continue
-			if not gates.any(func(g): return c.can_reach(g,id)): continue
-			b.cash-=60
-			b.out98+=60
-			d.foreign+=60
-			d.imports+=60
-			inc+=60
-			d.foreign_goods["Пурпур"]-=1
-			b.stores["Пурпур"]=1
-			space-=1
-			d.log.append([m.data.cycle+1,account(b,""),"Караван","Пурпур",1,60,0])
-		for k in IMPORTS:
-			var shortfall=IMPORTS[k]-listing(k)
-			if shortfall<=0 or space<=0: continue
-			var job=0 if k=="Руно" else 1 if k=="Дерево" else 3
-			for id in merchants:
-				var fam=f.host.get_ref().homes.life.families[f.cell_of(id)]
-				if fam.job!=job or fam.closed: continue
-				var p=f.houses[id]
-				var rate=c.price(k)+5
-				var n=mini(mini(shortfall,space),mini(d.foreign_goods[k],maxi(0,p.cash-m.gross(200))/rate))
-				if n<=0: continue
-				var cost=n*rate
-				p.cash-=cost
-				p.flow98.buy+=cost
-				d.foreign+=cost
-				d.foreign_goods[k]-=n
-				d.imports+=cost
-				inc+=cost
-				c.add(p,k,n)
-				c.stock[k]=c.stock.get(k,0)+n
-				space-=n
-				shortfall-=n
-				d.log.append([m.data.cycle+1,account(p,""),"Караван",k,n,cost,0])
-				if shortfall<=0: break
-	for k in EXPORTS:
-		var spare=listing(k)-maxi(EXPORTS[k],c.demand.get(k,0))
-		if spare<=0 or space<=0 or d.fail.get(k,0)>0: continue
-		for id in merchants:
-			var p=f.houses[id]
-			var unit=c.price(k)+5
-			var n=mini(mini(spare,space),mini(preload("res://sim/stock107.gd").free_stock(f,id,k),d.foreign/unit))
-			if n<=0: continue
-			var amount=n*unit
-			d.foreign-=amount
-			d.foreign_goods[k]=d.foreign_goods.get(k,0)+n
-			d.exports+=amount
-			out+=amount
-			p.cash+=amount
-			p.flow98.sales+=amount
-			c.add(p,k,-n)
-			c.stock[k]-=n
-			p.sold96+=n
-			space-=n
-			spare-=n
-			d.log.append([m.data.cycle+1,"Караван",account(p,""),k,n,amount,0])
-			if spare<=0: break
-	while d.log.size()>120: d.log.pop_front()
-	d.route="Месяц %d · груз %d/8 · вывоз %d ₪ · ввоз %d ₪"%[m.data.cycle+1,8-space,out,inc]
+func caravan(_c):
+	f.Foreign.month_end(f)
 
 func closing_prices():
 	var snap={}
@@ -270,7 +186,7 @@ func settle():
 		family(p)
 		p.jobs98=0
 	for b in f.buildings.values():
-		posts+=1 if b.type in f.Works.SITES or (b.type in f.Diet.SITES and b.type!="fish") else 2
+		posts+=0 if b.type in f.Foreign.TYPES else 1 if b.type in f.Works.SITES or (b.type in f.Diet.SITES and b.type!="fish") else 2
 		for id in b.team:
 			if id in f.houses:
 				workers.append(f.houses[id])
@@ -321,6 +237,8 @@ func settle():
 	closing_prices()
 	var balance=m.total(f)+d.foreign-m.START-FOREIGN
 	var month={num=m.data.cycle,wages=payroll,shares=dividend,jobs=workers.size()+civil,posts=posts,civil=civil,public_pay=f.state.community.pay,debt=f.state.community.debt,poor=poor,hungry=nofood,full=full,homes=homes.size(),minimum=worst,spent=buys,retail=d.retail,wholesale=d.wholesale,vat=m.data.paid,treasury=m.data.treasury,delta=m.data.treasury-d.opening,discrepancy=balance,orders=d.orders,served=d.served,waste=f.state.waste}
+	month.external128=d.get("external128",0)
+	d.external128=0
 	d.months.append(month)
 	if d.months.size()>60: d.months.pop_front()
 	d.opening=m.data.treasury
@@ -359,7 +277,7 @@ func menu(h,layout):
 	var actions=HBoxContainer.new()
 	body.add_child(actions)
 	for i in 5: buttons.append(h.button(actions,"",action.bind(i)))
-	buttons[5].tooltip_text="Караван приходит раз в три месяца. Сначала местные заказы."
+	buttons[5].tooltip_text="Общий режим для док-порта и Караван-сарая"
 	buttons[6].tooltip_text="Меняет приоритет найма и закупок сырья со следующего месяца."
 	buttons[7].tooltip_text="До 200 ₪ в месяц из казны на недостающий рацион. Резерв 1 000 ₪."
 	buttons[9].tooltip_text="До 8 повреждённых клеток за 1 камень. Семья получает 10 ₪ за клетку."
@@ -406,13 +324,13 @@ func refresh():
 			lines.append("Базовый набор %d/%d   ·   Без хлеба %d   ·   Мало денег %d"%[a.full,a.homes,a.hungry,a.poor])
 			lines.append("Минимум у семьи %d   ·   Покупки семей %d"%[a.minimum,a.spent])
 			lines.append("Опт %d   ·   Розница и город %d   ·   Порча %d ед."%[a.wholesale,a.retail,a.waste])
-			lines.append("Заказы на вещи %d из %d   ·   Казна за месяц %+d"%[a.served,a.orders,a.delta])
+			lines.append("Получено вещей %d · отправлено %d   ·   Казна за месяц %+d"%[a.served,a.orders,a.delta])
 		else: lines.append("Для первого отчёта запустите календарь на месяц.")
 		lines.append("За всё время   ·   Помощь %d   ·   Закупки города %d"%[d.aid_paid,f.yard.data.paid])
 		lines.append("Вывоз %d   ·   Ввоз %d   ·   Сальдо %+d"%[d.exports,d.imports,d.exports-d.imports])
 		lines.append(d.route)
 		lines.append("Ремонт %d кл. · с начала %d ₪   ·   Между лавками %d хлеба"%[d.repaired,d.upkeep,d.passage])
-		lines.append("Касса каравана %d   ·   Расхождение касс %+d"%[d.foreign,m.total(f)+d.foreign-m.START-FOREIGN])
+		lines.append("Касса партнёров %d   ·   Расхождение касс %+d"%[d.foreign,m.total(f)+d.foreign-m.START-FOREIGN])
 		lines.append("Мало денег · меньше цены 3 хлебов, плодов и блюда")
 	elif page==1:
 		lines.append("Товар   ·   Запас / цель   ·   Продано   ·   Отказы   ·   Опт без НДС")

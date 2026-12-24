@@ -20,6 +20,7 @@ const TILT_MIN := 0.30
 const TILT_MAX := 1.40
 const DIST_MIN := 7.0
 const DIST_MAX := 260.0
+const CITY_MAX := 200.0
 ## Исходный вид: наклон как у прежней плоской карты (около 33°), взгляд с юго-востока.
 const TILT_HOME := 0.58
 const DIST_HOME := 62.0
@@ -221,10 +222,10 @@ func tip(angle: float) -> void:
 
 ## Приблизить (factor > 1) или отдалить вид. toward — точка земли под указателем:
 ## при приближении вид подтягивается к ней, как в Desperados III.
-func zoom(factor: float, toward: Vector3 = NO_HIT, minimum:float=DIST_MIN) -> void:
+func zoom(factor: float, toward: Vector3 = NO_HIT, minimum:float=DIST_MIN, maximum:float=DIST_MAX) -> void:
 	var before := goal_dist
-	goal_dist = clampf(goal_dist / factor, minimum, DIST_MAX)
-	if toward != NO_HIT and before > 0.0:
+	goal_dist = clampf(goal_dist / factor, minimum, maximum)
+	if goal_dist != before and toward != NO_HIT and before > 0.0:
 		goal_target = toward.lerp(goal_target, goal_dist / before)
 
 

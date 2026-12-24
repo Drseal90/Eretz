@@ -24,6 +24,12 @@ func ask(id,target,kind,k,n):
 	var a=account(id)
 	var b=account(target)
 	if not a or not b: return 0
+	var store=b.get("type","")=="warehouse"
+	if store or kind=="deposit":
+		if not f.Warehouse.eligible(f,k) and not (kind in ["food","drink125"] and k in f.Industry.DRINKS): return 0
+		if store and b.get("royal125",false) and not b.get("release125",false): return 0
+		if store and kind!="transfer123" and (kind not in ["craft","city","relay125","food","drink125"] or f.Warehouse.busy(f,target)>=b.workers): return 0
+		if kind=="deposit" and (store or a.get("type","")!="warehouse" or a.get("drain119",false) or f.Warehouse.busy(f,id)>=a.workers): return 0
 	if not f.state.has("fleet"): f.state.fleet=[]
 	var delay=0.
 	var group=null
@@ -33,16 +39,19 @@ func ask(id,target,kind,k,n):
 		if t.kind==kind:
 			n-=t.load.get(k,0) if t.back else t.want.get(k,0)
 			if n<=0: return 0
-			if t.vendor==token(b) and not t.back and (kind=="food" or not is_yard(b) or k in t.want): group=t
+			if not store and kind!="deposit" and t.vendor==token(b) and not t.back and (kind=="food" or not is_yard(b) or k in t.want): group=t
 		if not t.back and t.kind==kind: delay=maxf(delay,t.wait+(.21 if kind=="food" else .46))
-	if kind=="craft" and k in ["Посуда","Ткань","Глина","Руно","Дрова"]:
+	if store or kind=="deposit": n=mini(n,f.Warehouse.LOAD)
+	if kind=="deposit": n=mini(n,f.Industry.allowed(f,id,k))
+	if kind in ["craft","food","raw"] and id in f.buildings: n=mini(n,f.Industry.room(f,id,kind,k))
+	if kind in ["craft","city","deposit"]:
 		n=mini(n,preload("res://sim/stock107.gd").free_stock(f,target,k))
 	if n<=0: return 0
 	if group!=null:
 		group.want[k]=group.want.get(k,0)+n
 		return n
 	var path=Roads.path(f,door(id),door(target))
-	if not path or path.size()>1+f.craft.reach107(id,target): return 0
+	if not path or kind!="transfer123" and path.size()>1+f.craft.reach107(id,target): return 0
 	f.state.trip_seq=f.state.get("trip_seq",0)+1
 	var h=f.host.get_ref()
 	var pos=h.ground(f.index_of(path[0]))
@@ -57,14 +66,24 @@ func pickup(t,a):
 	var b=account(t.target)
 	if not b or token(b)!=t.vendor or f.index_of(t.path[-1]) not in door(t.target): return
 	if b.has("workers") and not b.workers: return
+	if t.kind=="deposit":
+		f.Warehouse.take(f,t,a,b)
+		return
+	var store=b.get("type","")=="warehouse"
+	if store: t.warehouse119=true
 	var c=f.craft
 	for k in t.want:
 		var n=t.want[k]
 		if t.kind in ["food","raw"]:
-			var kind="prepared95" if b.type in f.Diet.RECIPES else "crop95"
+			var kind="prepared95" if store or b.type in f.Diet.RECIPES else "crop95"
 			n=mini(n,f.diet.count_of(b,k))
 			if a.type=="shop": n=mini(n,maxi(0,a.cash-1400)/f.market.gross(f.market.PRICES[kind]))
+			var prior=b.cash
 			n=f.market.deal(a,b,kind,n,false,k)
+			if store:
+				f.market.data.treasury+=b.cash-prior
+				b.cash=prior
+				b.sent102+=n
 			if n:
 				if not t.has("lots"): t.lots={}
 				f.diet.move(b,t,k,n)
@@ -79,24 +98,44 @@ func pickup(t,a):
 				n=mini(n,mini(f.yard.gap(k),maxi(0,f.market.data.treasury-300)/unit))
 				var wallet={cash=n*unit}
 				f.market.data.treasury-=wallet.cash
-				n=f.market.deal(wallet,b,"build97",n,true,k,price)
+				n=f.Warehouse.sell(f,wallet,b,k,n,true) if store else f.market.deal(wallet,b,"build97",n,true,k,price)
 				f.market.data.treasury+=wallet.cash
 				f.yard.data.paid+=n*unit
 				f.yard.data.last+=n*unit
 			else:
 				var reserve=1400 if a.get("type","")=="shop" else (f.market.gross(40)*maxi(0,3-a.bread) if a.has("uid") else 0)
-				n=f.market.deal(a,b,"craft96",mini(n,maxi(0,a.cash-reserve)/unit),false,k,price)
-			if n:
+				n=mini(n,maxi(0,a.cash-reserve)/unit)
+				n=f.Warehouse.sell(f,a,b,k,n,false) if store else f.market.deal(a,b,"craft96",n,false,k,price)
+			if n and not store:
 				c.add(b,k,-n)
 				if b.has("uid"): b.sold96=b.get("sold96",0)+n
 		if n>0: t.load[k]=n
 
 func deliver(t,a):
+	if t.kind=="transfer123":
+		f.Foreign.unload(f,t,a)
+		return
+	if t.kind=="home122":
+		f.Supply.receive(f,t,a)
+		return
 	for k in t.load:
 		var n=t.load[k]
 		match t.kind:
+			"deposit": f.Warehouse.receive(f,t,a)
+			"relay125":
+				f.craft.add(a,k,n)
+				a.received+=n
+				f.Warehouse.owners(a,k).append_array(t.owners125)
 			"raw":
 				var left=n
+				if f.Orders.manual(a):
+					for r in f.Diet.RECIPES[a.type]:
+						if r[0]!=k: continue
+						var count=mini(left,f.Orders.raw_need(f,a,r))
+						if not count: continue
+						if not a.has("queue104"): a.queue104=[]
+						for j in count: a.queue104.append([r[1],1,r[2],a.orders121[0].serial])
+						left-=count
 				for r in f.Diet.RECIPES[a.type]:
 					if r[0]!=k: continue
 					var q=mini(left,maxi(0,f.diet.limit_for(r)-f.diet.count_of(a,r[1])-f.Works.pending(a,r[1])))
@@ -105,7 +144,8 @@ func deliver(t,a):
 					a.queue104.append([r[1],q,r[2]])
 					left-=q
 				f.state.waste+=left
-			"food":
+			"food","drink125":
+				if t.kind=="drink125": a.received+=n
 				for end in t.lots[k]:
 					if end<f.market.data.cycle: f.state.waste+=t.lots[k][end]
 					else: f.diet.add(a,k,t.lots[k][end],end-f.market.data.cycle)
@@ -118,6 +158,12 @@ func deliver(t,a):
 			_:
 				if not a.has("stores"): a.stores={}
 				a.stores[k]=a.stores.get(k,0)+n
+				if k=="Глина" and a.get("type","") in ["pottery","kilns"]:
+					if t.get("warehouse119",false): a.from_depot119=a.get("from_depot119",0)+n
+					a.clay_received=a.get("clay_received",0)+n
+					var pit=f.buildings.get(t.target)
+					if pit and pit.type=="claybank" and token(pit)==t.vendor:
+						pit.last_clay118=("%s %s × %d"%["Гончарная" if a.type=="pottery" else "Кирпичный двор",f.cell_of(t.id),n])
 	if t.load:
 		f.state.delivered=f.state.get("delivered",0)+1
 		if t.kind=="raw": offer(t.id)
@@ -155,7 +201,7 @@ func review(dt):
 			var b=f.buildings[pair.y]
 			for k in b.lots:
 				if k in f.Diet.SMALL: continue
-				if b.type not in f.Diet.RECIPES and k not in f.Diet.FRUIT and k not in f.Diet.EXTRA: continue
+				if b.type!="warehouse" and b.type not in f.Diet.RECIPES and k not in f.Diet.FRUIT and k not in f.Diet.EXTRA: continue
 				var j=0 if k in f.Diet.FRUIT else 1
 				if gap[j]<=0: continue
 				var lead=1.+2.*pair.x/3.6
@@ -174,10 +220,10 @@ func offer(id):
 		var s=f.buildings[shop]
 		if not s.workers or not f.trade.clients[shop]: continue
 		for k in b.lots:
-			if b.type not in f.Diet.RECIPES and k not in f.Diet.FRUIT and k not in f.Diet.EXTRA: continue
+			if b.type!="warehouse" and b.type not in f.Diet.RECIPES and k not in f.Diet.FRUIT and k not in f.Diet.EXTRA: continue
 			var cap=7 if k in f.Diet.FRUIT else 2
 			if k=="Оливковое масло": cap=6
-			if k in ["Вяленая рыба","Сыр"]: cap=3
+			if k in ["Рыба","Сыр"]: cap=3
 			if k=="Молоко":
 				if f.Roads.nearest(f.routes[shop],f.trade.dock(id))>16: continue
 				cap=maxi(3,f.trade.clients[shop].size()-5)
@@ -210,7 +256,7 @@ func at_workshop(t,a,dt):
 			var count=f.diet.count_of(b,k) if b.type in f.Diet.RECIPES else b.bin96.get(k,0)
 			var price=f.market.PRICES["prepared95"] if t.kind=="food" else f.craft.price(k)
 			if count<=0 or not b.workers: continue
-			if t.kind!="city" and a.cash<f.market.gross(price)+(1400 if a.get("type","")=="shop" else 0): continue
+			if t.kind not in ["city","deposit"] and a.cash<f.market.gross(price)+(1400 if a.get("type","")=="shop" else 0): continue
 			b.loading102={trip=t.serial,k=k,qty=t.want[k],time=0.}
 			break
 	if not b.has("loading102"): return false
@@ -235,6 +281,7 @@ func tick(h,dt):
 					found=true
 					break
 			if not found:
+				if t.kind=="home122": f.Supply.return_goods(f,t)
 				fleet.erase(t)
 				continue
 		if t.wait>0:
@@ -265,7 +312,7 @@ func tick(h,dt):
 			elif not t.back and not at_workshop(t,a,dt):
 				pickup(t,a)
 				var vendor=f.buildings.get(t.target)
-				if vendor and is_yard(vendor):
+				if vendor and (is_yard(vendor) or vendor.type=="warehouse"):
 					for n in t.load.values(): vendor.sent102=vendor.get("sent102",0)+n
 				t.back=true
 				t.path.reverse()
@@ -280,9 +327,9 @@ func tick(h,dt):
 		if not h.paint109: continue
 		live[t.serial]=true
 		if not actors.has(t.serial):
-			var cart=Cart.new()
+			var cart=preload("res://view/pack125.gd").new() if t.kind in ["transfer123","relay125","drink125"] else Cart.new()
 			h.land.add_child(cart)
-			cart.assemble("retail" if a.get("type","")=="shop" else "artisan",t.want.keys()[0])
+			cart.assemble("retail" if a.get("type","")=="shop" or t.kind=="home122" else "artisan",t.want.keys()[0])
 			actors[t.serial]=cart
 		var actor=actors[t.serial]
 		var lane=Vector3(cos(t.angle),0,-sin(t.angle))*.232

@@ -18,9 +18,9 @@ const RECIPES={
 	"cook":[["Ячмень","Каша",1,3],["Ячмень","Лепёшка",1,3],["Ячмень","Жареное зерно",5,3],["Чечевица","Чечевичная похлёбка",1,4],["Бобы","Варёные бобы",1,3],["Нут","Варёный нут",1,3],["Горох","Гороховая похлёбка",1,2],["Баранина","Жаркое",1,2]],
 	"milkroom":[["Молоко","Сыр",4,4],["Молоко","Кислое молоко",1,3],["Молоко","Сливочное масло",2,2]],
 	"press":[["Оливки","Оливковое масло",14,24],["Виноград","Вино",18,18],["Финики","Финиковый сироп",12,3]],
-	"dry":[["Инжир","Сушёный инжир",12,36],["Виноград","Изюм",12,38],["Улов","Вяленая рыба",4,5]]}
+	"dry":[["Инжир","Сушёный инжир",12,36],["Виноград","Изюм",12,38]]}
 const FRUIT=["Инжир","Виноград","Гранат","Финики","Миндаль","Изюм","Сушёный инжир","Дыни","Фисташки"]
-const EXTRA=["Молоко","Лук","Чеснок","Огурцы","Кунжут","Мёд"]
+const EXTRA=["Рыба","Молоко","Лук","Чеснок","Огурцы","Кунжут","Мёд"]
 const SMALL=["Мёд","Вино","Финиковый сироп","Оливковое масло","Сливочное масло","Лук","Чеснок","Кунжут"]
 const ABOUT={
 	"barley":"Ячмень → очаг → каша, лепёшки и жареное зерно",
@@ -30,11 +30,11 @@ const ABOUT={
 	"olives":"Оливки → давильня → масло",
 	"herd":"Молоко → лавка или сыроварня. Баранина → очаг",
 	"hives":"Глиняные ульи → мёд → лавка",
-	"fish":"Пристань → улов → сушильный двор → лавка",
+	"fish":"Пристань → рыба → лавка",
 	"cook":"Крупы, бобовые и мясо → готовые блюда",
 	"milkroom":"Молоко → сыр, кислое молоко и масло",
 	"press":"Оливки, виноград и финики → масло, вино и сироп",
-	"dry":"Инжир, виноград и рыба → запасы длительного хранения"}
+	"dry":"Инжир и виноград → сухофрукты"}
 var tab=0
 var panel
 var rows=[]
@@ -129,7 +129,7 @@ func harvest(h,b,id,m):
 	b.age+=1
 	var orchard=b.type in ["trees","vine","olives"]
 	if not b.workers: return
-	if orchard and not b.mature and b.age<12: return
+	if orchard and not b.mature and b.age<{"trees":1,"vine":3,"olives":6}[b.type]: return
 	b.mature=true
 	var scale=1.
 	if b.type in ["herd","garden"]:
@@ -141,10 +141,12 @@ func harvest(h,b,id,m):
 		var rainfall=clampf(b.wet/maxf(.01,b.days*.6),.25,1.2)
 		scale=.2+.8*rainfall
 		if b.type=="garden" and not b.dry: scale=maxf(scale,.75)
+	var advance={"barley":25,"garden":26,"trees":27,"vine":28,"olives":29}.get(b.type,-1)
+	if advance>=0 and f.Edu.known(f,advance): scale*=1.15
 	for item in HARVEST[b.type]:
 		var a=HARVEST[b.type][item]
 		if a[0]!=0 and a[0]!=m: continue
-		var amount=roundi(a[1]*scale)
+		var amount=mini(roundi(a[1]*scale),maxi(0,384-f.Industry.lots(b)))
 		add(b,item,amount,a[2])
 		if not b.has("harvest104"): b.harvest104=[]
 		b.harvest104.append(item)
@@ -157,12 +159,16 @@ func harvest(h,b,id,m):
 func limit_for(r):
 	if r[1] in ["Чечевичная похлёбка","Варёный нут","Гороховая похлёбка","Варёные бобы"]: return 2
 	if r[1] in ["Каша","Лепёшка","Варёные бобы","Варёный нут","Жаркое","Чечевичная похлёбка","Гороховая похлёбка","Жареное зерно","Кислое молоко","Сливочное масло","Финиковый сироп"]: return 1
-	return {"Вяленая рыба":2,"Оливковое масло":6,"Вино":5,"Изюм":10,"Сушёный инжир":14,"Сыр":3}.get(r[1],r[3])
+	return {"Оливковое масло":6,"Вино":5,"Изюм":10,"Сушёный инжир":14,"Сыр":3}.get(r[1],r[3])
 
 func process_goods(id,b):
-	if not b.workers: return
+	if not b.workers or f.Orders.paused(b): return
 	var need={}
 	for r in RECIPES[b.type]:
+		if f.Orders.manual(b):
+			var amount=f.Orders.raw_need(f,b,r)
+			if amount: need[r[0]]=amount
+			continue
 		need[r[0]]=need.get(r[0],0)+maxi(0,limit_for(r)-count_of(b,r[1])-f.Works.pending(b,r[1]))
 	for pair in adjacent(id):
 		var supplier=f.buildings[pair.y]
@@ -181,7 +187,7 @@ func retail(h,id,shop):
 		options[1 if item in FRUIT else (5 if item in SMALL else 4)].append([shop,item,cooked])
 	var queue=clients.duplicate()
 	for j in cycle%maxi(1,queue.size()): queue.push_back(queue.pop_front())
-	queue.sort_custom(func(a,b): return mini(f.houses[a].goods[1],f.houses[a].goods[4])<mini(f.houses[b].goods[1],f.houses[b].goods[4]))
+	queue.sort_custom(func(a,b): return mini(f.houses[a].goods[1],f.houses[a].goods[4])*4-f.Industry.priority(f,a)<mini(f.houses[b].goods[1],f.houses[b].goods[4])*4-f.Industry.priority(f,b))
 	for j in queue.size():
 		var p=f.houses[queue[j]]
 		for slot in [1,4,5]:
@@ -251,7 +257,7 @@ func detail(b):
 	var k=b.type
 	var lines=[SITES[k]+"   ·   Работают %d/%d   ·   %d ₪"%[b.workers,2 if k=="fish" else 1,b.cash],ABOUT[k]]
 	if not b.workers: lines.append("Нет работников или дороги")
-	elif k in ["vine","trees","olives"] and not b.mature: lines.append("До зрелости %d мес."%maxi(0,12-b.age))
+	elif k in ["vine","trees","olives"] and not b.mature: lines.append("До зрелости %d мес."%maxi(0,{"trees":1,"vine":3,"olives":6}[k]-b.age))
 	else: lines.append("Выпуск за месяц  %d"%b.made+("   ·   Нет воды" if b.dry else ""))
 	var line=""
 	for item in b.lots:
@@ -297,7 +303,7 @@ func refresh(h):
 		lines.append("Роща → оливки → масло")
 		lines.append("Виноград → изюм и вино")
 		lines.append("Инжир → сушка   ·   Финики → сироп")
-		lines.append("Улов → вяленая рыба")
+		lines.append("Свежая рыба → лавка")
 		lines.append("Ульи → мёд   ·   Сад → плоды и орехи")
 		lines.append("Лавка → семейный стол")
 	else:

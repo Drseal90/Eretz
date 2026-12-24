@@ -18,6 +18,7 @@ func run():
 	u.switch_branch(2)
 	u.select_cell(1)
 	assert(f.state.academy.active==-1)
+	u.open(1)
 	u.select_cell(0)
 	for j in 8: h.advance_sim109(1.)
 	h.save()
@@ -30,18 +31,18 @@ func run():
 	assert(progress==f.state.academy and snapshot==city.sites[4])
 	assert(family==f.houses.values().map(func(p):return p.civic[3]))
 	print("TEST save and load")
-	u.open()
-	for k in 3:
-		u.switch_branch(k)
-		for pos in 6:
-			var i=f.Edu.BRANCHES[k][pos]
-			u.select_cell(pos)
-			assert(f.state.academy.active==i)
-			for j in 400:
-				f.Edu.work(f,city.sites[3],.125)
-				if f.Edu.known(f,i): break
-			assert(f.Edu.known(f,i))
-		print("TEST branch ",k)
+	for index in [1,3]:
+		u.open(index)
+		for k in u.branches.size():
+			u.switch_branch(k)
+			for pos in 6:
+				var i=u.branches[k][pos]
+				if city.sites[index].get("topic127",-1)!=i: u.select_cell(pos)
+				assert(city.sites[index].topic127==i)
+				for j in 400:
+					f.Edu.work(f,city.sites[index],.125)
+					if f.Edu.known(f,i): break
+				assert(f.Edu.known(f,i))
 	u.close()
 	for j in 38: h.advance_sim109(1.)
 	for b in f.buildings.values():

@@ -22,7 +22,7 @@ func setup(h):
 	var top=HBoxContainer.new()
 	layout.add_child(top)
 	top.add_child(heading)
-	heading.text="ОБЩИНА  ·  ДОСУГ"
+	heading.text="ОБЩЕСТВЕННЫЕ ЗДАНИЯ"
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.add_theme_font_size_override("font_size",19)
 	heading.modulate=Color("ffe1a7")
@@ -42,6 +42,13 @@ func setup(h):
 		var btn=h.button(fun," "+C.TYPES[k]+" · %d ₪ "%f.market.PRICES94[k],place.bind(k))
 		btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		btn.tooltip_text="Среднее образование · 36 ₪/мес. · "+f.yard.text_of(f.yard.SITES[k])
+	var services=HBoxContainer.new()
+	layout.add_child(services)
+	for k in C.KEYS.slice(6):
+		var f=h.rain89.net.food
+		var btn=h.button(services," "+C.TYPES[k]+" ",place.bind(k))
+		var channel=C.CHANNEL[C.KEYS.find(k)]
+		btn.tooltip_text="%s · с уровня %s · %d ₪\n%s"%[C.SERVICE[channel],f.market.NUMERAL[C.FROM[channel]],f.market.PRICES94[k],f.yard.text_of(f.yard.SITES[k])]
 	layout.add_child(scroll)
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -94,7 +101,7 @@ func refresh(f):
 		close()
 		return
 	var city=f.state.community
-	var missed=[0,0,0,0]
+	var missed=[0,0,0,0,0,0,0,0]
 	var leisure=0
 	var satisfied=0
 	var waiting=city.used.duplicate()
@@ -109,7 +116,7 @@ func refresh(f):
 		h.button(line," Вид ",inspect_site.bind(rows.size()))
 		rows.append([info,more,line])
 	for j in rows.size(): rows[j][2].visible=j<city.sites.size()
-	scroll.custom_minimum_size=Vector2(512,mini(284,city.sites.size()*80))
+	scroll.custom_minimum_size=Vector2(512,mini(226,city.sites.size()*80))
 	var bonus=0
 	var ready=0
 	var total=0
@@ -122,7 +129,7 @@ func refresh(f):
 			if C.need(p,level+1)=="": ready+=1
 		leisure+=p.civic[3].score
 		satisfied+=C.joy(p)
-		for k in 4:
+		for k in C.SERVICE.size():
 			var v=p.civic[k]
 			if not v.route: missed[k]+=1
 			elif v.wait>=0.: waiting[v.site]+=1
@@ -139,7 +146,7 @@ func refresh(f):
 		var staff="нет дороги" if not f.street.doors(f,b.center,b.turn) else ("нужно среднее" if b.kind>=4 else "нужно высшее")
 		if b.worker in f.houses:
 			staff="семья %d, №%d"%[b.uid,b.member]
-			if b.phase>0.: staff+=" · "+["урок","служба","лекция","","встреча","музыка"][b.kind]
+			if b.phase>0.: staff+=" · "+["урок","служба","лекция","","встреча","музыка","приём","омовение","собрание","чтение"][b.kind]
 		if b.kind==3: row[0].text=b.title+"\nГотовность %d%%"%roundi(b.readiness*100.)
 		if b.kind==4:
 			var brew=" · брожение %.0f%%"%(100.-b.brew*100./15.) if b.brew>0. else ""

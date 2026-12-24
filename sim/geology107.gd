@@ -12,6 +12,7 @@ const VEINS={
 }
 const BANK=["claybank","sand","salt"]
 static func reason(h,start,k):
+	if k=="iron125": k="forge"
 	if k in BANK:
 		for y in range(-3,5):
 			for x in range(-3,5):
@@ -29,6 +30,7 @@ static func reason(h,start,k):
 	return ""
 
 static func draw(h,k):
+	if k=="iron125": k="forge"
 	if k not in VEINS: return
 	for a in VEINS[k]:
 		var p=Vector2i(a[0],a[1])

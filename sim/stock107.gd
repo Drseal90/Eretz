@@ -15,7 +15,8 @@ static func incoming(f,shop,k):
 	return n
 
 static func free_stock(f,id,k):
-	var n=f.craft.sources_account(id).get("bin96",{}).get(k,0)
+	var source=f.craft.sources_account(id)
+	var n=source.get("bin96",{}).get(k,0)-f.Industry.reserve(source,k)
 	for t in f.haul.fleet:
 		if t.target==id and not t.back: n-=t.want.get(k,0)
 	return maxi(0,n)
@@ -35,13 +36,14 @@ static func plan(f,k):
 			if months<=1: soon+=1
 			if months<=3: need+=1
 		var goal=maxi(need,ceili(clients.size()/(3. if k=="Посуда" else 6.)))
+		if goal>held: f.Warehouse.request(f,shop,k,goal-(held-b.get("stores",{}).get(k,0)-incoming(f,shop,k)))
 		if goal>held: orders.append([shop,goal-held,float(soon-held)/clients.size()])
 	orders.sort_custom(func(a,b):return a[2]>b[2])
 	for row in orders:
 		var shop=row[0]
 		var c=f.craft
 		var sources=c.sources.filter(func(id):return c.can_reach(shop,id) and free_stock(f,id,k)>0)
-		sources.sort_custom(func(a,b):return c.routes[shop][c.doors[a]]<c.routes[shop][c.doors[b]])
+		sources.sort_custom(func(a,b):return f.Warehouse.rank(f,shop,a)<f.Warehouse.rank(f,shop,b))
 		for id in sources:
 			var n=mini(row[1],free_stock(f,id,k))
 			if n<1: break

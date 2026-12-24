@@ -6,7 +6,7 @@ const OPENING=3000
 const MINIMUM=[0,0,1000,2500,5000,10000,20000,30000]
 const INITIAL=[0,960,2700,3800,8200,15500,30600,33000]
 const LEVEL_COST=[0,120,90,150,240,360,540,800]
-const PRICES94={"wineyard":260,"music":220,"college":480,"guard":270,"school":240,"prayer":320,"claybank":170,"sand":150,"salt":240,"gold":520,"silver":470,"ashlar":280,"basalt":320,"gypsum":310,"ochre":220,"grove":140,"pit":180,"kilns":230,"joiner":210,"flax":260,"hides":200,"forge":340,"weaver":290,"pottery":320,"barley":180,"garden":150,"trees":260,"vine":240,"olives":260,"herd":320,"hives":140,"fish":210,"cook":180,"milkroom":240,"press":350,"dry":130,"field":220,"quern":350,"granary":260,"bakery":300,"shop":180,"basin":400}
+const PRICES94={"clinic":260,"baths":280,"assembly":300,"library":360,"iron125":260,"smelt125":280,"smith125":280,"linen125":160,"fiber125":190,"spin125":210,"loom125":240,"sew125":250,"cut125":150,"timber125":190,"carp125":190,"furn125":240,"jewel125":340,"ship125":440,"royal125":440,"plaza125":300,"seaport":420,"caravan123":320,"warehouse":240,"wineyard":260,"music":220,"college":480,"guard":270,"school":240,"prayer":320,"claybank":170,"sand":150,"salt":240,"gold":520,"silver":470,"ashlar":280,"basalt":320,"gypsum":310,"ochre":220,"grove":140,"pit":180,"kilns":230,"joiner":210,"flax":260,"hides":200,"forge":340,"weaver":290,"pottery":320,"barley":180,"garden":150,"trees":260,"vine":240,"olives":260,"herd":320,"hives":140,"fish":210,"cook":180,"milkroom":240,"press":350,"dry":130,"field":220,"quern":350,"granary":260,"bakery":300,"shop":180,"basin":400}
 const ROAD_UNIT=5
 const NUMERAL=["","I","II","III","IV","V","VI","VII"]
 
@@ -57,9 +57,9 @@ func house_error(h,q):
 		var error=need(p,current)
 		if error!="": return error
 	var yard=h.rain89.net.food.yard
-	return yard.refusal(LEVEL_COST[q.rank],yard.HOMES[q.rank])
+	return yard.refusal(LEVEL_COST[q.rank],yard.quote(yard.HOMES[q.rank]))
 
-const CAPITAL={"gold":540,"silver":540,"ashlar":180,"basalt":180,"gypsum":310,"ochre":180,"grove":240,"pit":240,"kilns":840,"joiner":960,"flax":2200,"hides":780,"forge":1200,"weaver":900,"pottery":1000,"field":300,"granary":200,"quern":2200,"bakery":3500,"shop":5200}
+const CAPITAL={"iron125":1600,"smelt125":1600,"smith125":1600,"linen125":1600,"fiber125":1600,"spin125":1600,"loom125":1600,"sew125":1600,"cut125":1600,"timber125":1600,"carp125":1600,"furn125":1600,"jewel125":4200,"ship125":4200,"seaport":0,"caravan123":0,"warehouse":0,"gold":540,"silver":540,"ashlar":180,"basalt":180,"gypsum":310,"ochre":180,"grove":240,"pit":240,"kilns":840,"joiner":960,"flax":2200,"hides":780,"forge":1200,"weaver":900,"pottery":1000,"field":300,"granary":200,"quern":2200,"bakery":3500,"shop":5200}
 const INPUT={"quern":"field","bakery":"quern","shop":"bakery"}
 const PRICES={"crop95":10,"prepared95":20,"fresh95":20,"meal95":30,"field":10,"quern":20,"bakery":30,"shop":40}
 const NAMES={"field":"Пшеница","quern":"Мука","bakery":"Хлеб оптом","shop":"Хлеб в лавке","wares":"Товары"}

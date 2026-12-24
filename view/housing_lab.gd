@@ -241,7 +241,7 @@ func edit94(h,q):
 		h.hint.text=reason
 		return
 	var cost=m.LEVEL_COST[q.rank]
-	var bill=food.yard.HOMES[q.rank]
+	var bill=food.yard.quote(food.yard.HOMES[q.rank])
 	if not food.yard.pay(cost,bill): return
 	var old=life.families.get(q.old,{})
 	var change={house94=true,materials=bill,bill=cost,old=q.old,rank=plots.get(q.old,0),new_rank=q.rank,site=q.get("origin"),reserve=life.reserves.get(q.old)}
@@ -381,7 +381,7 @@ func tick():
 				preview.future=life.options(preview.origin,preview.rank)
 				h.info.text+=" · Рост "+str(preview.future.size())+"/4"
 	else: h.info.text="ПКМ или Esc · Выйти"
-	if h.rain89 and preview.has("rank") and preview.rank>0 and level!=10: h.info.text+="   ·   Казна −%d ₪"%h.rain89.net.food.market.LEVEL_COST[preview.rank]+" · "+h.rain89.net.food.yard.text_of(h.rain89.net.food.yard.HOMES[preview.rank])
+	if h.rain89 and preview.has("rank") and preview.rank>0 and level!=10: h.info.text+="   ·   Казна −%d ₪"%h.rain89.net.food.market.LEVEL_COST[preview.rank]+" · "+h.rain89.net.food.yard.text_of(h.rain89.net.food.yard.quote(h.rain89.net.food.yard.HOMES[preview.rank]))
 	h.overlay.queue_redraw()
 
 func draw():

@@ -34,12 +34,13 @@ func refresh(h):
 		clients[id]=food.Month._houses_by_distance(food.routes[id],food.houses.keys(),access,B.BREAD_REACH)
 	var nearest={}
 	for id in clients:
-		if not food.buildings[id].workers: continue
+		if not food.buildings[id].workers or not food.Industry.accepts(food.buildings[id],1): continue
 		for home in clients[id]:
 			var d=food.routes[id][access[home][0]]
 			if home not in nearest or nearest[home].x>d: nearest[home]=Vector2i(d,id)
 	for id in clients:
-		clients[id]=clients[id].filter(func(home):return home in nearest and nearest[home].y==id)
+		if food.Industry.accepts(food.buildings[id],1): clients[id]=clients[id].filter(func(home):return home in nearest and nearest[home].y==id)
+		clients[id].sort_custom(func(a,b):return food.Industry.priority(food,a)>food.Industry.priority(food,b))
 	for id in carts.keys():
 		if not food.buildings.has(id) or not food.buildings[id].has("trip"):
 			carts[id].queue_free()
@@ -81,7 +82,8 @@ func dock(id):
 	return points
 
 func choose_trip(h,id,s):
-	if not food.market.INPUT.has(s.type): return
+	if not food.market.INPUT.has(s.type) or food.Orders.paused(s): return
+	if s.type=="shop" and not food.Industry.accepts(s,1): return
 	var source_kind=food.market.INPUT[s.type]
 	var stock=s.stock if s.type=="shop" else s.raw
 	var trigger=40
@@ -189,7 +191,7 @@ func sell(h):
 	for target in range(1,7):
 		for id in clients:
 			var s=food.buildings[id]
-			if not s.workers or s.stock<=0: continue
+			if not s.workers or s.stock<=0 or not food.Industry.accepts(s,1): continue
 			for home in clients[id]:
 				if s.stock<=0: break
 				var p=food.houses[home]
@@ -236,6 +238,14 @@ func consume(h):
 		for c in changes.keys():
 			var g=changes[c]
 			if g in [1,4] and h.homes.life.families[c].pantry.goods[g]>0: changes.erase(c)
+	for c in h.homes.plots:
+		if c in changes: continue
+		var p=h.homes.life.families[c].pantry
+		for k in range(4,8):
+			if h.homes.plots[c]>=food.Civic.FROM[k] and p.civic[k].miss>=food.Civic.DURATION[k]+6:
+				changes[c]=-10-k
+				for j in range(4,8): p.civic[j].miss=0
+				break
 	for c in changes: downgrade(h,c,changes[c])
 	if changes:
 		refresh(h)
@@ -262,10 +272,11 @@ func downgrade(h,c,g):
 	houses.remove(c)
 	houses.put(q)
 	f.plan=q.plan
-	f.note="Закончился товар · "+NAMES[g]
+	var cause=NAMES[g] if g>=-2 else food.Civic.SERVICE[-10-g]
+	f.note=("Закончился товар · " if g>=-2 else "Нет услуги · ")+cause
 	houses.life.families[start]=f
 	if h.rain89.selected==c: h.rain89.selected=start
-	notice="%s · дом %s → %s"%[NAMES[g],houses.ROMAN[old],houses.ROMAN[old-1]]
+	notice="%s · дом %s → %s"%[cause,houses.ROMAN[old],houses.ROMAN[old-1]]
 	remaining=6.
 	h.m.dirty=true
 

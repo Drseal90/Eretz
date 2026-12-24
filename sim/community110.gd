@@ -5,16 +5,37 @@ const FAITH=[0,0,0,1,1,2,2,3]
 const HAPPY=[0,0,0,45,50,55,60,65]
 const Edu=preload("res://sim/academy113.gd")
 const Rest=preload("res://sim/leisure114.gd")
-const TYPES={"wineyard":"Винный двор","music":"Двор музыки","school":"Школа","prayer":"Дом молитвы","college":"Университет","guard":"Пост стражи"}
-const KEYS=["school","prayer","college","guard","wineyard","music"]
-const SALARY=[60,72,90,84,36,36]
-const ROLE=["Учитель","Священник","Профессор","Офицер","Хозяин двора","Музыкант"]
+const TYPES={"wineyard":"Винный двор","music":"Двор музыки","school":"Школа","prayer":"Дом молитвы","college":"Университет","guard":"Пост стражи","clinic":"Лечебница","baths":"Купальня","assembly":"Дом собраний","library":"Библиотека"}
+const KEYS=["school","prayer","college","guard","wineyard","music","clinic","baths","assembly","library"]
+const SALARY=[60,72,90,84,36,36,54,36,42,48]
+const ROLE=["Учитель","Священник","Профессор","Офицер","Хозяин двора","Музыкант","Врач","Банщик","Старейшина","Библиотекарь"]
 const MONTH=15.
 const BILL=[3,4,2,0,1]
 const COST=180
 const NAMES=["Дом молитвы","Восточная школа","Западная школа"]
-const SERVICE=["Учёба","Молитва"]
-const STAY=[3.6,3.2,3.6,3.0,3.0,3.0]
+const SERVICE=["Учёба","Молитва","Университет","Досуг","Здоровье","Гигиена","Община","Культура"]
+const FROM=[4,3,7,5,4,5,6,6]
+const DURATION=[0,0,0,0,3,2,3,4]
+const CHANNEL=[0,1,2,-1,3,3,4,5,6,7]
+
+static func goal(k,target):
+	if target<FROM[k]: return 0
+	if k==0: return STUDY[target]
+	if k==1: return FAITH[target]
+	return 1
+
+static func value(p,k):
+	if k==2: return int(2 in p.degree)
+	return p.civic[k].score
+
+static func missing_services(p,target):
+	var missing=[]
+	for k in SERVICE.size():
+		var required=goal(k,target)
+		var n=value(p,k)
+		if n<required: missing.append("%s %d/%d"%[SERVICE[k],n,required])
+	return missing
+const STAY=[3.6,3.2,3.6,3.0,2.5,2.2,2.8,3.0]
 
 static func init_home(p):
 	Edu.register(p)
@@ -24,8 +45,8 @@ static func init_home(p):
 		p.civil112=[]
 	if not p.has("civic"):
 		p.civic=[]
-		for k in 4:
-			p.civic.append({score=0,miss=0,visits=0,month=-1,site=-1,route=[],time=-fposmod(p.uid*.73+k,3.),wait=-1.,seat=-1})
+	for k in range(p.civic.size(),SERVICE.size()):
+		p.civic.append({score=0,miss=0,visits=0,month=-1,site=-1,route=[],time=-fposmod(p.uid*.73+k,3.),wait=-1.,seat=-1})
 
 static func bonus(p):
 	if not p.has("civic"): return 0
@@ -37,10 +58,7 @@ static func joy(p):
 static func need(p,target):
 	if target<3: return ""
 	init_home(p)
-	var missing=[]
-	for k in 2:
-		var goal=[STUDY,FAITH][k][target]
-		if p.civic[k].score<goal: missing.append("%s %d/%d"%[SERVICE[k],p.civic[k].score,goal])
+	var missing=missing_services(p,target)
 	if joy(p)<HAPPY[target]: missing.append("Довольство %d/%d%%"%[joy(p),HAPPY[target]])
 	return " · ".join(missing)
 
@@ -56,17 +74,25 @@ static func init_city(f):
 		city.sites.append(record(Edu.UNI,false,1,"Университет",2))
 		city.sites.append(record(Vector2i(15,15),false,0,"Винный двор",4))
 		city.sites.append(record(Vector2i(36,19),false,1,"Двор музыки",5))
-		for a in [city.extra,city.used,city.previous]: a.append_array([0,0,0])
+		for spec in [[7,23,1,6],[18,34,0,7],[22,29,1,8],[27,12,1,9]]:
+			city.sites.append(record(Vector2i(spec[0],spec[1]),false,spec[2],TYPES[KEYS[spec[3]]],spec[3]))
+		for a in [city.extra,city.used,city.previous]:
+			while a.size()<city.sites.size(): a.append(0)
 
 static func record(c,prayer,turn,title,kind=-1):
 	return {wine=0,beer=0,brew=0.,batches=0,served=0,purchases=0,check_in=0.,kind=int(prayer) if kind<0 else kind,readiness=0.,center=c,prayer=prayer,turn=turn,title=title,worker=-1,uid=-1,member=-1,phase=0.}
 
 static func capacity(city,site):
-	return [12,24,6,0,12,12][city.sites[site].kind]+city.extra[site]
+	return [12,24,6,0,12,12,16,16,16,16][city.sites[site].kind]+city.extra[site]
 
 static func finish_month(f):
 	var city=f.state.community
 	for p in f.houses.values():
+		for k in range(4,SERVICE.size()):
+			var service=p.civic[k]
+			if service.month!=city.month:
+				service.miss+=1
+				service.score=maxi(0,service.score-1)
 		var leisure=p.civic[3]
 		if leisure.month!=city.month:
 			leisure.miss+=1
@@ -90,7 +116,7 @@ static func hire(f,available,pool,access):
 		p.civil112=[]
 		free[id]=range(1,p.people+1).filter(func(n):return p.degree[n-1]>=1)
 	var order=[]
-	for k in [2,0,1,3,4,5]:
+	for k in [2,0,1,3,6,7,8,9,4,5]:
 		for b in city.sites:
 			if b.kind==k: order.append(b)
 	var staffed={}
@@ -172,7 +198,7 @@ static func plan(h,f,street):
 	var city=f.state.community
 	var entries=[]
 	var distances=[]
-	var options=[[],[],[],[]]
+	var options=[[],[],[],[],[],[],[],[]]
 	for i in city.sites.size():
 		var b=city.sites[i]
 		var ids=street.doors(f,b.center,b.turn)
@@ -180,7 +206,7 @@ static func plan(h,f,street):
 		entries.append(ids)
 		distances.append(dist)
 		if b.worker in f.houses and b.kind!=3:
-			options[mini(3,b.kind)].append(i)
+			options[CHANNEL[b.kind]].append(i)
 			if b.kind==4: Rest.suppliers(f,b,dist)
 	# Продолжающие курс сохраняют место. Затем принимаем семьи без выпускников.
 	var slots={}
@@ -196,7 +222,7 @@ static func plan(h,f,street):
 	for id in order:
 		var start=h.homes.life.entrance(f.cell_of(id))
 		var p=f.houses[id]
-		for k in 4:
+		for k in SERVICE.size():
 			var v=p.civic[k]
 			if v.route and v.site in options[k] and v.route[0]==start and f.index_of(v.route[-1]) in entries[v.site] and v.route.all(func(c):return f.has_road(c)):
 				if k==2: slots[v.site]-=1
@@ -207,6 +233,7 @@ static func plan(h,f,street):
 				v.seat=-1
 			v.route=[]
 			v.site=-1
+			if k>=4 and (v.score>1 or h.homes.plots[f.cell_of(id)]+1<FROM[k]): continue
 			if k==2 and (not f.state.academy.intake or 1 not in p.degree): continue
 			if not f.has_road(start): continue
 			var origin=f.index_of(start)
@@ -239,7 +266,7 @@ static func tick(h,f,dt):
 	var replan=false
 	var residents={}
 	for p in f.houses.values():
-		for k in 4:
+		for k in SERVICE.size():
 			var v=p.civic[k]
 			if not v.route: continue
 			residents[p.uid]=p
@@ -265,7 +292,7 @@ static func tick(h,f,dt):
 					replan=true
 	for i in city.sites.size():
 		var b=city.sites[i]
-		var k=mini(3,b.kind)
+		var k=CHANNEL[b.kind]
 		if b.kind==4: Rest.brew(f,b,dt)
 		Edu.work(f,b,dt)
 		if b.worker in f.houses: f.houses[b.worker].earn112+=dt*SALARY[b.kind]/MONTH
@@ -290,7 +317,8 @@ static func tick(h,f,dt):
 			v.month=city.month
 			v.visits+=1
 			Edu.pass_lesson(f,residents[v.student],k)
-			if k==3: Rest.enjoy(b,v)
+			if k>=4: v.score=DURATION[k]
+			elif k==3: Rest.enjoy(b,v)
 			else: v.score=mini([6,3,4][k],v.score+1)
 			v.miss=0
 		if done: b.phase=0.
@@ -303,11 +331,18 @@ static func status(v,k,city):
 	if v.wait>=0.: return "очередь"
 	if (v.time<=0. and v.month==city.month) or v.time<0. or v.time>=2.*travel(v,k)+STAY[k]: return "дома"
 	if v.time<travel(v,k): return "в пути"
-	if v.time<travel(v,k)+STAY[k]: return ["на уроке","на молитве","на лекции","отдыхает"][k]
+	if v.time<travel(v,k)+STAY[k]: return ["на уроке","на молитве","на лекции","отдыхает","на приёме","в купальне","на собрании","читает"][k]
 	return "визит засчитан" if v.month==city.month else "возвращается"
 
 static func detail(p,city,level):
-	var lines=[]
+	var lines=["ОБЩЕСТВЕННЫЕ УСЛУГИ"]
+	for k in range(4,SERVICE.size()):
+		var v=p.civic[k]
+		var state=status(v,k,city)
+		if level>=FROM[k] and v.score==0 and v.miss>=DURATION[k]: state+=" · до снижения %d мес."%maxi(0,DURATION[k]+6-v.miss)
+		if level+1<FROM[k] and not v.route: state="с уровня "+["","I","II","III","IV","V","VI","VII"][FROM[k]]
+		elif v.score>1 and v.site<0: state="визит засчитан"
+		lines.append("%s  %d/%d мес.  ·  %s"%[SERVICE[k],v.score,DURATION[k],state])
 	for k in 2:
 		var v=p.civic[k]
 		lines.append("%s  %d/%d  ·  %s  ·  визитов %d"%[SERVICE[k],v.score,[6,3][k],status(v,k,city),v.visits])
@@ -316,5 +351,5 @@ static func detail(p,city,level):
 	lines.append("Довольство %d%%  ·  от посещений +%d п. п."%[joy(p),bonus(p)])
 	if level<7 and level>=2:
 		var reason=need(p,level+1)
-		lines.append("Для роста · "+(reason if reason else "общественные условия выполнены"))
+		lines.append("Для роста · "+(reason.replace(" · ","\n") if reason else "общественные условия выполнены"))
 	return "\n".join(lines)

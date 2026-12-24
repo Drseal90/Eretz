@@ -360,7 +360,7 @@ func handle(h,event):
 		h.choose(0)
 	elif event.keycode==KEY_6:
 		var o=h.land.orbit
-		o.goal_target=Vector3(17.5,0,30.3)
+		o.goal_target=Vector3(19.5,0,29.5)
 		o.goal_dist=10.2
 		o.goal_tilt=deg_to_rad(53.)
 		o.goal_yaw=-.49
@@ -767,9 +767,9 @@ func update(h,dt):
 	hud_due-=dt
 	if hud_due>0. and dt>0.: return
 	hud_due=.16
-	var report="ЗНАКОМСТВО  114     ·     День %d     ·     %d FPS\nДождь %d%%     ·     Всего в зоне %d из %d домов" % [h.m.day+1,Engine.get_frames_per_second(),rain*100,net.reach.size(),life.families.size()]
+	var report="ЗНАКОМСТВО  133     ·     День %d     ·     %d FPS\nДождь %d%%     ·     Всего в зоне %d из %d домов" % [h.m.day+1,Engine.get_frames_per_second(),rain*100,net.reach.size(),life.families.size()]
 	var street=net.food.street
-	report+="\nПешеходы   %d     ·     Школа %d  Лавки %d  Вера %d  Работа %d  Вуз %d  Отдых %d"%([street.walking]+street.counts)
+	report+="\nПешеходы   %d     ·     Школа %d  Лавки %d  Вера %d  Работа %d  Вуз %d  Отдых %d"%([street.walking]+street.counts.slice(0,6))
 	if net.current in net.maps:
 		var amount=life.shared89.basins[net.current].stock
 		report+="\nВодозапасник   %.1f / 120    ·    %s"%[amount,"Нет дороги" if net.maps[net.current].is_empty() else "Очередь %d"%waiting]

@@ -38,6 +38,7 @@ static func plan(f):
 		var b=f.buildings[id]
 		if b.type!="weaver": continue
 		if b.batch: c.stock[b.batch]=c.stock.get(b.batch,0)+yield_count(b.batch)
+		if f.Orders.manual(b) or f.Orders.paused(b): continue
 		b.queue102=""
 		if b.workers<2 or id not in c.doors: continue
 		for k in kinds:
@@ -76,6 +77,9 @@ static func tick(f,h,id,b,dt):
 		b.waiting="Нужны дорога и два работника"
 		return
 	if not b.batch:
+		if b.queue102 and f.Industry.quantity(b.bin96)+yield_count(b.queue102)>f.Industry.capacity(b):
+			b.waiting="Ждём вывоз партии"
+			return
 		if not b.queue102:
 			b.waiting="Ждём заказ"
 			return
@@ -90,6 +94,7 @@ static func tick(f,h,id,b,dt):
 		water.stock-=rec["Вода"]
 		b.stores["Руно"]-=rec["Руно"]
 		b.batch=b.queue102
+		f.Orders.started(b,b.batch)
 		b.queue102=""
 		b.processing=0.
 	b.waiting=""
@@ -120,6 +125,7 @@ static func tick(f,h,id,b,dt):
 	b.processing=0.
 	b.batch=""
 	b.waiting="Партия готова"
+	f.Orders.finish(f,id,b,b.get("job121",0))
 
 static func status(b):
 	if b.has("loading102"): return "Погрузка · "+b.loading102.k

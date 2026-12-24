@@ -148,7 +148,7 @@ func change(h,c,remove):
 			h.hint.text=q.error
 			return
 	var price=0 if remove else food.market.PRICES94.basin
-	var bill=food.yard.HOMES[0] if remove else food.yard.SITES.basin
+	var bill=food.yard.HOMES[0] if remove else food.yard.quote(food.yard.SITES.basin)
 	if not food.yard.pay(price,bill):
 		h.hint.text=food.yard.refusal(price,bill)
 		return
@@ -276,7 +276,7 @@ func preview(h,hover):
 	if hover==null or not h.w.in_bounds(hover): return
 	ghost=plan(h,hover)
 	ghost.site=hover
-	if ghost.error=="": ghost.error=food.yard.refusal(food.market.PRICES94.basin,food.yard.SITES.basin)
+	if ghost.error=="": ghost.error=food.yard.refusal(food.market.PRICES94.basin,food.yard.quote(food.yard.SITES.basin))
 	ghost.served=0
 	if ghost.error!="": return
 	projected=flood(h,hover)
@@ -295,7 +295,7 @@ func tick(h,delta):
 			item[0].modulate=Color("7fffd4") if h.mode==item[1] and (item.size()<3 or h.homes.level==item[2]) else Color.WHITE
 		toggle.modulate=Color("7fffd4") if show else Color.WHITE
 		var tip=h.hint.text
-		if h.mode==0 and tip=="Обзор": tip="Shift+8 вуз · Shift+7 община · Shift+6 жители · Shift+3 вода · Shift+5 рудники · F10 районы · F6 дворы · 6 лавка · 7 дом · 0 гончары · Shift+0 ткачи"
+		if h.mode==0 and tip=="Обзор": tip="Shift+8 вуз · Shift+7 община · Shift+6 жители · Shift+3 вода · Shift+5 рудники · F10 районы · F6 дворы · 6 рынок · 7 дом · 0 гончары · Shift+0 ткачи"
 		if h.mode==5: tip=h.info.text+"   ·   Shift меняет поворот"
 		if h.mode==7: tip=h.info.text
 		if h.mode==6: tip="ЛКМ по дому, дороге или чаше   ·   Рамка для расчистки"

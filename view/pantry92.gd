@@ -14,6 +14,8 @@ var joy=0
 var cash=0
 var title=""
 var diet95=""
+var services=[]
+var growth=""
 var card=StyleBoxFlat.new()
 
 func _ready():
@@ -21,7 +23,7 @@ func _ready():
 	card.set_corner_radius_all(10)
 	card.set_border_width_all(1)
 	card.border_color=Color("f4d69672")
-	size=Vector2(398,279)
+	size=Vector2(398,475)
 
 func inspect(h,food):
 	inspect_at(h,food,h.get_viewport().get_mouse_position())
@@ -58,6 +60,22 @@ func inspect_at(h,food,mouse):
 	target94=food.market.MINIMUM[level+1] if level<7 else 0
 	var table=" · ".join(food.diet.at_table(p))+("\nК столу · "+p.extra if p.get("extra","")!="" else "")
 	var name92="Дом "+h.homes.ROMAN[h.homes.plots[home]]
+	var rows=[]
+	for k in [0,1,4,5,6,7,3,2]:
+		var goal=food.Civic.goal(k,mini(7,level+1))
+		var value=food.Civic.value(p,k)
+		var cap=food.Civic.DURATION[k] if k>=4 else maxi(1,goal)
+		rows.append([food.Civic.SERVICE[k],value,cap,goal,food.Civic.FROM[k]])
+	var gaps=food.Civic.missing_services(p,mini(level+1,7))
+	var next="Высший уровень" if level==7 else ("Нужно · "+gaps[0] if gaps else "Услуги получены")
+	if level<7 and not gaps and food.Civic.joy(p)<food.Civic.HAPPY[level+1]: next="Нужно довольство %d%%"%food.Civic.HAPPY[level+1]
+	if level<7 and gaps:
+		next="Для роста · "+gaps[0]
+		if gaps.size()>1: next+="   и ещё %d"%[gaps.size()-1]
+	if rows!=services or next!=growth:
+		services=rows
+		growth=next
+		queue_redraw()
 	if water!=p.drink or goal!=p.water_target or not visible or table!=diet95 or joy!=food.Civic.joy(p) or cash!=p.cash or amount!=p.bread or values!=goods or title!=name92:
 		water=p.drink
 		goal=p.water_target
@@ -120,3 +138,21 @@ func _draw():
 	draw_rect(Rect2(14,251,355*water/24.,10),Color("77cfea") if water>=goal else wet)
 	var mark=14+355*goal/12.
 	draw_line(Vector2(mark,247),Vector2(mark,265),ink,2.)
+	draw_line(Vector2(14,275),Vector2(382,275),Color("526962"))
+	draw_string(font,Vector2(14,300),"Общественные услуги",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("ffdb94"))
+	for i in services.size():
+		var r=services[i]
+		var x=14+190*(i%2)
+		var y=325+33*(i/2)
+		var color=green if r[1]>=r[3] else red
+		var text=str(mini(r[1],r[2]))+"/"+str(r[2])
+		if i in [2,3,4,5]: text="%d мес."%r[1]
+		if i in [6,7]: text="есть" if r[1] else "нет"
+		if r[3]==0:
+			color=Color("9faea8")
+			text="с "+["","I","II","III","IV","V","VI","VII"][r[4]]
+		draw_string(font,Vector2(x,y),r[0],HORIZONTAL_ALIGNMENT_LEFT,123,14,ink)
+		draw_string(font,Vector2(x+119,y),text,HORIZONTAL_ALIGNMENT_RIGHT,48,14,color)
+		draw_rect(Rect2(x,y+6,166,5),Color("39514c"))
+		draw_rect(Rect2(x,y+6,166*clampf(float(r[1])/r[2],0.,1.),5),color)
+	draw_string(font,Vector2(14,460),growth,HORIZONTAL_ALIGNMENT_LEFT,370,15,yellow if growth.begins_with("Нужно") or growth.begins_with("Для роста") else green)

@@ -30,6 +30,7 @@ static func plan(f):
 		var b=f.buildings[id]
 		if b.type!="pottery": continue
 		if b.batch: c.stock[b.batch]=c.stock.get(b.batch,0)+c.BOOK[b.batch][1]
+		if f.Orders.manual(b) or f.Orders.paused(b): continue
 		b.queue102=""
 		if b.workers<2 or id not in c.doors: continue
 		for k in kinds:
@@ -38,7 +39,7 @@ static func plan(f):
 			b.queue102=k
 			c.stock[k]=c.stock.get(k,0)+n
 			var inputs=c.BOOK[k][0].duplicate()
-			inputs["Глина"]+=3
+			inputs.erase("Глина")
 			inputs["Дрова"]+=1
 			c.order(id,b,inputs)
 			break
@@ -51,6 +52,9 @@ static func tick(f,h,id,b,dt):
 		b.waiting="Нужны дорога и два работника"
 		return
 	if not b.batch:
+		if b.queue102 and f.Industry.quantity(b.bin96)+f.craft.BOOK[b.queue102][1]>f.Industry.capacity(b):
+			b.waiting="Ждём вывоз партии"
+			return
 		if not b.queue102:
 			b.waiting="Ждём заказ"
 			return
@@ -69,6 +73,7 @@ static func tick(f,h,id,b,dt):
 		for k in ["Глина","Дрова"]: b.stores[k]-=rec[k]
 		water.stock-=rec["Вода"]
 		b.batch=b.queue102
+		f.Orders.started(b,b.batch)
 		b.queue102=""
 		b.processing=0.
 	b.waiting=""
@@ -84,6 +89,7 @@ static func tick(f,h,id,b,dt):
 	b.processing=0.
 	b.batch=""
 	b.waiting="Партия готова"
+	f.Orders.finish(f,id,b,b.get("job121",0))
 	if k=="Посуда":
 		preload("res://sim/stock107.gd").plan(f,k)
 		return

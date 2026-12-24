@@ -85,10 +85,11 @@ func price(k):
 
 func reach107(id,other):
 	for site in [id,other]:
-		if site in f.buildings and f.buildings[site].type in f.Works.MINES: return 48
+		if site in f.buildings and (f.buildings[site].type=="warehouse" or f.buildings[site].type in f.Works.MINES): return 48
 	return 30
 
 func can_reach(id,other):
+	if id not in routes or other not in doors or not f.haul.account(other): return false
 	var d=routes[id][doors[other]]
 	return d>=0 and d<=reach107(id,other)
 
@@ -96,10 +97,11 @@ func order(id,b,inputs,reserve=0):
 	if not b.has("stores"): b.stores={}
 	var items=[]
 	var ranked=sources.duplicate()
-	ranked.sort_custom(func(a,b): return routes[id][doors[a]]<routes[id][doors[b]])
+	ranked.sort_custom(func(a,b): return f.Warehouse.rank(f,id,a)<f.Warehouse.rank(f,id,b))
 	var error=""
 	for k in inputs:
 		if k=="Вода": continue
+		f.Warehouse.request(f,id,k,inputs[k])
 		var n=inputs[k]
 		var own=mini(n,preload("res://sim/stock107.gd").free_stock(f,id,k)) if id in sources else mini(n,b.get("bin96",{}).get(k,0))
 		if own: items.append([k,own,true])
@@ -116,8 +118,7 @@ func order(id,b,inputs,reserve=0):
 			if other==id or not can_reach(id,other): continue
 			var qty=preload("res://sim/stock107.gd").free_stock(f,other,k)
 			if qty<=0: continue
-			f.haul.ask(id,other,"craft",k,mini(qty,n))
-			break
+			if f.haul.ask(id,other,"craft",k,mini(qty,n)): break
 		f.market.ledger.miss(k,n)
 	return {"error":error,"items":items}
 
@@ -187,26 +188,6 @@ func produce(h,id,fam):
 		if not error: error=why
 	if error: p.work96=error
 
-func retail(id,p,k):
-	var shop=f.buildings[id]
-	var cost=price(k)+10
-	var reserve=f.market.gross(40)*maxi(0,3-p.bread)
-	if p.cash<reserve+f.market.gross(cost): return "Мало денег"
-	var q=order(id,shop,{k:1},1400)
-	if q.error: return q.error
-	collect(shop,q)
-	f.market.deal(p,shop,"craft96",1,true,k,cost)
-	p.wear96[k]=BOOK[k][3]
-	if k in ["Ткань","Накидка"]: p.goods[0]=1
-	if k=="Посуда": p.goods[3]=1
-	for slot in [0,3]:
-		if p.goods[slot]:
-			p.missing96[slot]=0
-			p.empty.erase(slot)
-	shop.counter[k]=shop.counter.get(k,0)+1
-	f.state.sales96[k]=f.state.sales96.get(k,0)+1
-	return ""
-
 func light(id,p):
 	if p.lit or not p.wear96.has("Светильник") or not p.wear96.has("Фитиль"): return
 	var shop=f.buildings[id]
@@ -223,28 +204,7 @@ func light(id,p):
 		return
 
 func distribute(h,ids):
-	# Разные лавки видят один и тот же остаток. Оплата и передача проходят вместе.
-	for k in ["Посуда","Ткань","Кувшин","Корзина","Светильник","Фитиль"]:
-		for home in ids:
-			var p=f.houses[home]
-			if k in p.wear96 or (k=="Ткань" and p.goods[0]): continue
-			if k=="Фитиль" and not "Светильник" in p.wear96: continue
-			if k not in ["Ткань","Посуда"] and (not p.goods[0] or not p.goods[3]): continue
-			f.market.ledger.d.orders+=1
-			var error="Нет лавки"
-			for id in f.trade.clients:
-				if home not in f.trade.clients[id] or not f.buildings[id].workers: continue
-				var item=k
-				if k=="Ткань" and (stock.get("Накидка",0)>0 or f.buildings[id].get("stores",{}).get("Накидка",0)>0): item="Накидка"
-				error=retail(id,p,item)
-				if error and item!=k: error=retail(id,p,k)
-				if error=="": 
-					f.market.ledger.d.served+=1
-					var fam=h.homes.life.families[f.cell_of(home)]
-					fam.stock=mini(5,fam.stock+1)
-					if k=="Посуда" and fam.pots.size()<2: fam.pots.append({source=f.cell_of(id),pattern=posmod(id,3)})
-					break
-			if error and not p.wait96: p.wait96=k+" · "+error
+	f.Supply.plan(f)
 	for id in f.trade.clients:
 		if not f.buildings[id].workers: continue
 		for home in f.trade.clients[id]: light(id,f.houses[home])
@@ -260,6 +220,7 @@ func distribute(h,ids):
 			f.state.sales96["Сосуд"]=f.state.sales96.get("Сосуд",0)+1
 
 func run_month(h,m):
+	f.state.needs120={}
 	doors.clear()
 	routes.clear()
 	sources.clear()
@@ -273,6 +234,7 @@ func run_month(h,m):
 	for id in ids:
 		var p=f.houses[id]
 		init_home(p)
+		p.home120=id
 		age_home(p)
 		p.wait96=""
 		p.sold96=0
@@ -284,17 +246,18 @@ func run_month(h,m):
 	for id in f.buildings:
 		var b=f.buildings[id]
 		routes[id]=f.routes[id]
-		if b.type not in f.Works.SITES and b.type not in ["herd","field","pottery","weaver"] or not b.workers: continue
+		if b.type not in f.Works.SITES and b.type not in ["herd","field","pottery","weaver","warehouse"] or not b.workers: continue
 		var dock=f.trade.dock(id)
 		if dock.is_empty(): continue
 		if not b.has("bin96"): b.bin96={}
-		if b.type=="herd" and b.made>0: add(b,"Шкура",1 if b.dry else 2)
+		if b.type=="herd" and b.made>0: add(b,"Шкура",mini(1 if b.dry else 2,maxi(0,24-b.bin96.get("Шкура",0))))
 		if b.type=="herd" and m==4:
-			add(b,"Руно",32 if not b.dry else 16)
+			add(b,"Руно",mini(32 if not b.dry else 16,maxi(0,64-b.bin96.get("Руно",0))))
 			if not b.has("harvest104"): b.harvest104=[]
 			b.harvest104.append("Руно")
 		doors[id]=dock[0]
 		sources.append(id)
+	sources=sources.filter(func(i):return not f.Warehouse.is_store(f,i))+sources.filter(func(i):return f.Warehouse.is_store(f,i))
 	for id in sources:
 		var b=sources_account(id)
 		for k in b.bin96: stock[k]=stock.get(k,0)+b.bin96[k]
@@ -326,15 +289,15 @@ func run_month(h,m):
 		var a=f.buildings[shop]
 		if not a.workers: continue
 		var nearby=sources.duplicate()
-		nearby.sort_custom(func(x,y): return routes[shop][doors[x]]<routes[shop][doors[y]])
+		nearby.sort_custom(func(x,y): return f.Warehouse.rank(f,shop,x)<f.Warehouse.rank(f,shop,y))
 		for k in ["Накидка","Кувшин","Корзина","Светильник","Фитиль"]:
+			f.Warehouse.request(f,shop,k,mini(8,demand.get(k,0)+1))
 			var need=mini(8,demand.get(k,0)+1)-a.get("stores",{}).get(k,0)
 			for other in nearby:
 				if need<=0: break
 				var qty=available(sources_account(other),k)
 				if qty>0 and can_reach(shop,other):
-					f.haul.ask(shop,other,"craft",k,mini(qty,need))
-					break
+					if f.haul.ask(shop,other,"craft",k,mini(qty,need)): break
 	for item in ["Ткань","Посуда"]: preload("res://sim/stock107.gd").plan(f,item)
 	caravan_step()
 	for id in ids:

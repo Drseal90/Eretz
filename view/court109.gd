@@ -21,6 +21,9 @@ func build(prayer,kind=0):
 	for side in [-1,1]:
 		box(.88*side,.24,0,.14,.31,1.76,S)
 		box(.88*side,.41,0,.17,.06,1.76,F)
+	if category>=6:
+		build_public()
+		return
 	if category>=4:
 		build_leisure()
 		return
@@ -122,6 +125,12 @@ func conduct(site,t,clock,nearby):
 	for pen in pens: pen.hide()
 	for marks in traces:
 		for line in marks.get_children(): line.hide()
+	if category>=6:
+		if leader.visible:
+			leader.stride(0.,0.)
+			leader.body.rotation.x=.12*sin(t*PI)
+			leader.gesture(1,Vector3(.13,.24+.17*sin(t*PI),.19))
+		return
 	if category>=4:
 		host_evening(site,t,clock)
 		return
@@ -268,3 +277,57 @@ func host_evening(site,t,clock):
 		serving.rotation.z=1.46*pour
 		leader.gesture(1,Vector3(.1,.31+.11*pour,.169))
 		leader.gesture(0,Vector3(-.12,.24,.19))
+
+func build_public():
+	var tint=["507b46","348a9a","a84f32","634677"][category-6]
+	leader=preload("res://view/citizen109.gd").new()
+	add_child(leader)
+	leader.dress(7,category+3)
+	leader.position=Vector3(0,.12,-.51)
+	for x in [-.79,.79]:
+		for z in [-.68,.36]:
+			drum(x,.71,z,.052,1.24,S)
+			for y in [.16,1.26]: drum(x,y,z,.09,.13,F)
+		box(x,.22,.5,.14,.21,.67,C)
+		box(x,.342,.5,.17,.04,.69,tint)
+	box(0,1.25,-.84,1.92,.51,.24,S)
+	box(0,1.54,-.84,1.98,.09,.28,F)
+	for j in 11:
+		var x=(j-5)*.17
+		canopy.append(box(x,1.38,-.16,.173,.06,1.29,tint if j%4!=0 else F))
+		canopy.append(box(x,1.305,.46,.17,.12,.04,tint if j%4!=0 else F))
+	for side in [-1,1]:
+		var x=side*.55
+		match category:
+			6:
+				box(x,.24,-.26,.36,.27,.75,W)
+				box(x,.4,-.26,.39,.09,.78,F)
+				box(x,.475,-.54,.34,.08,.15,tint)
+				pot(side*.22,.11,-.18,.42)
+				for j in 5: egg(side*.22+.065*cos(j*1.26),.32,.065*sin(j*1.26)-.18,.08,.16,.07,G)
+			7:
+				for z in [-.66,-.03]: box(x,.23,z,.55,.24,.075,F)
+				for dx in [-.24,.24]: box(x+dx,.23,-.345,.065,.24,.6,F)
+				box(x,.277,-.35,.44,.031,.54,"5fc6c0")
+				drum(x,.44,-.66,.035,.27,A)
+				box(x,.56,-.57,.06,.057,.21,A)
+				drum(x,.41,-.48,.013,.28,"91e1da")
+			8:
+				for j in 3:
+					box(x,.21+.08*j,-.105-j*.21,.44,.2+j*.15,.19,S)
+					box(x,.321+.155*j,-.105-j*.21,.45,.032,.19,tint)
+				drum(x,.84,-.68,.04,.62,W)
+				box(x,.98,-.63,.26,.36,.034,tint)
+				box(x,.98,-.6,.135,.135,.024,A).rotation.z=PI/4
+			9:
+				for dx in [-.255,.255]: box(x+dx,.63,-.59,.045,1.08,.24,W)
+				for j in 4:
+					box(x,.23+.256*j,-.59,.51,.044,.24,W)
+					for n in 5:
+						var xx=x+(n-2)*.089
+						drum(xx,.345+.256*j,-.57,.038,.196,F if n%2 else S)
+						drum(xx,.345+.256*j,-.57,.04,.033,tint)
+	if category in [8,9]:
+		box(0,.24,-.12,.43,.27,.25,W)
+		box(0,.397,-.12,.52,.06,.29,C)
+		box(0,.434,-.12,.31,.016,.22,F)
