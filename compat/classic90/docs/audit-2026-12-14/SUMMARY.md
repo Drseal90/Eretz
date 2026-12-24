@@ -5,7 +5,7 @@
 ## Где искать результат
 
 - [Аудит и две общие правки](https://github.com/Drseal90/Eretz/tree/codex/audit-2026-12-14). Здесь сохранён обычный запуск игры. [Полный отчёт](ERETZ-audit-14.md), [воспроизведение](README.md), [замеры камеры](checks.txt), [состояние веток на момент аудита](branches.txt). Патч из отчёта уже применён во всех трёх ветках.
-- [Знакомство 05](https://github.com/Drseal90/Eretz/tree/codex/znakomstvo-05) — текущий художественный полигон. [Запуск и кадры](https://github.com/Drseal90/Eretz/blob/codex/znakomstvo-05/docs/nature/README.md).
+- [Знакомство 05](https://github.com/Drseal90/Eretz/tree/e0325ab39e65c5d74df139c18d2956385f0db410) — текущий художественный полигон. [Запуск и кадры](https://github.com/Drseal90/Eretz/blob/e0325ab39e65c5d74df139c18d2956385f0db410/docs/nature/README.md).
 - [Мегиддо 01](https://github.com/Drseal90/Eretz/tree/codex/megiddo-01) — отдельный опыт с кварталом и дорогой к рынку. [Запуск](https://github.com/Drseal90/Eretz/blob/codex/megiddo-01/docs/megiddo/README.md).
 
 Оба прототипа продолжают коммит аудита независимо. Они используют разные настройки запуска, камеры и отображения. Для переноса только исправлений берите общий коммит аудита. Перед объединением прототипов нужно согласовать запуск и горячие клавиши.
