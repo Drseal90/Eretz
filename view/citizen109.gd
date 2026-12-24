@@ -1,5 +1,6 @@
 extends "res://view/carrier89.gd"
 
+var render_parts=[]
 static var outfits={}
 func dress(role,seed_id):
 	var key=Vector2i(role,seed_id%12)

@@ -80,3 +80,46 @@ func animate(t):
 		actor.body.rotation.z=.126*sin(t*TAU*2.)
 const HONEY104="e4ac22"
 
+
+# Keep animation targets and child indices intact, including the spark seeds.
+# Update the instance buffers only when the workshop advances.
+var animated_groups=[]
+func batch_motion():
+	var groups={}
+	for item in moving:
+		var p=item[0]
+		if not p is MeshInstance3D or not shapes.values().has(p.mesh): continue
+		var key=[p.get_parent(),p.mesh]
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(p)
+	for key in groups:
+		var parts=groups[key]
+		if parts.size()<3: continue
+		var mm=MultiMesh.new()
+		mm.transform_format=MultiMesh.TRANSFORM_3D
+		mm.use_custom_data=true
+		mm.mesh=key[1]
+		mm.instance_count=parts.size()
+		var node=MultiMeshInstance3D.new()
+		node.multimesh=mm
+		node.material_override=batch_material
+		key[0].add_child(node)
+		var colors=[]
+		for p in parts:
+			var color=p.material_override.albedo_color.srgb_to_linear()
+			color.a=.88
+			colors.append(color)
+			p.mesh=null
+		animated_groups.append([mm,parts,colors])
+
+func sync_motion():
+	for group_data in animated_groups:
+		var mm:MultiMesh=group_data[0]
+		var parts=group_data[1]
+		var n=0
+		for i in parts.size():
+			if not parts[i].visible: continue
+			mm.set_instance_transform(n,parts[i].transform)
+			mm.set_instance_custom_data(n,group_data[2][i])
+			n+=1
+		mm.visible_instance_count=n

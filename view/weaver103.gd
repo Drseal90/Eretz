@@ -147,6 +147,9 @@ func build_site(_k,_land):
 	parcel=group(0,0,0)
 	spinner=worker103(Props.REED)
 	weaver=worker103(Props.RED)
+	batch_static(drops+[bar,shuttle,thread,needle])
+	for part in [raw,warp,fabric,card,wool,spindle,skein,folding]+bundles.values():
+		batch_static([],part)
 func animate_site(b,_month,_elapsed):
 	var t=b.processing
 	var k=b.batch

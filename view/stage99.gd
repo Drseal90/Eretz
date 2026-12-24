@@ -55,29 +55,58 @@ func piece(form,pos,dim,tint,parent=null):
 	p.position=pos
 	p.scale=dim
 	return p
-# Однородные неподвижные детали используют те же сетки и материалы.
-# Отдельно оставляем инструменты, подвижные детали и дочерние группы.
-func batch_static(excluded=[]):
+# Each primitive keeps its transform and full-precision linear albedo.
+# Group only opaque parts made by piece(), with one shared roughness.
+static var batch_material: ShaderMaterial
+func batch_static(excluded=[],parent=null):
+	if not parent: parent=self
+	batch_rigid(parent,excluded,shapes.values(),mats.values(),.88)
+
+static func batch_rigid(parent,excluded,meshes,materials,roughness):
+	if not batch_material:
+		batch_material=ShaderMaterial.new()
+		var shader=Shader.new()
+		shader.code="""
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+varying flat vec4 tint;
+void vertex() {
+	vec3 scale_sq = vec3(dot(MODEL_MATRIX[0].xyz,MODEL_MATRIX[0].xyz),
+		dot(MODEL_MATRIX[1].xyz,MODEL_MATRIX[1].xyz),
+		dot(MODEL_MATRIX[2].xyz,MODEL_MATRIX[2].xyz));
+	NORMAL = normalize(NORMAL / max(scale_sq,vec3(1e-12)));
+	tint=INSTANCE_CUSTOM;
+}
+void fragment() {
+	ALBEDO=tint.rgb;
+	ROUGHNESS=tint.a;
+}
+"""
+		batch_material.shader=shader
 	var groups={}
-	for p in get_children():
+	for p in parent.get_children():
 		if not p is MeshInstance3D or not p.visible or p in excluded: continue
-		var key=[p.mesh,p.material_override]
-		if not groups.has(key): groups[key]=[]
-		groups[key].append(p)
-	for key in groups:
-		var parts=groups[key]
-		if parts.size()<3: continue
+		if p.get_child_count() or not meshes.has(p.mesh) or not materials.has(p.material_override): continue
+		if not groups.has(p.mesh): groups[p.mesh]=[]
+		groups[p.mesh].append(p)
+	for mesh in groups:
+		var parts=groups[mesh]
+		if parts.size()<2: continue
 		var data=MultiMesh.new()
 		data.transform_format=MultiMesh.TRANSFORM_3D
-		data.mesh=key[0]
+		data.use_custom_data=true
+		data.mesh=mesh
 		data.instance_count=parts.size()
 		for i in parts.size():
 			data.set_instance_transform(i,parts[i].transform)
+			var color=parts[i].material_override.albedo_color.srgb_to_linear()
+			color.a=roughness
+			data.set_instance_custom_data(i,color)
 			parts[i].free()
 		var node=MultiMeshInstance3D.new()
 		node.multimesh=data
-		node.material_override=key[1]
-		add_child(node)
+		node.material_override=batch_material
+		parent.add_child(node)
 
 func box(x,y,z,w,h,d,c,parent=null):
 	return piece(0,Vector3(x,y,z),Vector3(w,h,d),c,parent)
@@ -486,4 +515,3 @@ func animate(t):
 			"turn": p.rotation.x=a*2.
 			"foot": p.position.y+=.112*maxf(0.,sin(2.*a+i*PI))
 			"chip": p.position+=Vector3(q*.23,.26*sin(PI*q),q*.316); p.visible=q<.859
-

@@ -7,6 +7,69 @@ var turn=0
 var places=[]
 var paths=[]
 var people=[]
+
+# Limbs keep their animated Node3D joints. Only their immutable geometry
+# is shared. The buckets belong to this district, never to another save.
+class CrowdBatch:
+	var node=MultiMeshInstance3D.new()
+	var data=MultiMesh.new()
+	var count:=0
+	var capacity:=0
+	func _init(land,source):
+		data.transform_format=MultiMesh.TRANSFORM_3D
+		data.mesh=source.mesh
+		node.multimesh=data
+		node.material_override=source.material_override
+		land.add_child(node)
+	func submit(pose:Transform3D):
+		data.set_instance_transform(count,pose)
+		count+=1
+
+var crowd={}
+func bind_citizen(land,person):
+	if crowd.is_empty(): land.tree_exiting.connect(clear_crowd,CONNECT_ONE_SHOT)
+	var joints=[]
+	for i in 2:
+		joints.append([person.feet[i],"foot"])
+		joints.append([person.arms[i][0],person.cloth])
+		joints.append([person.arms[i][1],"forearm"])
+	if person.jug: joints.append([person.jug,"jug"])
+	for pair in joints:
+		var joint=pair[0]
+		for child in joint.get_children():
+			var key=[pair[1],child.get_index()]
+			if not crowd.has(key): crowd[key]=CrowdBatch.new(land,child)
+			person.render_parts.append([joint,crowd[key]])
+		for child in joint.get_children(): child.free()
+
+func clear_crowd():
+	crowd.clear()
+
+func size_crowd():
+	for batch in crowd.values(): batch.capacity=0
+	for person in people:
+		for piece in person.render_parts: piece[1].capacity+=1
+	for batch in crowd.values():
+		if batch.capacity>batch.data.instance_count:
+			batch.data.instance_count=ceili(batch.capacity/32.)*32
+			batch.data.visible_instance_count=0
+
+func draw_crowd(camera):
+	var eye:Vector3=camera.global_position
+	for batch in crowd.values(): batch.count=0
+	for person in people:
+		if not person.visible: continue
+		var world:Transform3D=person.global_transform
+		if world.origin.distance_squared_to(eye)>3600.: continue
+		var pose:Transform3D=person.transform
+		for piece in person.render_parts:
+			var joint:Node3D=piece[0]
+			if joint.visible and (world*joint.position).distance_squared_to(eye)<58.*58.:
+				piece[1].submit(pose*joint.transform)
+	for batch in crowd.values():
+		if batch.data.visible_instance_count!=batch.count:
+			batch.data.visible_instance_count=batch.count
+
 var dirty=true
 var stop=-1
 var walking=0
@@ -53,7 +116,12 @@ func reserve(h,f):
 		model.position=Vector3(c.x,h.land.relief.height_at(Vector2(c))*h.land.RISE,c.y)
 		model.rotation.y=b.turn*PI*.5
 		model.build(b.prayer,b.kind)
-		model.batch_static(model.canopy+model.glow+model.beverage)
+		if model.canopy:
+			var roof=model.group(0,0,0)
+			for part in model.canopy: part.reparent(roof,false)
+			model.canopy=[roof]
+			model.batch_static([],roof)
+		model.batch_static(model.glow+model.beverage)
 		places.append(model)
 		for x in [-1,0]:
 			for y in [-1,0]:
@@ -178,6 +246,7 @@ func refresh(h,f,budget=null):
 				h.land.add_child(actor)
 				actor.dress(7 if kind==4 else 2 if kind>=5 else kind,key)
 				actor.set_meta("outfit",outfit)
+				bind_citizen(h.land,actor)
 			people.append(actor)
 			var offset=fposmod(key*.618034,1.)
 			var turn=h.homes.life.families[c].get("turn",0)
@@ -208,6 +277,7 @@ func refresh(h,f,budget=null):
 				paths[n].offset=paths[prior].offset
 				paths[prior].period=paths[n].period
 	for actor in previous.values(): actor.queue_free()
+	size_crowd()
 	f.end_routes()
 
 func update(h,f):
@@ -281,6 +351,8 @@ func update(h,f):
 		actor.stride(dist*10.,motion)
 		if not motion: actor.body.rotation.x=.15+.14*sin(t*4.)
 		else: actor.body.rotation.x=0.
+
+	draw_crowd(camera)
 
 func focus(h,idx=-1):
 	var sites=h.rain89.net.food.state.community.sites

@@ -168,6 +168,8 @@ func dragon(p,i):
 			var arm=group(b,X*(.016+pair*.011)+U*.01)
 			glass_wing(arm,s,pair)
 			wings.append([arm,s,pair])
+	# Wings are separate movable groups. Only the opaque body moves as one unit.
+	preload("res://view/stage99.gd").batch_rigid(b,[],[ball,cone],materials.values(),.78)
 	darts.append([b,p,wings])
 func plume(st,a,b,width,c,side):
 	# Two vanes separated by a raised shaft, narrowing towards a curved tip.

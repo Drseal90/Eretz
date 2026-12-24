@@ -103,12 +103,13 @@ func build_site(k,_land):
 	else:
 		pot(.702,0,-.526,1.)
 		pot(.44,0,-.499,.66)
-	merge_facade()
+	batch_static()
 	for j in 3:
 		var x=.471+.145*j
 		var a=group(x,.012,.653)
 		box(0,.077,0,.139,.155,.228,hue,a)
 		for z in [-.072,.072]: box(0,.08,z,.144,.16,.021,S,a)
+		batch_static([],a)
 		racks.append(a)
 	carrier=Carrier.new()
 	add_child(carrier)
@@ -118,26 +119,9 @@ func build_site(k,_land):
 	parcel=group(0,0,0)
 	box(0,.075,0,.24,.15,.19,hue,parcel)
 	for x in [-.08,.08]: box(x,.075,0,.021,.157,.197,S,parcel)
+	batch_static([],parcel)
 	parcel.hide()
 	carrier.hide()
-
-# Объединяем только неподвижные детали до создания грузов и работников.
-func merge_facade():
-	var surfaces={}
-	for part in get_children():
-		if not part is MeshInstance3D: continue
-		var mat=part.material_override
-		if not surfaces.has(mat):
-			var tool=SurfaceTool.new()
-			tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-			surfaces[mat]=tool
-		surfaces[mat].append_from(part.mesh,0,part.transform)
-		part.free()
-	for mat in surfaces:
-		var facade=MeshInstance3D.new()
-		facade.mesh=surfaces[mat].commit()
-		facade.material_override=mat
-		add_child(facade)
 
 func present(opcode,k,t,live):
 	if fast_view and is_inside_tree():
@@ -159,7 +143,12 @@ func present(opcode,k,t,live):
 			for ch in scene.get_children():
 				if ch!=scene.actor and ch!=scene.tool: ch.hide()
 		else:
-			scene.batch_static(scene.moving.map(func(entry):return entry[0]))
+			var mobile=scene.moving.map(func(entry):return entry[0])
+			scene.batch_static(mobile)
+			for child in scene.get_children():
+				if child.get_class()=="Node3D" and not child.get_script():
+					scene.batch_static(mobile,child)
+			scene.batch_motion()
 	scene.actor.visible=live
 	if live or near<0.: scene.animate(t)
 	if kind in Code.MINES: scene.visible=live
@@ -167,6 +156,7 @@ func present(opcode,k,t,live):
 		if pair[1] in ["fire","steam","chip","bubble","stream","flow106","spark106"] and not live: pair[0].hide()
 		elif pair[1] in ["fire","steam","bubble"] and live: pair[0].show()
 	if scene.tool: scene.tool.visible=live
+	scene.sync_motion()
 	near=t
 
 func animate_site(b,_m,_elapsed):
