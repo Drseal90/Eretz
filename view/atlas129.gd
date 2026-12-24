@@ -44,6 +44,8 @@ var selected=-1
 var pinned=false
 var drag=false
 var old_pause=false
+var restore_3d=false
+var routes_cache={}
 var actions=[]
 var pins=[]
 var card=Rect2()
@@ -290,14 +292,14 @@ func prepare_traffic():
 	var prefs=ConfigFile.new()
 	if prefs.load(PREF)==OK: variant_id=clampi(prefs.get_value("map","transition",0),0,10)
 
-func route(i,active,preview=false):
+# Маршрут задан в координатах мира и не зависит от масштаба карты.
+func route_curve(i):
+	var key=Vector2i(home,i)
+	if routes_cache.has(key): return routes_cache[key]
 	var p=PackedVector2Array([PLACES[home][1]])
 	if home!=0: p.append(PLACES[0][1])
 	for v in PLACES[i][5]: p.append(Vector2(v[0],v[1]))
 	p.append(PLACES[i][1])
-	var sea=kind(i)==SEA
-	var c=Color("94edf1") if sea else Color("ffbd8b")
-	if not active: c=MILK if preview else Color("e2ddd49a")
 	var curve=Curve2D.new()
 	curve.bake_interval=1.2
 	for j in p.size():
@@ -305,6 +307,14 @@ func route(i,active,preview=false):
 		if j>0 and j<p.size()-1:
 			handle=p[j-1].direction_to(p[j+1])*minf(p[j-1].distance_to(p[j]),p[j].distance_to(p[j+1]))*.22
 		curve.add_point(p[j],-handle,handle)
+	routes_cache[key]=curve
+	return curve
+
+func route(i,active,preview=false):
+	var curve=route_curve(i)
+	var sea=kind(i)==SEA
+	var c=Color("94edf1") if sea else Color("ffbd8b")
+	if not active: c=MILK if preview else Color("e2ddd49a")
 	var length=curve.get_baked_length()
 	if length<1.: return
 	var stride=(12. if active else 17.)/scale_map
@@ -578,7 +588,16 @@ func draw_handle():
 		tab.draw_rect(Rect2(q,Vector2(151,34)),GOLD,false)
 		tab.draw_string(font,q+Vector2(12,23),"Карта мира  ·  M",HORIZONTAL_ALIGNMENT_LEFT,-1,16,MILK)
 
+func restore_scene():
+	if restore_3d:
+		get_viewport().disable_3d=false
+		restore_3d=false
+
+func _exit_tree():
+	restore_scene()
+
 func start_motion(sign_dir):
+	if sign_dir<0: restore_scene()
 	direction=sign_dir
 	paper_fx.show()
 	audio.play()
@@ -616,6 +635,10 @@ func step_scroll(dt):
 		if slide>=1. and direction>0:
 			direction=0
 			paper_fx.hide()
+			# Только непрозрачная карта полностью закрывает вид на город.
+			if not get_viewport().disable_3d:
+				get_viewport().disable_3d=true
+				restore_3d=true
 		elif slide<=0. and direction<0:
 			direction=0
 			paper_fx.hide()

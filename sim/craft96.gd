@@ -93,11 +93,18 @@ func can_reach(id,other):
 	var d=routes[id][doors[other]]
 	return d>=0 and d<=reach107(id,other)
 
+func rank_sources(id):
+	var ranked=sources.duplicate()
+	var weights={}
+	var food=f
+	for other in ranked: weights[other]=food.Warehouse.rank(food,id,other)
+	ranked.sort_custom(func(a,b): return weights[a]<weights[b])
+	return ranked
+
 func order(id,b,inputs,reserve=0):
 	if not b.has("stores"): b.stores={}
 	var items=[]
-	var ranked=sources.duplicate()
-	ranked.sort_custom(func(a,b): return f.Warehouse.rank(f,id,a)<f.Warehouse.rank(f,id,b))
+	var ranked=null
 	var error=""
 	for k in inputs:
 		if k=="Вода": continue
@@ -114,6 +121,7 @@ func order(id,b,inputs,reserve=0):
 		if b.cash<reserve+f.market.gross(price(k)):
 			error="Мало денег"
 			continue
+		if ranked==null: ranked=rank_sources(id)
 		for other in ranked:
 			if other==id or not can_reach(id,other): continue
 			var qty=preload("res://sim/stock107.gd").free_stock(f,other,k)
@@ -288,8 +296,7 @@ func run_month(h,m):
 	for shop in f.trade.clients:
 		var a=f.buildings[shop]
 		if not a.workers: continue
-		var nearby=sources.duplicate()
-		nearby.sort_custom(func(x,y): return f.Warehouse.rank(f,shop,x)<f.Warehouse.rank(f,shop,y))
+		var nearby=rank_sources(shop)
 		for k in ["Накидка","Кувшин","Корзина","Светильник","Фитиль"]:
 			f.Warehouse.request(f,shop,k,mini(8,demand.get(k,0)+1))
 			var need=mini(8,demand.get(k,0)+1)-a.get("stores",{}).get(k,0)

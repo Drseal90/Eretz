@@ -28,6 +28,8 @@ static func access(world: RefCounted, cells: Array) -> PackedInt32Array:
 ## stop_at_blocks — путь ходока службы: на клетку с заставой он не ступает и с неё
 ## не выходит.
 static func distances(world: RefCounted, sources: PackedInt32Array, stop_at_blocks: bool = false) -> PackedInt32Array:
+	if not stop_at_blocks and world.has_method("district_distances") and world.routing_depth>0:
+		if world.can_route(sources): return world.district_distances(sources)
 	var dist := PackedInt32Array()
 	dist.resize(world.width * world.height)
 	dist.fill(-1)
@@ -80,6 +82,7 @@ static func path(world: RefCounted, from: PackedInt32Array, to: PackedInt32Array
 		return result
 	result.append(world.cell_of(at))
 	while dist[at] > 0:
+		var previous := at
 		var c: Vector2i = world.cell_of(at)
 		var lv: int = world.level_at(c)
 		for dir: Vector2i in DIRS:
@@ -90,5 +93,9 @@ static func path(world: RefCounted, from: PackedInt32Array, to: PackedInt32Array
 			if dist[ni] >= 0 and dist[ni] == dist[at] - 1:
 				at = ni
 				break
+		# Цель могла потерять дорогу между отправлением и возвратом.
+		if at == previous:
+			result.clear()
+			return result
 		result.append(world.cell_of(at))
 	return result

@@ -11,6 +11,7 @@ var parcel
 var racks=[]
 var hue
 var near=-1.
+var fast_view="--fast-view" in OS.get_cmdline_user_args()
 var farm=false
 
 static func attach_farm(model,k):
@@ -102,6 +103,7 @@ func build_site(k,_land):
 	else:
 		pot(.702,0,-.526,1.)
 		pot(.44,0,-.499,.66)
+	merge_facade()
 	for j in 3:
 		var x=.471+.145*j
 		var a=group(x,.012,.653)
@@ -119,7 +121,31 @@ func build_site(k,_land):
 	parcel.hide()
 	carrier.hide()
 
+# Объединяем только неподвижные детали до создания грузов и работников.
+func merge_facade():
+	var surfaces={}
+	for part in get_children():
+		if not part is MeshInstance3D: continue
+		var mat=part.material_override
+		if not surfaces.has(mat):
+			var tool=SurfaceTool.new()
+			tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+			surfaces[mat]=tool
+		surfaces[mat].append_from(part.mesh,0,part.transform)
+		part.free()
+	for mat in surfaces:
+		var facade=MeshInstance3D.new()
+		facade.mesh=surfaces[mat].commit()
+		facade.material_override=mat
+		add_child(facade)
+
 func present(opcode,k,t,live):
+	if fast_view and is_inside_tree():
+		var camera=get_viewport().get_camera_3d()
+		if camera and camera.projection==Camera3D.PROJECTION_PERSPECTIVE and camera.global_position.distance_squared_to(global_position)>1225.:
+			if scene: scene.hide()
+			return
+		if scene: scene.show()
 	var token=opcode+k+str(live) if kind in Code.MINES else opcode+k
 	if token!=last:
 		last=token

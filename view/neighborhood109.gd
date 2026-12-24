@@ -10,6 +10,7 @@ var people=[]
 var dirty=true
 var stop=-1
 var walking=0
+var pose_group=0
 var counts=[0,0,0,0,0,0,0,0,0,0]
 const VISIT=[0,-1,1,-1,2,3,4,5,6,7]
 const TIMES=[2.4,1.3,1.6,4.,3.6,3.,2.5,2.2,2.8,3.]
@@ -130,6 +131,11 @@ func undo(h,f,e):
 
 func refresh(h,f):
 	dirty=false
+	f.begin_routes(h)
+	# Удаление одного маршрута не должно менять одежду всех следующих жителей.
+	var previous={}
+	for actor in people: previous[actor.get_meta("outfit")]=actor
+	people.clear()
 	paths.clear()
 	for id in f.houses:
 		var c=f.cell_of(id)
@@ -158,19 +164,16 @@ func refresh(h,f):
 			for p in route: points.append(h.ground(f.index_of(p))+Vector3.UP*.026)
 			var key=id*7+kind*13
 			var n=paths.size()
-			if n==people.size():
-				var citizen=Person.new()
-				h.land.add_child(citizen)
-				people.append(citizen)
-			var actor=people[n]
-			if actor.get_meta("outfit",-1)!=key+kind*100000:
-				if actor.body:
-					actor.queue_free()
-					actor=Person.new()
-					h.land.add_child(actor)
-					people[n]=actor
+			var outfit=key+kind*100000
+			var actor=previous.get(outfit)
+			if actor:
+				previous.erase(outfit)
+			else:
+				actor=Person.new()
+				h.land.add_child(actor)
 				actor.dress(7 if kind==4 else 2 if kind>=5 else kind,key)
-				actor.set_meta("outfit",key+kind*100000)
+				actor.set_meta("outfit",outfit)
+			people.append(actor)
 			var offset=fposmod(key*.618034,1.)
 			var turn=h.homes.life.families[c].get("turn",0)
 			var origin=points[0]-[Vector3.BACK,Vector3.RIGHT,Vector3.FORWARD,Vector3.LEFT][turn]*.59
@@ -199,11 +202,16 @@ func refresh(h,f):
 				paths[n].period+=paths[prior].period
 				paths[n].offset=paths[prior].offset
 				paths[prior].period=paths[n].period
-	for i in range(paths.size(),people.size()): people[i].hide()
+	for actor in previous.values(): actor.queue_free()
+	f.end_routes()
 
 func update(h,f):
 	var now=h.m.day*15.+h.elapsed+minf(h.carry109,h.STEP109)
 	var city=f.state.community
+	# Детали фигур уже скрыты на расстоянии 58. Сохраняем учёт движения.
+	var camera=h.land.camera
+	var far=camera.global_position.y>70. and not h.land.orbit.level()
+	pose_group=(pose_group+1)%3
 	var phases=[]
 	for i in places.size():
 		var b=city.sites[i]
@@ -223,6 +231,7 @@ func update(h,f):
 		var stay=TIMES[r.kind]
 		var t=fposmod(now+r.period*r.offset,r.period)-r.delay
 		if r.visit and r.visit.seat>=0:
+			if far: continue
 			actor.show()
 			var site=r.visit.site
 			places[site].participate(actor,r.visit,phases[site],pts[-1])
@@ -243,6 +252,7 @@ func update(h,f):
 		if not actor.visible: continue
 		var motion=1. if dist<length else 0.
 		if r.visit and r.visit.wait>=0.:
+			if far: continue
 			var court=places[r.visit.site]
 			actor.position=court.to_global(Vector3((r.offset-.5)*1.5,.045,1.09+.27*fposmod(r.offset*8.,1.)))
 			actor.rotation.y=court.rotation.y+PI
@@ -252,6 +262,7 @@ func update(h,f):
 		if motion:
 			walking+=1
 			counts[r.kind]+=1
+		if far: continue
 		var at=clampf(length-dist if back else dist,0.,length)
 		var j=mini(length-1,floori(at))
 		var forward=-1. if back else 1.
@@ -260,6 +271,8 @@ func update(h,f):
 		var dir=(b-a)*forward
 		actor.position=a.lerp(b,at-j)
 		actor.rotation.y=atan2(dir.x,dir.z) if motion or r.kind==1 else PI
+		# Движение по улице плавное. В общем плане реже меняем позу конечностей.
+		if h.land.fast_view and (i%3)!=pose_group and camera.global_position.distance_squared_to(actor.global_position)>625.: continue
 		actor.stride(dist*10.,motion)
 		if not motion: actor.body.rotation.x=.15+.14*sin(t*4.)
 		else: actor.body.rotation.x=0.

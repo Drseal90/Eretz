@@ -52,6 +52,68 @@ var last_cell=null
 var state
 var routes={}
 
+# Внутри одного расчёта сеть неизменна. Между расчётами сравниваем
+# проходимость и высоты, включая мосты, разрушенные и закрытые дороги.
+var routing_depth=0
+var road_snapshot=PackedInt32Array()
+var neighbors={}
+var distance_fields={}
+var road_width=0
+
+func begin_routes(h):
+	routing_depth+=1
+	if routing_depth>1: return
+	var snapshot=PackedInt32Array()
+	snapshot.resize(width*height)
+	snapshot.fill(-1)
+	var m=h.m
+	for i in m.cells:
+		if m.level(i)>=2 and m.net.has_point(i): snapshot[i]=h.w.levels[i]
+	for i in m.bridges:
+		if m.net.has_point(i): snapshot[i]=h.w.levels[i]
+	if road_width==width and snapshot==road_snapshot: return
+	road_width=width
+	road_snapshot=snapshot
+	distance_fields.clear()
+	neighbors.clear()
+	for i in snapshot.size():
+		if snapshot[i]<0: continue
+		var links=PackedInt32Array()
+		var c=h.w.cell_of(i)
+		for d in Roads.DIRS:
+			var p=c+d
+			if not h.w.in_bounds(p): continue
+			var j=h.w.index_of(p)
+			if snapshot[j]>=0 and absi(snapshot[i]-snapshot[j])<=1: links.append(j)
+		neighbors[i]=links
+
+func end_routes():
+	routing_depth-=1
+
+func can_route(sources):
+	for i in sources:
+		if not neighbors.has(i): return false
+	return true
+
+func district_distances(sources:PackedInt32Array)->PackedInt32Array:
+	if distance_fields.has(sources): return distance_fields[sources]
+	var dist:=PackedInt32Array()
+	dist.resize(width*height)
+	dist.fill(-1)
+	var queue:=sources.duplicate()
+	for i in sources: dist[i]=0
+	var head:=0
+	while head<queue.size():
+		var i:=queue[head]
+		head+=1
+		for j:int in neighbors[i]:
+			if dist[j]==-1:
+				dist[j]=dist[i]+1
+				queue.append(j)
+	if distance_fields.size()>=256: distance_fields.clear()
+	distance_fields[sources.duplicate()]=dist
+	return dist
+
 func side(k): return 3 if k=="plaza125" else 2 if k=="royal125" else 2 if k in Foreign.TYPES or k in Civic.TYPES else 3 if k in ["weaver","pottery"] else 2 if k in ["quern","warehouse"] or k in Works.SITES or k in Diet.SITES else 1 if k=="shop" else B.BUILDINGS[k].size
 func index_of(c): return host.get_ref().w.index_of(c)
 func cell_of(i): return host.get_ref().w.cell_of(i)
@@ -170,6 +232,7 @@ func supply(h,id,amount=1.):
 	return h.homes.life.shared89.basins.get(site)
 
 func advance(h):
+	begin_routes(h)
 	Industry.grow(self,h)
 	trade.refresh(h)
 	var ids=buildings.keys()
@@ -209,6 +272,7 @@ func advance(h):
 	market.ledger.support()
 	diet.run_month(h,m)
 	craft.run_month(h,m)
+	end_routes()
 	market.settle(self)
 	Civic.finish_month(self)
 	last_cell=null
@@ -625,6 +689,7 @@ func tick(h,dt,delta):
 	display109(h,delta)
 
 func simulate109(h,dt):
+	begin_routes(h)
 	trade.tick(h,dt)
 	Civic.tick(h,self,dt)
 	var craft_dt=dt*(1.15 if Edu.known(self,3) else 1.)
@@ -653,6 +718,7 @@ func simulate109(h,dt):
 			if b.type in Foreign.TYPES: models[id].get_node("Visitors").update(h,self,id,b)
 			if b.type in Works.FARM: models[id].get_node("Shift104").work(b,state.month,0.)
 		if id in piers: piers[id].tick(self,b,dt)
+	end_routes()
 
 func display109(h,delta):
 	if trade.pending: trade.refresh(h)

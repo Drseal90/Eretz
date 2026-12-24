@@ -22,12 +22,44 @@ func link(tint,width):
 	return p
 func span(p,a,b):
 	var d=b-a
-	p.position=(a+b)*.5
-	p.scale=Vector3.ONE
-	p.basis=Basis(Quaternion(Vector3.UP,d.normalized()))
-	p.scale.y=d.length()
+	var basis_link=Basis(Quaternion(Vector3.UP,d.normalized()))
+	basis_link.y*=d.length()
+	p.transform=Transform3D(basis_link,(a+b)*.5)
+
+# Повторно используем только геометрию. Поза и видимость у каждой фигуры свои.
+static var bodies={}
+func meshes_of(part):
+	var result=[]
+	for child in part.get_children(): result.append(child.mesh)
+	return result
+
+func from_meshes(meshes):
+	var part=Node3D.new()
+	add_child(part)
+	for mesh in meshes:
+		var child=MeshInstance3D.new()
+		child.mesh=mesh
+		child.material_override=P.silk
+		child.visibility_range_end=58
+		part.add_child(child)
+	return part
 
 func build(color):
+	cloth=color
+	if not bodies.has(color):
+		build_body(color)
+		bodies[color]=[meshes_of(body),meshes_of(feet[0]),meshes_of(arms[0][0]),meshes_of(arms[0][1]),meshes_of(jug),meshes_of(cords[0])]
+	else:
+		var parts=bodies[color]
+		body=from_meshes(parts[0])
+		for i in 2:
+			feet.append(from_meshes(parts[1]))
+			arms.append([from_meshes(parts[2]),from_meshes(parts[3])])
+		jug=from_meshes(parts[4])
+		for i in 2: cords.append(from_meshes(parts[5]))
+	add_liquid()
+
+func build_body(color):
 	cloth=color
 	body=piece()
 	body.pole(0,.042,0,.096,.183,color,81)
@@ -68,6 +100,9 @@ func build(color):
 			jug.rod(last,p,.015,P.POT)
 			last=p
 	seal(jug)
+	for i in 2: cords.append(link(P.REED,.006))
+
+func add_liquid():
 	liquid=MeshInstance3D.new()
 	var mesh=CylinderMesh.new()
 	mesh.top_radius=.044
@@ -81,7 +116,6 @@ func build(color):
 	liquid.mesh=mesh
 	jug.add_child(liquid)
 	liquid.position.y=.1
-	for i in 2: cords.append(link(P.REED,.006))
 
 
 func pose(phase,walking,t,water,amount,domestic=false):

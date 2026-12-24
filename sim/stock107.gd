@@ -17,6 +17,7 @@ static func incoming(f,shop,k):
 static func free_stock(f,id,k):
 	var source=f.craft.sources_account(id)
 	var n=source.get("bin96",{}).get(k,0)-f.Industry.reserve(source,k)
+	if n<=0: return 0
 	for t in f.haul.fleet:
 		if t.target==id and not t.back: n-=t.want.get(k,0)
 	return maxi(0,n)

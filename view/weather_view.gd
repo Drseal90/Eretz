@@ -224,13 +224,17 @@ func _rebuild() -> void:
 	_channels.clear()
 	_taps.clear()
 	var spring_cells: Array[Vector2i] = []
-	for i in world.terrain.size():
-		var t: int = world.terrain[i]
-		if t == Terrain.SPRING:
-			spring_cells.append(world.cell_of(i))
-			_springs.append(relief.center(world.cell_of(i)))
-		elif t == Terrain.WADI:
-			_wadi.append(relief.center(world.cell_of(i)))
+	var terrain: PackedByteArray = world.terrain
+	var i := terrain.find(Terrain.SPRING)
+	while i >= 0:
+		var cell: Vector2i = world.cell_of(i)
+		spring_cells.append(cell)
+		_springs.append(relief.center(cell))
+		i = terrain.find(Terrain.SPRING, i + 1)
+	i = terrain.find(Terrain.WADI)
+	while i >= 0:
+		_wadi.append(relief.center(world.cell_of(i)))
+		i = terrain.find(Terrain.WADI, i + 1)
 	for id: int in world.buildings:
 		var b: Dictionary = world.buildings[id]
 		var type: String = b["type"]
@@ -493,12 +497,17 @@ func _draw_rain(view: Rect2, zoom: float) -> void:
 	var length := (10.0 + 14.0 * _rain) / zoom * (.7 if miniature else 1.)
 	var color := Color(RAIN_COLOR.r, RAIN_COLOR.g, RAIN_COLOR.b, 0.30 + 0.25 * _rain)
 	if miniature: color.a*=.68
-	for i in int(MAX_DROPS * _rain):
+	var drops := int(MAX_DROPS * _rain)
+	var streaks := PackedVector2Array()
+	streaks.resize(2 * drops)
+	for i in drops:
 		var speed := 1.3 + 0.9 * _h(i, 111)
 		var y := fposmod(_h(i, 112) + _t * speed, 1.0)
 		var x := fposmod(_h(i, 113) + _t * speed * slant * _wind_dir * 0.6, 1.0)
 		var at := view.position + Vector2(x, y) * view.size
-		draw_line(at, at + fall * length, color, 1.2 / zoom)
+		streaks[i * 2] = at
+		streaks[i * 2 + 1] = at + fall * length
+	if drops: draw_multiline(streaks, color, 1.2 / zoom)
 	for i in int(120 * _rain):
 		var beat := _t * 2.2 + _h(i, 121)
 		var phase := fposmod(beat, 1.0)

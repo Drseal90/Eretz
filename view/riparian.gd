@@ -204,10 +204,15 @@ void fragment(){
 	add_child(plants)
 	add_child(life)
 	life.setup(self)
-func step(dt,wind,dust,gardens,wildlife):
+var life_elapsed=0.
+func step(dt,wind,dust,gardens,wildlife,distant=false):
 	clock+=dt
 	life.visible=wildlife
-	if wildlife: life.tick(dt,dust)
+	if wildlife and dt>0.:
+		life_elapsed+=dt
+		if not distant or life_elapsed>=1./30.:
+			life.tick(life_elapsed,dust)
+			life_elapsed=0.
 	plants.visible=gardens
 	mat.set_shader_parameter("tick",clock)
 	mat.set_shader_parameter("breeze",wind)

@@ -41,8 +41,10 @@ func setup(owner,host):
 	if h.quarter and "--rain-lab" not in OS.get_cmdline_user_args():
 		JOBS=["Ткачи","Дровосеки","Заготовители","Гончары","Плетельщики","Приёмный двор","Царский двор"]
 	t.root.add_child(scene)
-	h.get_viewport().msaa_3d=Viewport.MSAA_8X
-	if RenderingServer.get_current_rendering_method()!="gl_compatibility": h.get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA
+	h.get_viewport().msaa_3d=Viewport.MSAA_DISABLED if h.land.fast_view else Viewport.MSAA_8X
+	if RenderingServer.get_current_rendering_method()!="gl_compatibility":
+		h.get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA
+		if h.land.fast_view: h.get_viewport().scaling_3d_scale=.85
 	var line=HBoxContainer.new()
 	h.box.add_child(line)
 	h.button(line,"Семьи · Ctrl+H",t.select.bind(10))

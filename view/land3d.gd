@@ -781,6 +781,7 @@ const MT_AIR_REACH := 420.0
 var water_reflection
 var riparian
 var _sea_field := {}
+var fast_view := "--fast-view" in OS.get_cmdline_user_args()
 var town_perf := "--quarter" in OS.get_cmdline_user_args() and not "--classic-render" in OS.get_cmdline_user_args()
 var _sea_map: ImageTexture
 var _sea_key := 0
@@ -825,7 +826,7 @@ func _ready() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.light_color = Look.SUN_COLOR
 	_sun.light_energy = Look.SUN_ENERGY
-	_sun.shadow_enabled = true
+	_sun.shadow_enabled = not fast_view
 	_sun.shadow_blur = Look.SHADOW_BLUR
 	_sun.shadow_bias = 0.06
 	_sun.shadow_normal_bias = 1.2
@@ -992,7 +993,7 @@ func _process(delta: float) -> void:
 	var dust_now:float=weather.dust() if weather!=null else 0.
 	if nature_mode:
 		solar.advance(dt,daylight)
-		if is_instance_valid(riparian): riparian.step(dt,wind.dir()*wind.power,dust_now,gardens and _plants.visible,wildlife and _fauna.visible)
+		if is_instance_valid(riparian): riparian.step(dt,wind.dir()*wind.power,dust_now,gardens and _plants.visible,wildlife and _fauna.visible,fast_view and orbit.dist>30.)
 		relief.strata.advance(dt,rain,heat)
 		if gardens: canopy.advance(dt,wind.power,rain,heat)
 		if wildlife: motion.advance(dt,wind.dir()*wind.power,rain,dust_now,heat)

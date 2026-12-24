@@ -145,6 +145,15 @@ static func shortfall(f,id,k,level):
 
 static func route_orders(f):
 	var pending={}
+	# Резервы меняются после заказа, физический запас до отправки остаётся на месте.
+	var suppliers={}
+	for other in f.craft.sources:
+		var source=f.haul.account(other)
+		if not source or (source.has("workers") and not source.workers): continue
+		for k in source.get("bin96",{}):
+			if source.bin96[k]<=0: continue
+			if not suppliers.has(k): suppliers[k]=[]
+			suppliers[k].append(other)
 	for id in f.state.get("needs120",{}):
 		var a=f.haul.account(id)
 		if not a or (a.has("workers") and not a.workers): continue
@@ -160,10 +169,9 @@ static func route_orders(f):
 			if need<=0: continue
 			var best=-1
 			var length=INF
-			for other in f.craft.sources:
-				if other==id or not f.haul.account(other) or not f.craft.can_reach(id,other): continue
+			for other in suppliers.get(k,[]):
+				if other==id or not f.craft.can_reach(id,other): continue
 				var source=f.haul.account(other)
-				if source.has("workers") and not source.workers: continue
 				if Stock.free_stock(f,other,k)<=0: continue
 				if is_store(f,other) and busy(f,other)>=source.workers: continue
 				var dist=rank(f,id,other)

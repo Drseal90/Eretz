@@ -23,6 +23,7 @@ func setup(h,f):
 	badge.hide()
 
 func refresh(h):
+	food.begin_routes(h)
 	pending=false
 	food.street.dirty=true
 	var access=food.connect_roads(h)
@@ -55,6 +56,7 @@ func refresh(h):
 	for id in clients:
 		if food.buildings[id].workers>0:
 			for home in clients[id]: food.houses[home].shop=true
+	food.end_routes()
 
 func dock(id):
 	var points=PackedInt32Array()

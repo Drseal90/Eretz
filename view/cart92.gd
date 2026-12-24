@@ -1,9 +1,27 @@
 extends "res://view/carrier89.gd"
 var cargo
 var wheels=[]
+static var chassis=[]
+static var loads={}
 func assemble(kind,item=""):
 	build(P.RED if kind in ["shop","retail"] else (P.FLAX if kind=="bakery" else P.REED))
 	jug.hide()
+	if chassis.is_empty():
+		build_frame()
+	else:
+		from_meshes(chassis[0])
+		for side in [-1,1]:
+			var wheel=from_meshes(chassis[1])
+			wheel.position=Vector3(side*.25,.131,.44)
+			wheels.append(wheel)
+	var key=[kind,item]
+	if loads.has(key):
+		cargo=from_meshes(loads[key])
+	else:
+		build_cargo(kind,item)
+		loads[key]=meshes_of(cargo)
+
+func build_frame():
 	var frame=piece()
 	for i in 5: frame.box(0,.132,.285+i*.082,.429,.039,.078,P.WOOD)
 	for side in [-1,1]:
@@ -23,6 +41,9 @@ func assemble(kind,item=""):
 			if j%2==0: wheel.rod(Vector3.ZERO,p,.017,P.REED)
 		seal(wheel)
 		wheels.append(wheel)
+	chassis=[meshes_of(frame),meshes_of(wheels[0])]
+
+func build_cargo(kind,item):
 	cargo=piece()
 	if item!="":
 		for x in [-.09,.09]:
