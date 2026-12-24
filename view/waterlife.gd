@@ -309,10 +309,13 @@ func heron(p,angle,scale_factor):
 	shape(b,U*.37-X*.021,blue,Vector3(.164,.066,.079))
 	plumage(b)
 	var tube=MeshInstance3D.new()
-	var neck=ImmediateMesh.new()
-	tube.mesh=neck
-	tube.material_override=materials[white]
-	tube.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
+	if not neck_skin: build_neck()
+	var neck=ShaderMaterial.new()
+	neck.shader=neck_shader
+	neck.set_shader_parameter("feathers",materials[white].albedo_color)
+	tube.mesh=neck_skin
+	tube.material_override=neck
+	materials[white].cull_mode=BaseMaterial3D.CULL_DISABLED
 	b.add_child(tube)
 	var head=group(b)
 	shape(head,Vector3.ZERO,white,Vector3(.069,.045,.044))
@@ -363,33 +366,54 @@ func setup(shore):
 	habitat.setup(self,randi())
 	for b in habitat.birds:
 		heron(b.p,b.yaw,[1.,.89,.92][birds.size()])
-# Continuous tapered skin follows the neck curve between breast and skull.
-func draw_neck(mesh,a,b,c,d):
-	mesh.clear_surfaces()
-	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	var prev=[]
-	var norm=[]
-	for k in 17:
-		var u=k/16.
-		var center=a.bezier_interpolate(b,c,d,u)
-		var tangent=a.bezier_derivative(b,c,d,u).normalized()
-		var x=tangent.cross(Z).normalized()
-		var z=x.cross(tangent)
-		var row=[]
-		var normals=[]
+# Reuse the original 17 rings and 12 sides. Each bird supplies four Bézier controls.
+var neck_skin:ImmediateMesh
+var neck_shader:Shader
+func build_neck():
+	neck_skin=ImmediateMesh.new()
+	neck_skin.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for k in range(1,17):
 		for j in 13:
 			var angle=TAU*j/12.
-			var n=x*cos(angle)+z*sin(angle)
-			normals.append(n)
-			row.append(center+n*lerpf(.047,.021,smoothstep(0.,.85,u)))
-			if k:
-				mesh.surface_set_normal(n)
-				mesh.surface_add_vertex(row[j])
-				mesh.surface_set_normal(norm[j])
-				mesh.surface_add_vertex(prev[j])
-		prev=row
-		norm=normals
-	mesh.surface_end()
+			for ring in [k,k-1]:
+				var u=ring/16.
+				neck_skin.surface_set_normal(Vector3.UP)
+				neck_skin.surface_add_vertex(Vector3(cos(angle),u,sin(angle)))
+	neck_skin.surface_end()
+	neck_shader=Shader.new()
+	neck_shader.code="""
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 feathers : source_color;
+uniform vec3 a = vec3(0.12,0.345,0.);
+uniform vec3 b = vec3(0.26,0.396,0.);
+uniform vec3 c = vec3(0.02,0.514,0.);
+uniform vec3 d = vec3(0.17,0.636,0.);
+void vertex() {
+	float u = VERTEX.y;
+	vec3 ab = mix(a,b,u);
+	vec3 bc = mix(b,c,u);
+	vec3 cd = mix(c,d,u);
+	vec3 p = mix(ab,bc,u);
+	vec3 q = mix(bc,cd,u);
+	vec3 tangent = normalize(q-p);
+	vec3 x = normalize(cross(tangent,vec3(0.,0.,1.)));
+	vec3 z = cross(x,tangent);
+	NORMAL = x*VERTEX.x + z*VERTEX.z;
+	VERTEX = mix(p,q,u) + NORMAL*mix(0.047,0.021,smoothstep(0.,0.85,u));
+}
+void fragment() {
+	ALBEDO = feathers.rgb;
+	ROUGHNESS = 0.78;
+}
+"""
+
+func draw_neck(mat,a,b,c,d):
+	mat.set_shader_parameter("a",a)
+	mat.set_shader_parameter("b",b)
+	mat.set_shader_parameter("c",c)
+	mat.set_shader_parameter("d",d)
+
 func tick(dt,dust):
 	if dt<=0.: return
 	habitat.advance(dt,dust)

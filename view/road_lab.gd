@@ -775,6 +775,9 @@ func advance_sim109(seconds,interactive=false):
 			month_job=MonthBudget.new()
 			month_job.deadline=Time.get_ticks_usec()+1900
 		var food=rain89.net.food
+		if month_job and food.trade.pending:
+			await food.trade.refresh(self,month_job)
+			if month_job.due(): await month_job.resume
 		await food.simulate109(self,STEP109,month_job)
 		if month_job and month_job.due(): await month_job.resume
 		await step109(STEP109)
@@ -790,7 +793,7 @@ func step109(dt):
 	if quarter: port.step(self,dt)
 	if not shelter.active and not shelter.returning:
 		for line in m.lines: m.move(line,dt)
-	if rain89: rain89.update(self,dt)
+	if rain89: await rain89.update(self,dt,month_job)
 	elapsed+=dt
 	worker+=dt
 	while worker>=.45:
@@ -823,6 +826,16 @@ func step109(dt):
 			if m.dirty and not road_job87.is_started():
 				if not month_job.draining: await month_job.resume
 				draw_map(ClassDB.class_exists("EretzBasin85"))
+
+# A road edit can invalidate both networks between simulation ticks.
+func refresh_routes_sliced():
+	var food=rain89.net.food
+	month_job=MonthBudget.new()
+	month_job.deadline=Time.get_ticks_usec()+1700
+	await food.trade.refresh(self,month_job)
+	if month_job.due(): await month_job.resume
+	await food.street.refresh(self,food,month_job)
+	month_job=null
 
 var resume115="--continue115" in OS.get_cmdline_user_args()
 var first90=1.
@@ -860,7 +873,11 @@ func _process(delta):
 				choose(0)
 	if quarter and dt>0.: shelter.warning(self,real_dt)
 	if rain89:
-		advance_sim109(dt,true)
+		if quarter and rate==1 and rain89.net.food.trade.pending:
+			carry109+=dt
+			refresh_routes_sliced()
+		else:
+			advance_sim109(dt,true)
 		if month_job:
 			fleet.step(self,real_dt)
 			return

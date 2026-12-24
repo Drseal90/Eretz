@@ -40,25 +40,37 @@ func cycle(h,button):
 	button.text=["Течения","У поверхности","На глубине","Температура","Солёность","Взвесь","Затопление"][mode]
 	for mat in h.land._sea_mats.values(): mat.set_shader_parameter("view87",mode)
 
-var pixels_task=-1
+var pending_result=PackedFloat32Array()
+func solve_exchange():
+	var data=ClassDB.class_call_static("EretzBasin85","solve",packet)
+	if data[LEN]!=result[LEN]:
+		prepare_pixels(data,result)
+		pending_result=data
+
 var pixels_ready:Image
 func prepare_pixels(current,old):
 	var bytes=current.slice(0,LEN).to_byte_array()
 	bytes.append_array(old.slice(0,4*N*N).to_byte_array())
 	pixels_ready=Image.create_from_data(N,5*N,false,Image.FORMAT_RGBAF,bytes)
 
-func finish_pixels():
-	if pixels_task<0: return
-	WorkerThreadPool.wait_for_task_completion(pixels_task)
-	pixels_task=-1
+func commit_exchange(h):
+	if pending_result.is_empty(): return
+	previous=result
+	result=pending_result
+	pending_result=PackedFloat32Array()
 	texture.update(pixels_ready)
 	pixels_ready=null
+	publish89(h)
+	h.game.wind.return88=result[LEN+6]
+	h.game.wind.moist88=result[LEN+7]
+	h.land._land_mat.set_shader_parameter("coast88",true)
+	blend=elapsed*20.
 
-func step(h,dt):
-	finish_pixels()
+func prepare_exchange(h,dt):
 	elapsed+=dt
 	blend=minf(1.,blend+dt*20.)
-	if elapsed>=.05:
+	var due=elapsed>=.05
+	if due:
 		var sea=h.land.sea
 		var wind=h.game.wind.dir()*sea.wind_ms/12.
 		packet[1]=floorf(elapsed*20.)*.05
@@ -69,17 +81,8 @@ func step(h,dt):
 		packet[5]=sea.time
 		packet[6]=h.game.weather.rain()
 		packet[7]=sea.sun
-		var data=ClassDB.class_call_static("EretzBasin85","solve",packet)
-		if data[LEN]!=result[LEN]:
-			previous=result
-			result=data
-			publish89(h)
-			pixels_task=WorkerThreadPool.add_task(prepare_pixels.bind(result,previous),true,"Ocean87")
-			h.game.wind.return88=result[LEN+6]
-			h.game.wind.moist88=result[LEN+7]
-			h.land._land_mat.set_shader_parameter("coast88",true)
-			blend=elapsed*20.
-	h.land._sea_mats[h.land._sea_low].set_shader_parameter("blend87",1. if pixels_task>=0 else blend)
+	h.land._sea_mats[h.land._sea_low].set_shader_parameter("blend87",blend)
+	return due
 
 func value(p:Vector2,c:int)->float:
 	if result.is_empty(): return 0.

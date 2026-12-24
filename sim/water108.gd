@@ -61,25 +61,39 @@ func schedule(h,s,tanks):
 		if trip.dest in projected: projected[trip.dest]+=trip.cargo
 	var order=projected.keys()
 	order.sort_custom(func(a,b):return projected[a]<projected[b])
+	# The district graph is fixed for this dispatch. Share one reverse
+	# distance field for all suppliers, and build only the selected path.
+	var routing=false
 	for dest in order:
 		if projected[dest]>=56.: continue
+		if not f.has_road(dest+ENTRY): continue
+		var distances=PackedInt32Array()
 		var best=null
 		var cost=INF
 		for source in tanks:
 			if source==dest: continue
 			var free=tanks[source].stock-reservations.get(source,0.)
 			if free<72.: continue
-			var road=path(f,source,dest)
-			if road.is_empty() or road.size()>49: continue
-			var value=road.size()-.26*free
+			if not f.has_road(source+ENTRY): continue
+			if distances.is_empty():
+				if not routing:
+					f.begin_routes(h)
+					routing=true
+				distances=f.Roads.distances(f,PackedInt32Array([f.index_of(dest+ENTRY)]))
+			var steps=distances[f.index_of(source+ENTRY)]
+			if steps<0 or steps>=49: continue
+			var value=(steps+1)-.26*free
 			if value<cost:
 				best=source
 				cost=value
 		if best==null: continue
+		var road=path(f,best,dest)
+		if road.is_empty(): continue
 		tanks[best].stock-=LOAD
 		projected[best]-=LOAD
 		s.serial+=1
-		s.fleet.append({id=s.serial,source=best,dest=dest,cargo=LOAD,road=path(f,best,dest),idx=1,pos=h.ground(f.index_of(best+ENTRY)),phase=0.,angle=0.})
+		s.fleet.append({id=s.serial,source=best,dest=dest,cargo=LOAD,road=road,idx=1,pos=h.ground(f.index_of(best+ENTRY)),phase=0.,angle=0.})
+	if routing: f.end_routes()
 
 func deposit(tank,n):
 	var stored=minf(n,Rain.RESERVE-tank.stock)

@@ -226,6 +226,7 @@ func _use_world(w: RefCounted) -> void:
 
 var last_storm_phase:=""
 func _process(delta: float) -> void:
+	replay_commands()
 	if _viewing and world3d.nature_available and _rt_status()!=last_rt_status:
 		last_rt_status=_rt_status()
 		_view_refresh()
@@ -295,9 +296,26 @@ func _process(delta: float) -> void:
 
 
 ## Положение указателя запоминаем по событиям мыши, в том числе над панелью.
+# Keep input in order while a simulation tick is only partly committed.
+# Camera motion and zoom do not change the economy.
+var pending_commands: Array[InputEvent] = []
+
+func replay_commands() -> void:
+	if pending_commands.is_empty() or (road_lab and road_lab.month_job): return
+	var events := pending_commands
+	pending_commands = []
+	for event in events:
+		get_viewport().push_input(event, true)
+
 func _input(event: InputEvent) -> void:
-	if road_lab and road_lab.month_job and (event is InputEventKey or event is InputEventMouseButton):
-		road_lab.finish_month_job()
+	if road_lab and (road_lab.month_job or not pending_commands.is_empty()):
+		var command := event is InputEventKey
+		if event is InputEventMouseButton:
+			command = event.button_index == MOUSE_BUTTON_LEFT or (event.button_index == MOUSE_BUTTON_RIGHT and road_lab.mode != 0)
+		if command:
+			pending_commands.append(event.duplicate())
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouse:
 		_mouse = event.position
 		_edge_armed=false

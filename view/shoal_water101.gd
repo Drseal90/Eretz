@@ -88,7 +88,7 @@ func _init():
 	mat.render_priority=4
 	strokes.material_override=mat
 
-func swim(s,t,k,seed):
+func swim(s,t,k,seed,origin):
 	var lag=.18*sin(seed*2.1)
 	var time=t+lag
 	var a=k*2.39996+.16*t+s.phase
@@ -97,7 +97,7 @@ func swim(s,t,k,seed):
 	var d=radius*(.96+.05*cos(.88*time+seed))
 	var offset=Vector3(d*cos(a+wave),0,.83*d*sin(a+wave))
 	var glide=Vector3(.19*sin(time*1.57+s.phase),0,.16*cos(time*1.24+s.phase))
-	return Sim.location(s,t)+offset+glide+Vector3(.039*sin(time*2.3+seed),0,.046*cos(time*1.9+seed))
+	return origin+offset+glide+Vector3(.039*sin(time*2.3+seed),0,.046*cos(time*1.9+seed))
 
 func put_fish(pos,heading,seed,dive,bank,beat,scale_f):
 	var basis_f=Basis(Vector3.UP,heading).scaled(Vector3.ONE*scale_f)
@@ -131,14 +131,17 @@ func update_fish(b):
 		var panic=sin(PI*drop)
 		var pull=smoothstep(14.25,17.91,time) if active else 0.
 		var caught=g.aboard if active and g.checked and time<17.64 else 0
+		var trend=Sim.location(s,t+.9)-Sim.location(s,t-.9)
+		var current=Vector3(.31*cos(t*1.57+s.phase),0,-.20*sin(t*1.24+s.phase))+trend*.52
+		var side=Vector3(current.z,0,-current.x).normalized()
+		var origin=Sim.location(s,t)
+		var ahead=Sim.location(s,t+.24)
+		var behind=Sim.location(s,t-.24)
 		var positions=[]
 		for k in s.n+caught:
 			var seed=fposmod(1.784*k+idx*.97,TAU)
-			var p=swim(s,t,k,seed)
-			var delta=swim(s,t+.24,k,seed)-swim(s,t-.24,k,seed)
-			var trend=Sim.location(s,t+.9)-Sim.location(s,t-.9)
-			var current=Vector3(.31*cos(t*1.57+s.phase),0,-.20*sin(t*1.24+s.phase))+trend*.52
-			var side=Vector3(current.z,0,-current.x).normalized()
+			var p=swim(s,t,k,seed,origin)
+			var delta=swim(s,t+.24,k,seed,ahead)-swim(s,t-.24,k,seed,behind)
 			var dir=current.normalized().rotated(Vector3.UP,clampf(delta.dot(side)*2.6,-.79,.79)+.13*sin(seed+2.*t))
 			var bank=sin(t*2.4+seed)*.64+sin(t*1.46+s.phase)*.32
 			var pulse=.5+.5*cos(t*1.56+seed)
@@ -176,7 +179,7 @@ func update_fish(b):
 				if not ripples:
 					mist.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 					ripples=true
-				var center=swim(s,t-age,k,seed)
+				var center=swim(s,t-age,k,seed,Sim.location(s,t-age))
 				center.y=.071
 				ringlets(mist,center,age/.79)
 	multimesh.visible_instance_count=count

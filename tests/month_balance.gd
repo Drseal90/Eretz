@@ -12,13 +12,28 @@ func run():
 	h.rate=1
 	var f=h.rain89.net.food
 	f.trade.refresh(h)
-	var sliced="--sliced" in OS.get_cmdline_user_args()
+	var with_input="--input" in OS.get_cmdline_user_args()
+	var sliced=with_input or "--sliced" in OS.get_cmdline_user_args()
 	for m in 2:
 		for i in 120:
 			if sliced:
 				h.advance_sim109(.125,true)
-				if m==1 and i==119: h.finish_month_job()
+				if not with_input and m==1 and i==119: h.finish_month_job()
+				if with_input and i==119:
+					assert(h.month_job!=null)
+					var key=InputEventKey.new()
+					key.keycode=KEY_SHIFT
+					key.pressed=true
+					var stamp=Time.get_ticks_usec()
+					root.push_input(key,true)
+					print("INPUT usec ",Time.get_ticks_usec()-stamp," still sliced ",h.month_job!=null)
+					var up=key.duplicate()
+					up.pressed=false
+					root.push_input(up,true)
+					assert(h.month_job!=null and current_scene.pending_commands.size()==2)
 				while h.month_job: h.month_job.pump()
+				current_scene.replay_commands()
+				assert(current_scene.pending_commands.is_empty())
 				assert(f.routing_depth==0)
 			else:
 				h.advance_sim109(.125)

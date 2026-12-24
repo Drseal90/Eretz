@@ -446,8 +446,15 @@ static func at(fld: Dictionary, g: Vector2) -> Array:
 	var y1 := mini(y0 + 1, h - 1)
 	var tx := fx - x0
 	var ty := fy - y0
-	var out := []
-	for name: String in ["shore", "depth", "rock"]:
-		var a: PackedFloat32Array = fld[name]
-		out.append(lerpf(lerpf(a[y0 * w + x0], a[y0 * w + x1], tx), lerpf(a[y1 * w + x0], a[y1 * w + x1], tx), ty))
-	return out
+	var tl := y0 * w + x0
+	var tr := y0 * w + x1
+	var bl := y1 * w + x0
+	var br := y1 * w + x1
+	var shore: PackedFloat32Array = fld["shore"]
+	var depth: PackedFloat32Array = fld["depth"]
+	var rock: PackedFloat32Array = fld["rock"]
+	return [
+		lerpf(lerpf(shore[tl], shore[tr], tx), lerpf(shore[bl], shore[br], tx), ty),
+		lerpf(lerpf(depth[tl], depth[tr], tx), lerpf(depth[bl], depth[br], tx), ty),
+		lerpf(lerpf(rock[tl], rock[tr], tx), lerpf(rock[bl], rock[br], tx), ty),
+	]

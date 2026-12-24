@@ -20,15 +20,23 @@ var ocean=preload("res://view/ocean87.gd").new()
 # главный поток читает только предыдущую высоту воды.
 var task=-1
 var solved=[]
-func solve_async(input):
+var exchange_host:WeakRef
+func solve_async(input,exchange):
+	# Ocean87 и Basin85 используют одну нативную сетку, порядок важен.
+	if exchange: ocean.solve_exchange()
+	if input==null: return
 	var next=ClassDB.class_call_static("EretzBasin85","solve",input)
 	solved=[next,Image.create_from_data(N,N,false,Image.FORMAT_RF,next.to_byte_array())]
 
 func complete():
-	ocean.finish_pixels()
 	if task<0: return
 	WorkerThreadPool.wait_for_task_completion(task)
 	task=-1
+	if exchange_host:
+		var host=exchange_host.get_ref()
+		exchange_host=null
+		if host: ocean.commit_exchange(host)
+	if solved.is_empty(): return
 	field=solved[0]
 	texture.update(solved[1])
 	solved=[]
@@ -139,7 +147,9 @@ func step(h,ships,dt):
 	if not available: return
 	if terrain!=h.land._sea_map: reset(h)
 	if dt<=0.: return
-	ocean.step(h,dt)
+	var exchange=ocean.prepare_exchange(h,dt)
+	if exchange: exchange_host=weakref(h)
+	var waves=false
 	elapsed+=dt
 	pending+=dt
 	var ticks=floori(elapsed*HZ+.000001)
@@ -165,13 +175,15 @@ func step(h,ships,dt):
 			live=true
 		else: quiet+=buffer[0]
 		if live:
-			task=WorkerThreadPool.add_task(solve_async.bind(buffer),true,"Basin85")
-			if quiet>30.:
-				complete()
-				buffer[0]=-2.
-				field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
-				texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))
-				live=false
+			waves=true
+	if waves or exchange:
+		task=WorkerThreadPool.add_task(solve_async.bind(buffer if waves else null,exchange),true,"Basin85")
+		if waves and quiet>30.:
+			complete()
+			buffer[0]=-2.
+			field=ClassDB.class_call_static("EretzBasin85","solve",buffer)
+			texture.update(Image.create_from_data(N,N,false,Image.FORMAT_RF,field.to_byte_array()))
+			live=false
 	for j in ships.size():
 		var s=ships[j]
 		if s.phase in ["sail","split","wreck"] and not s.landed:

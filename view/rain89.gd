@@ -724,7 +724,7 @@ func traffic(h,dt):
 		else: advance(h,a,dt,front.get(a.state.trip.site))
 
 var pose109=true
-func update(h,dt):
+func update(h,dt,budget=null):
 	var rain=h.game.weather.rain()
 	if rain<.001: rain=0.
 	var life=h.homes.life
@@ -759,8 +759,10 @@ func update(h,dt):
 	life.shared89.motion=life.shared89.get("motion",0.)+dt
 	while life.shared89.motion>=.025:
 		pose109=h.paint109 and life.shared89.motion<.05
+		if budget and budget.due(): await budget.resume
 		traffic(h,.025)
 		life.shared89.motion-=.025
+	if budget and budget.due(): await budget.resume
 	net.water.book(h)
 	for site in net.units:
 		net.units[site].render_site(life.shared89.basins[site].stock,rain,clock)
